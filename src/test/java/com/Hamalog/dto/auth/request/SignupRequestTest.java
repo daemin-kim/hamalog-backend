@@ -36,7 +36,8 @@ class SignupRequestTest {
                 "홍길동",
                 "길동이",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
         );
 
         // when
@@ -319,7 +320,8 @@ class SignupRequestTest {
     void validation_WithNullBirth_ShouldFailValidation() {
         // given
         SignupRequest signupRequest = new SignupRequest(
-                "user@example.com", "Password123!", "홍길동", "길동이", "01012345678", null
+                "user@example.com", "Password123!", "홍길동", "길동이", "01012345678", null,
+                TermsAgreementFixtures.requiredOnly()
         );
 
         // when
@@ -363,6 +365,40 @@ class SignupRequestTest {
         assertThat(violations).isEmpty();
     }
 
+    // 약관 동의 (G3)
+    @Test
+    @DisplayName("약관 동의(agreements)가 없으면 실패")
+    void validation_WithoutAgreements_ShouldFail() {
+        SignupRequest signupRequest = createValidSignupRequestBuilder().agreements(null).build();
+
+        assertThat(validator.validate(signupRequest))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("agreements"));
+    }
+
+    @Test
+    @DisplayName("필수 약관 중 하나라도 false 면 해당 항목 경로로 한국어 메시지와 함께 실패")
+    void validation_WithRequiredTermFalse_ShouldFail() {
+        TermsAgreementRequest agreements = new TermsAgreementRequest(
+                new TermsAgreementRequest.RequiredTerms(true, false, false), null, "v1");
+        SignupRequest signupRequest = createValidSignupRequestBuilder().agreements(agreements).build();
+
+        Set<ConstraintViolation<SignupRequest>> violations = validator.validate(signupRequest);
+
+        assertThat(violations).extracting(v -> v.getPropertyPath().toString())
+                .containsExactlyInAnyOrder("agreements.required.termsOfService", "agreements.required.privacyPolicy");
+        assertThat(violations).extracting(ConstraintViolation::getMessage)
+                .contains("서비스 이용약관에 동의해 주세요.", "개인정보 수집·이용에 동의해 주세요.");
+    }
+
+    @Test
+    @DisplayName("선택 동의는 생략하거나 false 여도 통과")
+    void validation_WithoutOptionalTerms_ShouldPass() {
+        TermsAgreementRequest agreements = new TermsAgreementRequest(
+                new TermsAgreementRequest.RequiredTerms(true, true, true), null, "v1");
+
+        assertThat(validator.validate(createValidSignupRequestBuilder().agreements(agreements).build())).isEmpty();
+    }
+
     // Record functionality tests
     @Test
     @DisplayName("Should maintain record equality and hashCode behavior")
@@ -401,7 +437,7 @@ class SignupRequestTest {
     void validation_WithMultipleErrors_ShouldReturnAllViolations() {
         // given - all fields are invalid
         SignupRequest invalidRequest = new SignupRequest(
-                "invalid-email", "123", "", "invalid123!", "123456789", LocalDate.now().plusDays(1)
+                "invalid-email", "123", "", "invalid123!", "123456789", LocalDate.now().plusDays(1), null
         );
 
         // when
@@ -430,6 +466,12 @@ class SignupRequestTest {
         private String nickName;
         private String phoneNumber;
         private LocalDate birth;
+        private TermsAgreementRequest agreements = TermsAgreementFixtures.requiredOnly();
+
+        public SignupRequestBuilder agreements(TermsAgreementRequest agreements) {
+            this.agreements = agreements;
+            return this;
+        }
 
         public SignupRequestBuilder loginId(String loginId) {
             this.loginId = loginId;
@@ -462,7 +504,7 @@ class SignupRequestTest {
         }
 
         public SignupRequest build() {
-            return new SignupRequest(loginId, password, name, nickName, phoneNumber, birth);
+            return new SignupRequest(loginId, password, name, nickName, phoneNumber, birth, agreements);
         }
     }
 }

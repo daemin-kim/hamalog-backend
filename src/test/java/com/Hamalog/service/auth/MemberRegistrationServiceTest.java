@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.request.SignupRequest;
+import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
@@ -34,6 +35,9 @@ class MemberRegistrationServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private MemberConsentService memberConsentService;
+
     @InjectMocks
     private MemberRegistrationService memberRegistrationService;
 
@@ -47,7 +51,8 @@ class MemberRegistrationServiceTest {
             "홍길동",
             "길동이",
             "01012345678",
-            LocalDate.of(1990, 1, 1)
+            LocalDate.of(1990, 1, 1),
+            TermsAgreementFixtures.requiredOnly()
         );
     }
 
@@ -79,6 +84,38 @@ class MemberRegistrationServiceTest {
             assertThat(savedMember.getBirth()).isEqualTo(validSignupRequest.birth());
             assertThat(savedMember.getPassword()).isEqualTo("encodedPassword");
             assertThat(savedMember.getCreatedAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("회원가입 시 약관 동의를 같은 트랜잭션에서 기록한다")
+        void registerMember_RecordsConsent() {
+            // given
+            given(memberRepository.findByLoginId(validSignupRequest.loginId())).willReturn(Optional.empty());
+            given(passwordEncoder.encode(any())).willReturn("encodedPassword");
+
+            // when
+            memberRegistrationService.registerMember(validSignupRequest);
+
+            // then
+            ArgumentCaptor<Member> memberCaptor = ArgumentCaptor.forClass(Member.class);
+            verify(memberRepository).save(memberCaptor.capture());
+            verify(memberConsentService).recordConsent(memberCaptor.getValue(), validSignupRequest.agreements());
+            assertThat(memberCaptor.getValue().getAccountType()).isEqualTo(com.Hamalog.domain.member.AccountType.EMAIL);
+        }
+
+        @Test
+        @DisplayName("회원가입 실패 - 약관 검증 실패 예외는 그대로 전달된다 (트랜잭션 롤백)")
+        void registerMember_ConsentFails_Propagates() {
+            // given
+            given(memberRepository.findByLoginId(validSignupRequest.loginId())).willReturn(Optional.empty());
+            given(passwordEncoder.encode(any())).willReturn("encodedPassword");
+            org.mockito.Mockito.doThrow(new CustomException(ErrorCode.TERMS_VERSION_MISMATCH))
+                .when(memberConsentService).recordConsent(any(), any());
+
+            // when & then
+            assertThatThrownBy(() -> memberRegistrationService.registerMember(validSignupRequest))
+                .isInstanceOf(CustomException.class)
+                .hasMessage(ErrorCode.TERMS_VERSION_MISMATCH.getMessage());
         }
 
         @Test
@@ -156,7 +193,8 @@ class MemberRegistrationServiceTest {
                 "홍",  // 최소 길이 이름
                 "닉",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
             );
 
             given(memberRepository.findByLoginId(request.loginId()))
@@ -185,7 +223,8 @@ class MemberRegistrationServiceTest {
                 "테스트",
                 "테스터",
                 "01012345678",
-                LocalDate.of(1950, 1, 1)  // 과거 날짜
+                LocalDate.of(1950, 1, 1),  // 과거 날짜
+                TermsAgreementFixtures.requiredOnly()
             );
 
             given(memberRepository.findByLoginId(request.loginId()))

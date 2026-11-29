@@ -55,6 +55,9 @@ class AuthenticationServiceTest {
     @Mock
     private Authentication authentication;
 
+    @Mock
+    private MemberConsentService memberConsentService;
+
     @InjectMocks
     private AuthenticationService authenticationService;
 

@@ -30,9 +30,22 @@ public record MemberProfileResponse(
         LocalDate birth,
 
         @Schema(description = "가입일시", example = "2025-01-01T12:00:00")
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+
+        @Schema(description = "동의한 필수 약관 버전 (동의한 적 없으면 null)", example = "v1")
+        String termsVersion,
+
+        @Schema(description = "필수 약관 동의 시각. null 이면 동의한 적 없음 → 앱이 첫 진입 때 약관 화면을 띄운다",
+                example = "2026-11-29T10:00:00")
+        LocalDateTime termsAgreedAt,
+
+        @Schema(description = "약관 화면을 띄워야 하는지 (동의한 적 없거나 약관이 개정됨)", example = "false")
+        boolean termsConsentRequired,
+
+        @Schema(description = "선택 동의 상태 (야간 알림·홍보/마케팅·마케팅 제3자 제공)")
+        MemberConsentResponse.OptionalConsents optionalConsents
 ) {
-    public static MemberProfileResponse from(Member member) {
+    public static MemberProfileResponse from(Member member, MemberConsentResponse consent) {
         return new MemberProfileResponse(
                 member.getMemberId(),
                 member.getLoginId(),
@@ -41,7 +54,11 @@ public record MemberProfileResponse(
                 member.getNickName(),
                 member.getPhoneNumber(),
                 member.getBirth(),
-                member.getCreatedAt()
+                member.getCreatedAt(),
+                consent.termsVersion(),
+                consent.termsAgreedAt(),
+                consent.termsConsentRequired(),
+                consent.optionalConsents()
         );
     }
 }

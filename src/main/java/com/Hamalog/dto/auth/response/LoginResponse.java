@@ -14,7 +14,7 @@ public record LoginResponse(
         String refreshToken,
 
         @JsonProperty("expires_in")
-        @Schema(description = "액세스 토큰 만료 시간 (초)", example = "900")
+        @Schema(description = "액세스 토큰 만료 시간 (초)", example = "1800")
         long expiresIn,
 
         @JsonProperty("token_type")
@@ -23,18 +23,27 @@ public record LoginResponse(
 
         @JsonProperty("member_id")
         @Schema(description = "회원 ID", example = "1")
-        Long memberId
+        Long memberId,
+
+        @JsonProperty("terms_consent_required")
+        @Schema(description = "약관 동의가 필요한지 (동의한 적 없거나 약관 개정). true 면 앱이 홈 대신 약관 화면을 띄운다",
+                example = "false")
+        boolean termsConsentRequired
 ) {
+    public LoginResponse(String token, String refreshToken, long expiresIn, Long memberId, boolean termsConsentRequired) {
+        this(token, refreshToken, expiresIn, "Bearer", memberId, termsConsentRequired);
+    }
+
+    // 아래 생성자는 약관 동의 여부를 모르는 하위 호환·테스트용 (termsConsentRequired=false)
     public LoginResponse(String token, String refreshToken, long expiresIn, Long memberId) {
-        this(token, refreshToken, expiresIn, "Bearer", memberId);
+        this(token, refreshToken, expiresIn, "Bearer", memberId, false);
     }
 
     public LoginResponse(String token, String refreshToken, long expiresIn) {
-        this(token, refreshToken, expiresIn, "Bearer", null);
+        this(token, refreshToken, expiresIn, "Bearer", null, false);
     }
 
-    // 하위 호환성을 위한 생성자
     public LoginResponse(String token) {
-        this(token, null, 3600, "Bearer", null);
+        this(token, null, 3600, "Bearer", null, false);
     }
 }

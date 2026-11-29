@@ -74,6 +74,10 @@ public enum ErrorCode {
     KAKAO_TOKEN_INVALID("KAKAO_TOKEN_INVALID", "카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
     KAKAO_API_ERROR("KAKAO_API_ERROR", "카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     KAKAO_LOGIN_NOT_CONFIGURED("KAKAO_LOGIN_NOT_CONFIGURED", "카카오 로그인 설정이 완료되지 않았습니다."),
+    TERMS_REQUIRED_NOT_AGREED("TERMS_REQUIRED_NOT_AGREED", "필수 약관에 모두 동의해 주세요."),
+    TERMS_VERSION_MISMATCH("TERMS_VERSION_MISMATCH", "약관이 개정되었습니다. 최신 약관을 확인해 주세요."),
+    TERMS_NOT_AGREED("TERMS_NOT_AGREED", "필수 약관에 동의한 뒤 변경할 수 있습니다."),
+    NO_CONSENT_UPDATE_DATA("NO_CONSENT_UPDATE_DATA", "변경할 동의 항목이 없습니다."),
     // ===== (계정·약관 동의·카카오 앱 로그인 끝) =====
 
     // Validation Errors

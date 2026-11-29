@@ -29,7 +29,8 @@ class PasswordChangeRequestTest {
         // given
         PasswordChangeRequest changeRequest = new PasswordChangeRequest("Current123!", newPassword, newPassword);
         SignupRequest signupRequest = new SignupRequest(
-                "user@example.com", newPassword, "홍길동", "길동이", "01012345678", java.time.LocalDate.of(1990, 1, 1));
+                "user@example.com", newPassword, "홍길동", "길동이", "01012345678", java.time.LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly());
 
         // when
         boolean changeValid = validator.validate(changeRequest).isEmpty();

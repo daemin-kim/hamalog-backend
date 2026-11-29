@@ -406,6 +406,7 @@ public class GlobalExceptionHandler {
             case KAKAO_TOKEN_INVALID -> HttpStatus.UNAUTHORIZED;
             case KAKAO_API_ERROR -> HttpStatus.BAD_GATEWAY;
             case KAKAO_LOGIN_NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
+            case TERMS_NOT_AGREED -> HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_REQUEST;
         };
     }

@@ -3,6 +3,7 @@ package com.Hamalog.dto.auth.request;
 import com.Hamalog.validation.ValidNickname;
 import com.Hamalog.validation.ValidPassword;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
 
@@ -26,5 +27,10 @@ public record SignupRequest(
         @Schema(description = "생년월일", example = "1990-01-01", requiredMode = Schema.RequiredMode.REQUIRED, type = "string", format = "date")
         @NotNull 
         @Past(message = "{member.birth.past}")
-        LocalDate birth
+        LocalDate birth,
+
+        @Schema(description = "약관 동의 (필수 3개는 모두 true)", requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotNull(message = "{terms.agreements.notNull}")
+        @Valid
+        TermsAgreementRequest agreements
 ) {}

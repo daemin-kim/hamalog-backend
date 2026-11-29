@@ -24,12 +24,14 @@ public class MemberRegistrationService {
 
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
+    private final MemberConsentService memberConsentService;
 
     /**
-     * 새 회원을 등록합니다.
+     * 새 회원을 등록하고 약관 동의를 함께 기록합니다. 동의 기록에 실패하면 가입도 롤백됩니다.
      *
      * @param request 회원가입 요청 정보
-     * @throws CustomException 이미 존재하는 회원인 경우 DUPLICATE_MEMBER 오류
+     * @throws CustomException 이미 존재하는 회원인 경우 DUPLICATE_MEMBER,
+     *                         필수 약관 미동의 TERMS_REQUIRED_NOT_AGREED, 약관 버전 불일치 TERMS_VERSION_MISMATCH
      */
     @Transactional(rollbackFor = {Exception.class})
     public void registerMember(SignupRequest request) {
@@ -37,6 +39,7 @@ public class MemberRegistrationService {
 
         Member member = createMemberFromRequest(request);
         memberRepository.save(member);
+        memberConsentService.recordConsent(member, request.agreements());
 
         log.info("[REGISTRATION] New member registered - loginId: {}",
             maskEmail(request.loginId()));

@@ -35,6 +35,9 @@ class MemberProfileServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private MemberConsentService memberConsentService;
+
     @InjectMocks
     private MemberProfileService memberProfileService;
 
@@ -53,6 +56,8 @@ class MemberProfileServiceTest {
                 .createdAt(LocalDateTime.now())
                 .version(0L)
                 .build();
+        lenient().when(memberConsentService.getConsent(anyLong()))
+                .thenReturn(com.Hamalog.dto.auth.response.MemberConsentResponse.from(null, "v1"));
     }
 
     @Nested

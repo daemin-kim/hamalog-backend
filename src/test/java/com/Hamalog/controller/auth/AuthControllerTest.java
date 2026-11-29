@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.Hamalog.dto.auth.request.LoginRequest;
 import com.Hamalog.dto.auth.request.SignupRequest;
+import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.handler.ExceptionHandlerUtils;
 import com.Hamalog.handler.GlobalExceptionHandler;
@@ -111,7 +112,8 @@ class AuthControllerTest {
                 "테스트유저",
                 "테스터",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
         );
 
         loginRequest = new LoginRequest("test@example.com", "password123");
@@ -143,7 +145,8 @@ class AuthControllerTest {
                 "테스트유저",
                 "테스터",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
         );
 
         // When & Then

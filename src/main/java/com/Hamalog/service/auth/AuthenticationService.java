@@ -33,6 +33,7 @@ public class AuthenticationService {
     private final TokenBlacklistService tokenBlacklistService;
     private final RefreshTokenService refreshTokenService;
     private final AuthenticationManager authenticationManager;
+    private final MemberConsentService memberConsentService;
 
     /**
      * 사용자 인증 후 JWT 토큰을 생성합니다.
@@ -60,7 +61,7 @@ public class AuthenticationService {
      * 이메일 로그인과 카카오 앱 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
      *
      * @param member 인증된 회원
-     * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간, 회원 ID)
+     * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간, 회원 ID, 약관 동의 필요 여부)
      */
     @Transactional(rollbackFor = {Exception.class})
     public LoginResponse issueLoginTokens(Member member) {
@@ -79,7 +80,8 @@ public class AuthenticationService {
             accessToken,
             refreshToken.getTokenValue(),
             jwtTokenProvider.getAccessTokenValiditySeconds(),
-            member.getMemberId()
+            member.getMemberId(),
+            memberConsentService.isTermsConsentRequired(member.getMemberId())
         );
     }
 

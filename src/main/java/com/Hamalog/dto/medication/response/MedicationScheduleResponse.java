@@ -49,7 +49,13 @@ public record MedicationScheduleResponse(
         @Schema(description = "속한 복약 그룹 이름 (없으면 null)", example = "영양제", nullable = true)
         String groupName,
         @Schema(description = "속한 복약 그룹 색 키 (없으면 null)", example = "GREEN", nullable = true)
-        MedicationGroupColor groupColor
+        MedicationGroupColor groupColor,
+        @Schema(description = "등록 일시 (예전 데이터는 null) — '기존 약 고르기' 최신순 정렬용", example = "2026-11-29T10:00:00",
+                nullable = true)
+        java.time.LocalDateTime createdAt,
+        @Schema(description = "사진 버전 — 사진을 바꿀 때마다 달라진다. 이미지 캐시 키로 쓴다 (사진 없으면 null)",
+                example = "f18fa579-c0c7-4058-b033-17ce3ba59591.png", nullable = true)
+        String imageVersion
 ) {
     /** 그룹 필드 없는 생성자 (하위 호환·테스트용, 그룹 필드는 null) */
     public MedicationScheduleResponse(Long medicationScheduleId, Long memberId, String name, String hospitalName,
@@ -57,7 +63,7 @@ public record MedicationScheduleResponse(
                                       Integer prescriptionDays, Integer perDay, AlarmType alarmType,
                                       Boolean isActive, boolean hasImage, LocalDate endDate) {
         this(medicationScheduleId, memberId, name, hospitalName, prescriptionDate, memo, startOfAd,
-                prescriptionDays, perDay, alarmType, isActive, hasImage, endDate, null, null, null);
+                prescriptionDays, perDay, alarmType, isActive, hasImage, endDate, null, null, null, null, null);
     }
 
     /** 그룹 정보 없이 (그룹을 모르는 호출처·하위 호환). 그룹 필드는 null */
@@ -85,7 +91,10 @@ public record MedicationScheduleResponse(
                 medicationSchedule.getEndDate(),
                 group != null ? group.groupId() : null,
                 group != null ? group.groupName() : null,
-                group != null ? group.groupColor() : null
+                group != null ? group.groupColor() : null,
+                medicationSchedule.getCreatedAt(),
+                // 저장 파일 이름(업로드마다 새 UUID)이 곧 버전이다
+                medicationSchedule.hasImage() ? medicationSchedule.getImagePath() : null
         );
     }
 }

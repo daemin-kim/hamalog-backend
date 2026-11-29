@@ -38,6 +38,7 @@ public class MedicationScheduleService {
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final DomainEventPublisher domainEventPublisher;
     private final java.time.Clock clock;
+    private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
     @Transactional(readOnly = true)
     public List<MedicationSchedule> getMedicationSchedules(Long memberId) {
@@ -250,7 +251,9 @@ public class MedicationScheduleService {
         Long memberId = medicationSchedule.getMember().getMemberId();
         String memberLoginId = medicationSchedule.getMember().getLoginId();
         String scheduleName = medicationSchedule.getName();
-        
+
+        // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
+        scheduleGroupLinkRepository.deleteByScheduleId(scheduleId);
         medicationScheduleRepository.delete(medicationSchedule);
         
         // Publish domain event for decoupled business logic

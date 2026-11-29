@@ -204,6 +204,28 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
+        @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+        @DisplayName("그룹에 들어 있는 스케줄도 삭제된다 (그룹 연결을 함께 끊음), 응답에 createdAt 이 있다")
+        void deleteScheduleInGroup() throws Exception {
+            loginAsTestMember();
+            long scheduleId = createSchedule();
+            mockMvc.perform(get("/medication-schedule/{id}", scheduleId).header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdAt").isNotEmpty())
+                .andExpect(jsonPath("$.imageVersion").isEmpty());
+
+            mockMvc.perform(post("/medication-group")
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(String.format("{\"name\":\"삭제테스트\",\"color\":\"blue\",\"scheduleIds\":[%d]}", scheduleId)))
+                .andExpect(status().isCreated());
+
+            mockMvc.perform(delete("/medication-schedule/{id}", scheduleId).header("Authorization", bearerToken()))
+                .andExpect(status().isNoContent());
+        }
+
+        @Test
         @DisplayName("다른 회원의 스케줄 상세 조회는 403")
         void otherMemberIsForbidden() throws Exception {
             loginAsTestMember();

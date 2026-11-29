@@ -48,6 +48,9 @@ class MedicationScheduleServiceTest {
     @Mock
     private DomainEventPublisher domainEventPublisher;
 
+    @Mock
+    private com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
+
     @InjectMocks
     private MedicationScheduleService medicationScheduleService;
 

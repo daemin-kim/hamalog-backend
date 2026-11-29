@@ -55,6 +55,10 @@ class MedicationScheduleControllerTest {
     @Mock
     private com.Hamalog.service.medication.FileStorageService fileStorageService;
 
+    /** 그룹 정보 조회 (기본: 그룹 없음 — 빈 map·null) */
+    @Mock
+    private com.Hamalog.service.medication.MedicationScheduleGroupService medicationScheduleGroupService;
+
     @InjectMocks
     private MedicationScheduleController medicationScheduleController;
 

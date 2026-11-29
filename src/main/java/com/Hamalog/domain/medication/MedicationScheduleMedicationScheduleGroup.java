@@ -7,7 +7,14 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+/**
+ * 스케줄 ↔ 그룹 연결. 한 스케줄은 그룹 0~1개 (hamalog-app ux/screens/account-extras.md §3-1, gaps G-I6) —
+ * medication_schedule_id 유니크로 DB 에서도 막는다.
+ */
 @Entity
+@Table(name = "medication_schedule_medication_schedule_group",
+        uniqueConstraints = @UniqueConstraint(name = "uk_schedule_group_link_schedule",
+                columnNames = "medication_schedule_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @IdClass(MedicationScheduleMedicationScheduleGroupId.class)

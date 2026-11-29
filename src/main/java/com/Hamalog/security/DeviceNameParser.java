@@ -11,7 +11,8 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>하마로그 앱: {@code X-Client: hamalog-app/1.0 (iOS)} → "iPhone · 하마로그 앱" (iPad UA 면 "iPad · 하마로그 앱"),
  *       Android → "Android · 하마로그 앱". 헤더가 없는 예전 앱도 RN 기본 UA(CFNetwork/Darwin, okhttp)로 알아본다.</li>
- *   <li>브라우저: "Chrome · Mac", "Safari · iPhone", "Edge · Windows" 처럼 브라우저 · 운영체제.</li>
+ *   <li>브라우저: "Chrome · Mac", "Safari · iPhone", "Edge · Windows" 처럼 브라우저 · 운영체제.
+ *       웹으로 연 하마로그 앱({@code X-Client: hamalog-app/1.0 (Web)})도 브라우저로 본다.</li>
  *   <li>못 읽으면 "알 수 없는 기기".</li>
  * </ul>
  */
@@ -61,6 +62,10 @@ public final class DeviceNameParser {
                 }
                 if (platform.contains("android")) {
                     return "android";
+                }
+                if (platform.contains("web")) {
+                    // 웹으로 연 앱(Expo web)은 브라우저 · 운영체제로 보여 준다 ("Chrome · Mac") - 아래 브라우저 규칙으로
+                    return null;
                 }
                 return "other";
             }

@@ -106,7 +106,7 @@ def main():
     status, _ = api.call("POST", "/auth/signup",
                          {"loginId": DEMO_LOGIN_ID, "password": DEMO_PASSWORD, **DEMO_PROFILE,
                           "agreements": DEMO_AGREEMENTS},
-                         ok=(200, 201, 409))
+                         ok=(200, 201, 204, 409))
     if status == 409:
         print("이미 시드된 서버입니다 (계정 존재). 서버 재시작 후 다시 실행하세요.")
         return
@@ -121,7 +121,7 @@ def main():
     for name, hospital, per_day, times, days, start_offset in SCHEDULES:
         start = today + timedelta(days=start_offset)
         _, sched = api.multipart("/medication-schedule", {"data": {
-            "memberId": member_id, "name": name, "hospitalName": hospital,
+            "name": name, "hospitalName": hospital,
             "prescriptionDate": start.isoformat(), "startOfAd": start.isoformat(),
             "prescriptionDays": days, "perDay": per_day, "alarmType": "SOUND",
             "memo": None,
@@ -165,7 +165,7 @@ def main():
     })
 
     for days_ago, mood, kind, content in DIARIES:
-        body = {"memberId": member_id, "diaryDate": (today - timedelta(days=days_ago)).isoformat(),
+        body = {"diaryDate": (today - timedelta(days=days_ago)).isoformat(),
                 "moodType": mood, "diaryType": kind}
         if kind == "TEMPLATE":
             body.update({f"templateAnswer{i + 1}": a for i, a in enumerate(content)})

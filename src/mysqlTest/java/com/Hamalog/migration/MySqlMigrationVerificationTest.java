@@ -243,6 +243,33 @@ class MySqlMigrationVerificationTest {
     }
 
     @Test
+    @Order(6)
+    @DisplayName("V26: 직접 입력 증상 이름은 서로 다른 이모지를 구분하고, 같은 이름(대소문자 무시)은 회원별 유니크")
+    void symptomNameCollation() throws Exception {
+        String db = database + "_v26";
+        recreateDatabase(db);
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        jdbc.update("INSERT INTO member (login_id, password, nickname) VALUES ('v26@hamalog.test', 'x', '증상')");
+        long memberId = count(jdbc, "SELECT member_id FROM member WHERE login_id = 'v26@hamalog.test'");
+        String insert = "INSERT INTO side_effect (type, name, sort_order, member_id, created_at, version) "
+                + "VALUES ('CUSTOM', ?, 0, ?, NOW(6), 0)";
+
+        jdbc.update(insert, "😀", memberId);
+        jdbc.update(insert, "🌿", memberId);
+        jdbc.update(insert, "Ache", memberId);
+
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM side_effect WHERE member_id = " + memberId)).isEqualTo(3);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(insert, "ache", memberId))
+                .as("같은 이름(대소문자 무시)은 회원별 유니크").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'side_effect' AND COLUMN_NAME = 'name'", String.class, db))
+                .isEqualTo("utf8mb4_0900_ai_ci");
+    }
+
+    @Test
     @Order(5)
     @DisplayName("V23: 고아 그룹 정리·같은 이름 그룹 이름 바꾸기·NOT NULL·FK·회원별 이름 유니크, V24: 겹치는 인덱스 없음")
     void groupIntegrityAndIndexes() throws Exception {

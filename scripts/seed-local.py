@@ -117,6 +117,7 @@ def main():
     api.csrf = csrf["csrfToken"]
 
     n_sched = n_time = n_rec = n_skipped = n_late = n_missing = 0
+    schedule_ids = []
     for name, hospital, per_day, times, days, start_offset in SCHEDULES:
         start = today + timedelta(days=start_offset)
         _, sched = api.multipart("/medication-schedule", {"data": {
@@ -126,6 +127,7 @@ def main():
             "memo": None,
         }})
         sid = sched["medicationScheduleId"]
+        schedule_ids.append(sid)
         n_sched += 1
         for t in times:
             _, mt = api.call("POST", f"/medication-schedule/{sid}/times", {"takeTime": t})
@@ -156,6 +158,12 @@ def main():
                 n_skipped += 0 if taken else 1
                 n_late += 1 if kind == 2 and planned_at + delay <= now else 0
 
+    # 복약 그룹: 처방약 2개는 '병원 처방약'(blue) 으로 묶고 영양제는 그룹 없음 → 홈 그룹 점 확인용
+    api.call("POST", "/medication-group", {
+        "name": "병원 처방약", "color": "blue",
+        "scheduleIds": [schedule_ids[0], schedule_ids[2]],
+    })
+
     for days_ago, mood, kind, content in DIARIES:
         body = {"memberId": member_id, "diaryDate": (today - timedelta(days=days_ago)).isoformat(),
                 "moodType": mood, "diaryType": kind}
@@ -167,7 +175,7 @@ def main():
 
     print(f"시드 완료: member_id={member_id}, 스케줄 {n_sched}, 복용 시각 {n_time}, "
           f"복약 기록 {n_rec} (안 먹음 {n_skipped}, 늦게 복용 {n_late}), "
-          f"기록 없는 지난 회차 {n_missing}, 마음일기 {len(DIARIES)}")
+          f"기록 없는 지난 회차 {n_missing}, 마음일기 {len(DIARIES)}, 복약 그룹 1")
     print("계정: 이 파일 상단 DEMO_LOGIN_ID / DEMO_PASSWORD")
 
 

@@ -74,6 +74,15 @@ CALL v8_add_fk_if_missing('side_effect', 'member_id',
 -- 2. 기록 테이블도 엔티티와 맞추기 (V1 에는 degree·version 이 없었음)
 CALL v8_add_column_if_missing('side_effect_side_effect_record', 'degree', 'INT NOT NULL DEFAULT 1 COMMENT ''심각도 1 약함 · 2 불편함 · 3 심각함''');
 CALL v8_add_column_if_missing('side_effect_record', 'version', 'BIGINT NULL DEFAULT 0');
+-- 기록 시각을 숨긴 시각(hidden_at, DATETIME(6))과 같은 정밀도로. V1 의 DATETIME(초 단위)은 MySQL 이 소수초를 반올림해
+-- 숨기기 직전의 기록이 1초 뒤로 저장되고 "숨긴 뒤 다시 기록함"으로 보여 숨기기가 안 되는 일이 생긴다.
+ALTER TABLE side_effect_record MODIFY COLUMN created_at DATETIME(6) NOT NULL;
+
+-- 마음 일기도 엔티티(MoodDiary)의 @Version 컬럼이 V1 에 빠져 있었다 (Flyway 로만 만든 DB 에서 validate 실패)
+CALL v8_add_column_if_missing('mood_diary', 'version', 'BIGINT NULL DEFAULT 0');
+
+-- V1 의 side_effect_degree(이름·값 마스터)는 쓰이지 않는다. 심각도는 위 side_effect_side_effect_record.degree 에 둔다.
+DROP TABLE IF EXISTS side_effect_degree;
 
 -- 최근 14일 집계·목록 최신순 조회용
 CALL v8_add_index_if_missing('side_effect_record', 'idx_side_effect_record_member_created',

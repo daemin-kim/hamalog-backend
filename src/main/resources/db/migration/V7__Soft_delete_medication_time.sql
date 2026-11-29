@@ -5,3 +5,7 @@
 
 ALTER TABLE medication_time
     ADD COLUMN deleted_at DATETIME NULL COMMENT '삭제 시각 (soft delete)' AFTER take_time;
+
+-- 엔티티(MedicationTime)의 @Version 컬럼. V1 에 빠져 있어 Flyway 로만 만든 DB 에서 ddl-auto=validate 가 실패했다.
+ALTER TABLE medication_time
+    ADD COLUMN version BIGINT NULL DEFAULT 0;

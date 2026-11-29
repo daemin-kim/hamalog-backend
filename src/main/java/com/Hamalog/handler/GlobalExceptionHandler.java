@@ -43,6 +43,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -174,6 +175,11 @@ public class GlobalExceptionHandler {
         Map<String, String> violations = new LinkedHashMap<>();
         ErrorCode errorCode = ErrorCode.INVALID_INPUT;
         for (ParameterValidationResult result : ex.getParameterValidationResults()) {
+            // @Valid 객체 인자(예: multipart 의 data 파트)는 필드별로 (MethodArgumentNotValidException 과 같은 모양)
+            if (result instanceof ParameterErrors errors && errors.hasFieldErrors()) {
+                errors.getFieldErrors().forEach(fe -> violations.putIfAbsent(fe.getField(), fe.getDefaultMessage()));
+                continue;
+            }
             String name = parameterName(result);
             for (MessageSourceResolvable error : result.getResolvableErrors()) {
                 violations.putIfAbsent(name, error.getDefaultMessage());

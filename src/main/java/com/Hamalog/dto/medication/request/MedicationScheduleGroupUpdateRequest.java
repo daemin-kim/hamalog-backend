@@ -11,8 +11,8 @@ public record MedicationScheduleGroupUpdateRequest(
     @Schema(description = "그룹 이름 (바꿀 때만)", example = "병원 처방약")
     String name,
 
-    @Size(max = 255, message = "설명은 255자 이하여야 합니다")
-    @Schema(description = "설명 (바꿀 때만)")
+    @Size(max = 100, message = "{medicationGroup.description.size}")
+    @Schema(description = "설명 (바꿀 때만, 0~100자)")
     String description,
 
     @Schema(description = "그룹 색 키 (바꿀 때만)", example = "BLUE")

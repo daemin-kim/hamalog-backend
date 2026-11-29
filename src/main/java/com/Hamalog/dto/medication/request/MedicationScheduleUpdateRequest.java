@@ -8,7 +8,7 @@ public record MedicationScheduleUpdateRequest(
         @NotBlank @Size(max = 20) String name,
         @Size(max = 20) String hospitalName,
         LocalDate prescriptionDate,
-        @Size(max = 500) String memo,
+        @Size(max = 200, message = "{medicationSchedule.memo.size}") String memo,
         @NotNull LocalDate startOfAd,
         @NotNull @Min(1) Integer prescriptionDays,
         @NotNull @Min(1) Integer perDay,

@@ -266,7 +266,7 @@ class MedicationScheduleCreateRequestTest {
     @DisplayName("Should fail validation when memo exceeds max length")
     void validation_WithTooLongMemo_ShouldFailValidation() {
         // given
-        String longMemo = "a".repeat(501);
+        String longMemo = "가".repeat(201);
         MedicationScheduleCreateRequest request = createValidRequestBuilder()
                 .memo(longMemo)
                 .build();

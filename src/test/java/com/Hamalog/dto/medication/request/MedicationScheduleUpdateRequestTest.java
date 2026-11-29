@@ -210,7 +210,7 @@ class MedicationScheduleUpdateRequestTest {
     @DisplayName("Should fail validation with memo exceeding max length")
     void validation_MemoTooLong_FailsValidation() {
         // given
-        String longMemo = "a".repeat(501); // 501 characters
+        String longMemo = "가".repeat(201); // 201자 (UX 확정 한도 200자)
         MedicationScheduleUpdateRequest request = new MedicationScheduleUpdateRequest(
                 "TestMedicine", "TestHospital", LocalDate.of(2023, 10, 1),
                 longMemo, LocalDate.of(2023, 10, 15), 30, 2, AlarmType.SOUND
@@ -228,7 +228,7 @@ class MedicationScheduleUpdateRequestTest {
     @DisplayName("Should pass validation with memo at max length")
     void validation_MemoAtMaxLength_PassesValidation() {
         // given
-        String maxLengthMemo = "a".repeat(500); // Exactly 500 characters
+        String maxLengthMemo = "가".repeat(200); // 정확히 200자
         MedicationScheduleUpdateRequest request = new MedicationScheduleUpdateRequest(
                 "TestMedicine", "TestHospital", LocalDate.of(2023, 10, 1),
                 maxLengthMemo, LocalDate.of(2023, 10, 15), 30, 2, AlarmType.SOUND

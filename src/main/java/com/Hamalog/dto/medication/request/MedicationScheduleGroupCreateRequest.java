@@ -13,8 +13,8 @@ public record MedicationScheduleGroupCreateRequest(
     @Schema(description = "그룹 이름 (1~20자)", example = "영양제")
     String name,
 
-    @Size(max = 255, message = "설명은 255자 이하여야 합니다")
-    @Schema(description = "설명 (선택)", example = "아침 식후")
+    @Size(max = 100, message = "{medicationGroup.description.size}")
+    @Schema(description = "설명 (선택, 0~100자)", example = "아침 식후")
     String description,
 
     @Schema(description = "그룹 색 키 (RED·ORANGE·YELLOW·GREEN·TEAL·BLUE·PURPLE·PINK). 생략하면 아직 안 쓴 색을 자동으로 고른다",

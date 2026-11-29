@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * "하마씨의 리포트" 문장 규칙 (D15: LLM 없이 규칙 기반 템플릿)
@@ -44,6 +43,9 @@ public final class ReportFeedbackRules {
     /** 수면: 이전 기간 대비 평균 수면 시간 차이(분)가 이 이상이면 변화 문장 */
     public static final int SLEEP_CHANGE_THRESHOLD_MINUTES = 30;
 
+    /** 증상 점수가 이 일수 이상 계속 오르면 상담 안내를 덧붙인다 */
+    static final int RISING_CONSULT_MIN_DAYS = 3;
+
     private static final Pattern TOKEN = Pattern.compile("\\{([^{}]+)}");
 
     private ReportFeedbackRules() {
@@ -54,31 +56,34 @@ public final class ReportFeedbackRules {
      */
     public enum Template {
         // 복약
-        MEDICATION_ALL_TAKEN("지난 {days}일 동안 약 {counted}번을 모두 먹었어요."),
-        MEDICATION_TAKEN("지난 {days}일 동안 약 {counted}번 중 {taken}번을 먹었어요."),
+        MEDICATION_ALL_TAKEN("지난 {days}일 동안 예정된 {counted}번을 모두 먹었어요."),
+        MEDICATION_TAKEN("지난 {days}일 동안 예정된 {counted}번 중 {taken}번 먹었어요."),
         MEDICATION_NOT_TAKEN("지난 {days}일 동안 먹었다고 기록한 약이 아직 없어요."),
-        MEDICATION_RATE_UP("이전 {days}일보다 먹은 비율이 {diff}% 높아졌어요."),
-        MEDICATION_RATE_DOWN("이전 {days}일보다 먹은 비율이 {diff}% 낮아졌어요."),
-        MEDICATION_BACKFILL_HINT("아직 기록이 없는 약은 7일 안이라면 홈에서 날짜를 골라 기록할 수 있어요."),
+        MEDICATION_RATE_UP("그 전 {days}일({prevRate}%)보다 먹은 비율이 늘었어요."),
+        MEDICATION_RATE_DOWN("그 전 {days}일({prevRate}%)보다 먹은 비율이 줄었어요."),
+        MEDICATION_BACKFILL_HINT("아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요."),
 
         // 수면
         SLEEP_AVERAGE_ALL_DAYS("지난 {days}일 동안 하루 평균 {duration} 잤고, "
                 + "대체로 {sleepTime}에 잠들어 {wakeTime}에 일어났어요."),
         SLEEP_AVERAGE("지난 {days}일 중 기록한 {recordDays}일 동안 하루 평균 {duration} 잤고, "
                 + "대체로 {sleepTime}에 잠들어 {wakeTime}에 일어났어요."),
-        SLEEP_LONGER("이전 {days}일보다 평균 {diff} 길게 잤어요."),
-        SLEEP_SHORTER("이전 {days}일보다 평균 {diff} 짧게 잤어요."),
+        SLEEP_LONGER("그 전 {days}일보다 평균 {diff} 길게 잤어요."),
+        SLEEP_SHORTER("그 전 {days}일보다 평균 {diff} 짧게 잤어요."),
 
         // 증상
         SYMPTOM_AVERAGE_ALL_DAYS("지난 {days}일 동안 하루 평균 증상 점수는 {score}점이에요."),
         SYMPTOM_AVERAGE("지난 {days}일 중 증상을 기록한 {recordDays}일의 평균 점수는 {score}점이에요."),
-        SYMPTOM_TOP("가장 높은 점수가 기록된 증상은 {count}번 기록된 {name}{이에요}."),
-        SYMPTOM_TOP_RISING("가장 높은 점수가 기록된 증상은 {name}{이고}, {risingFrom}부터 {risingTo}까지 하루 점수가 높아졌어요."),
+        SYMPTOM_TOP("가장 자주 기록한 증상은 {name}{이에요}. {count}번 기록했어요."),
+        SYMPTOM_RISING("{risingFrom}부터 증상 점수가 계속 높아졌어요."),
+        SYMPTOM_RISING_CONSULT("{risingFrom}부터 증상 점수가 계속 높아졌어요. 증상이 이어지면 의사나 약사와 상담해 보세요."),
 
         // 마음
-        MOOD_TOP("지난 {days}일 동안 가장 많이 나타난 감정은 {count}일 동안 기록된 {mood}{이에요}."),
-        MOOD_TOP_TIE("지난 {days}일 동안 가장 많이 나타난 감정은 {count}일씩 기록된 {moods}{이에요}."),
-        MOOD_PREVIOUS_TOP("이전 {days}일에는 {mood}{이} 가장 많았어요.");
+        MOOD_TOP("지난 {days}일 동안 가장 많이 기록한 기분은 {mood}{이에요}. {count}일 기록했어요."),
+        MOOD_TOP_TIE2("지난 {days}일 동안 {moodA}{과} {moodB}{이} {count}일씩 가장 많았어요."),
+        MOOD_TOP_TIE3("지난 {days}일 동안 {moodA}·{moodB}·{moodC}{이} {count}일씩 가장 많았어요."),
+        MOOD_EVEN("지난 {days}일 동안 여러 기분이 고르게 기록됐어요."),
+        MOOD_PREVIOUS_TOP("그 전 {days}일에는 {mood}{이} 가장 많았어요.");
 
         private final String pattern;
 
@@ -162,7 +167,8 @@ public final class ReportFeedbackRules {
         if (previous.counted() > 0) {
             int diff = (int) Math.round(current.rate() - previous.rate());
             if (Math.abs(diff) >= MEDICATION_RATE_CHANGE_THRESHOLD) {
-                values.put("diff", String.valueOf(Math.abs(diff)));
+                // 차이를 '%'로 쓰면 실제로는 %p 라 부정확하다 → 그 전 기간 값을 괄호로 보여준다
+                values.put("prevRate", ReportText.score(previous.rate()));
                 feedback.add(feedback(diff > 0 ? Template.MEDICATION_RATE_UP : Template.MEDICATION_RATE_DOWN, values));
                 return feedback;
             }
@@ -183,8 +189,8 @@ public final class ReportFeedbackRules {
                 "days", days,
                 "recordDays", current.recordDays(),
                 "duration", ReportText.duration(current.averageDurationMinutes()),
-                "sleepTime", ReportText.clockTime(current.averageSleepTime()),
-                "wakeTime", ReportText.clockTime(current.averageWakeTime()));
+                "sleepTime", ReportText.sentenceTime(current.averageSleepTime()),
+                "wakeTime", ReportText.sentenceTime(current.averageWakeTime()));
         List<Feedback> feedback = new ArrayList<>();
         feedback.add(feedback(current.recordDays() >= days
                 ? Template.SLEEP_AVERAGE_ALL_DAYS : Template.SLEEP_AVERAGE, values));
@@ -219,13 +225,14 @@ public final class ReportFeedbackRules {
         feedback.add(feedback(current.recordDays() >= days
                 ? Template.SYMPTOM_AVERAGE_ALL_DAYS : Template.SYMPTOM_AVERAGE, values));
 
+        feedback.add(feedback(Template.SYMPTOM_TOP, values));
+
         LogicalDateRange rising = current.risingRun();
         if (rising != null) {
             values.put("risingFrom", ReportText.date(rising.from(), today));
-            values.put("risingTo", ReportText.date(rising.to(), today));
-            feedback.add(feedback(Template.SYMPTOM_TOP_RISING, values));
-        } else {
-            feedback.add(feedback(Template.SYMPTOM_TOP, values));
+            long risingDays = java.time.temporal.ChronoUnit.DAYS.between(rising.from(), rising.to()) + 1;
+            feedback.add(feedback(risingDays >= RISING_CONSULT_MIN_DAYS
+                    ? Template.SYMPTOM_RISING_CONSULT : Template.SYMPTOM_RISING, values));
         }
         return feedback;
     }
@@ -240,10 +247,12 @@ public final class ReportFeedbackRules {
         Map<String, String> values = values(
                 "days", days,
                 "count", tops.get(0).days(),
-                "mood", label(tops.get(0).moodType()),
-                "moods", tops.stream().map(count -> label(count.moodType())).collect(Collectors.joining(", ")));
+                "mood", label(tops.get(0).moodType()));
+        for (int i = 0; i < Math.min(tops.size(), 3); i++) {
+            values.put("mood" + (char) ('A' + i), label(tops.get(i).moodType()));
+        }
         List<Feedback> feedback = new ArrayList<>();
-        feedback.add(feedback(tops.size() == 1 ? Template.MOOD_TOP : Template.MOOD_TOP_TIE, values));
+        feedback.add(feedback(moodTopTemplate(tops), values));
 
         if (previous.hasEnoughData() && previous.topMoods().size() == 1) {
             MoodType previousTop = previous.topMoods().get(0).moodType();
@@ -254,6 +263,20 @@ public final class ReportFeedbackRules {
             }
         }
         return feedback;
+    }
+
+    /**
+     * 1위가 1일뿐이거나 4개 이상 동률이면 이름을 나열하지 않는다 (화면 그리드가 분포를 보여줌)
+     */
+    private static Template moodTopTemplate(List<MoodCount> tops) {
+        if (tops.get(0).days() <= 1 || tops.size() >= 4) {
+            return Template.MOOD_EVEN;
+        }
+        return switch (tops.size()) {
+            case 1 -> Template.MOOD_TOP;
+            case 2 -> Template.MOOD_TOP_TIE2;
+            default -> Template.MOOD_TOP_TIE3;
+        };
     }
 
     // ========== 도우미 ==========

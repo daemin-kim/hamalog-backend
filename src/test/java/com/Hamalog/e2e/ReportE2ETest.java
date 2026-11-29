@@ -86,8 +86,8 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(medication.get("previousRate").isNull()).isTrue();
             assertThat(medication.get("schedules").get(0).get("scheduleId").asLong()).isEqualTo(scheduleId);
             assertThat(texts(medication.get("feedback"))).containsExactly(
-                    "지난 7일 동안 약 7번 중 5번을 먹었어요.",
-                    "아직 기록이 없는 약은 7일 안이라면 홈에서 날짜를 골라 기록할 수 있어요.");
+                    "지난 7일 동안 예정된 7번 중 5번 먹었어요.",
+                    "아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요.");
 
             // 수면: 평균 440분, 취침 23:00·00:00·23:30 → 23:30, 기상 07:00·07:00·06:30 → 06:50
             JsonNode sleep = report.get("sleep");
@@ -99,7 +99,7 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(sleep.get("longest").get("durationMinutes").asInt()).isEqualTo(480);
             assertThat(sleep.get("records")).hasSize(3);
             assertThat(texts(sleep.get("feedback"))).containsExactly(
-                    "지난 7일 중 기록한 3일 동안 하루 평균 7시간 20분 잤고, 대체로 오후 11:30에 잠들어 오전 6:50에 일어났어요.");
+                    "지난 7일 중 기록한 3일 동안 하루 평균 7시간 20분 잤고, 대체로 오후 11시 30분에 잠들어 오전 6시 50분에 일어났어요.");
 
             // 증상: 1 → 2 → 4점, 두통이 가장 높음
             JsonNode symptom = report.get("symptom");
@@ -117,7 +117,8 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(symptom.get("daily").get(6).get("items").get(0).get("name").asText()).isEqualTo("두통");
             assertThat(texts(symptom.get("feedback"))).containsExactly(
                     "지난 7일 중 증상을 기록한 3일의 평균 점수는 2.3점이에요.",
-                    "가장 높은 점수가 기록된 증상은 두통이고, 11월 27일부터 11월 29일까지 하루 점수가 높아졌어요.");
+                    "가장 자주 기록한 증상은 두통이에요. 3번 기록했어요.",
+                    "11월 27일부터 증상 점수가 계속 높아졌어요. 증상이 이어지면 의사나 약사와 상담해 보세요.");
 
             // 마음
             JsonNode mood = report.get("mood");
@@ -127,7 +128,7 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(mood.get("top").get(0).get("moodType").asText()).isEqualTo("LETHARGIC");
             assertThat(mood.get("daily")).hasSize(3);
             assertThat(texts(mood.get("feedback")))
-                    .containsExactly("지난 7일 동안 가장 많이 나타난 감정은 2일 동안 기록된 무기력이에요.");
+                    .containsExactly("지난 7일 동안 가장 많이 기록한 기분은 무기력이에요. 2일 기록했어요.");
         }
 
         @Test

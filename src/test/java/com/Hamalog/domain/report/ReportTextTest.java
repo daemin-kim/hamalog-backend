@@ -120,4 +120,15 @@ class ReportTextTest {
                     .isEqualTo(LocalTime.of(18, 0));
         }
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("문장용 시각: 밤 12시·새벽·오전·오후, 0분이면 '시'까지")
+    void sentenceTime() {
+        org.assertj.core.api.Assertions.assertThat(ReportText.sentenceTime(java.time.LocalTime.of(0, 10))).isEqualTo("밤 12시 10분");
+        org.assertj.core.api.Assertions.assertThat(ReportText.sentenceTime(java.time.LocalTime.of(2, 30))).isEqualTo("새벽 2시 30분");
+        org.assertj.core.api.Assertions.assertThat(ReportText.sentenceTime(java.time.LocalTime.of(4, 0))).isEqualTo("새벽 4시");
+        org.assertj.core.api.Assertions.assertThat(ReportText.sentenceTime(java.time.LocalTime.of(7, 0))).isEqualTo("오전 7시");
+        org.assertj.core.api.Assertions.assertThat(ReportText.sentenceTime(java.time.LocalTime.of(12, 5))).isEqualTo("오후 12시 5분");
+        org.assertj.core.api.Assertions.assertThat(ReportText.sentenceTime(java.time.LocalTime.of(23, 20))).isEqualTo("오후 11시 20분");
+    }
 }

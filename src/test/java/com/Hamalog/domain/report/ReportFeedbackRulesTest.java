@@ -57,7 +57,7 @@ class ReportFeedbackRulesTest {
             List<Feedback> feedback = ReportFeedbackRules.medication(7, tally(14, 0, 0), DoseTally.EMPTY, 0);
 
             assertThat(templates(feedback)).containsExactly(Template.MEDICATION_ALL_TAKEN);
-            assertThat(texts(feedback)).containsExactly("지난 7일 동안 약 14번을 모두 먹었어요.");
+            assertThat(texts(feedback)).containsExactly("지난 7일 동안 예정된 14번을 모두 먹었어요.");
         }
 
         @Test
@@ -70,8 +70,8 @@ class ReportFeedbackRulesTest {
 
             assertThat(templates(feedback)).containsExactly(Template.MEDICATION_TAKEN, Template.MEDICATION_RATE_UP);
             assertThat(texts(feedback)).containsExactly(
-                    "지난 7일 동안 약 20번 중 17번을 먹었어요.",
-                    "이전 7일보다 먹은 비율이 15% 높아졌어요.");
+                    "지난 7일 동안 예정된 20번 중 17번 먹었어요.",
+                    "그 전 7일(70%)보다 먹은 비율이 늘었어요.");
         }
 
         @Test
@@ -80,8 +80,8 @@ class ReportFeedbackRulesTest {
             List<Feedback> feedback = ReportFeedbackRules.medication(30, tally(6, 2, 2), tally(9, 0, 1), 0);
 
             assertThat(texts(feedback)).containsExactly(
-                    "지난 30일 동안 약 10번 중 6번을 먹었어요.",
-                    "이전 30일보다 먹은 비율이 30% 낮아졌어요.");
+                    "지난 30일 동안 예정된 10번 중 6번 먹었어요.",
+                    "그 전 30일(90%)보다 먹은 비율이 줄었어요.");
         }
 
         @Test
@@ -95,7 +95,7 @@ class ReportFeedbackRulesTest {
             assertThat(templates(ReportFeedbackRules.medication(7, current, previous, 0)))
                     .containsExactly(Template.MEDICATION_TAKEN);
             assertThat(texts(ReportFeedbackRules.medication(7, current, DoseTally.EMPTY, 1)).get(1))
-                    .isEqualTo("아직 기록이 없는 약은 7일 안이라면 홈에서 날짜를 골라 기록할 수 있어요.");
+                    .isEqualTo("아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요.");
         }
 
         @Test
@@ -144,9 +144,9 @@ class ReportFeedbackRulesTest {
         @DisplayName("매일 기록: AVERAGE_ALL_DAYS / 일부만: AVERAGE (기록한 일수 표시)")
         void average() {
             assertThat(texts(ReportFeedbackRules.sleep(7, stats(7, 430), stats(0, null)))).containsExactly(
-                    "지난 7일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11:40에 잠들어 오전 6:50에 일어났어요.");
+                    "지난 7일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11시 40분에 잠들어 오전 6시 50분에 일어났어요.");
             assertThat(texts(ReportFeedbackRules.sleep(7, stats(5, 480), stats(0, null)))).containsExactly(
-                    "지난 7일 중 기록한 5일 동안 하루 평균 8시간 잤고, 대체로 오후 11:40에 잠들어 오전 6:50에 일어났어요.");
+                    "지난 7일 중 기록한 5일 동안 하루 평균 8시간 잤고, 대체로 오후 11시 40분에 잠들어 오전 6시 50분에 일어났어요.");
         }
 
         @Test
@@ -154,10 +154,10 @@ class ReportFeedbackRulesTest {
         void change() {
             List<Feedback> shorter = ReportFeedbackRules.sleep(7, stats(5, 360), stats(4, 420));
             assertThat(templates(shorter)).containsExactly(Template.SLEEP_AVERAGE, Template.SLEEP_SHORTER);
-            assertThat(texts(shorter).get(1)).isEqualTo("이전 7일보다 평균 1시간 짧게 잤어요.");
+            assertThat(texts(shorter).get(1)).isEqualTo("그 전 7일보다 평균 1시간 짧게 잤어요.");
 
             List<Feedback> longer = ReportFeedbackRules.sleep(7, stats(5, 450), stats(3, 420));
-            assertThat(texts(longer).get(1)).isEqualTo("이전 7일보다 평균 30분 길게 잤어요.");
+            assertThat(texts(longer).get(1)).isEqualTo("그 전 7일보다 평균 30분 길게 잤어요.");
 
             assertThat(templates(ReportFeedbackRules.sleep(7, stats(5, 449), stats(3, 420))))
                     .containsExactly(Template.SLEEP_AVERAGE);
@@ -189,22 +189,27 @@ class ReportFeedbackRulesTest {
             LogicalDateRange rising = LogicalDateRange.of(TODAY.minusDays(2), TODAY);
             List<Feedback> feedback = ReportFeedbackRules.symptom(7, stats(4, 5.5, "두통", 4, rising), TODAY);
 
-            assertThat(templates(feedback)).containsExactly(Template.SYMPTOM_AVERAGE, Template.SYMPTOM_TOP_RISING);
+            assertThat(templates(feedback)).containsExactly(
+                    Template.SYMPTOM_AVERAGE, Template.SYMPTOM_TOP, Template.SYMPTOM_RISING_CONSULT);
             assertThat(texts(feedback)).containsExactly(
                     "지난 7일 중 증상을 기록한 4일의 평균 점수는 5.5점이에요.",
-                    "가장 높은 점수가 기록된 증상은 두통이고, 11월 27일부터 11월 29일까지 하루 점수가 높아졌어요.");
+                    "가장 자주 기록한 증상은 두통이에요. 4번 기록했어요.",
+                    "11월 27일부터 증상 점수가 계속 높아졌어요. 증상이 이어지면 의사나 약사와 상담해 보세요.");
         }
 
         @Test
         @DisplayName("오른 구간이 없으면 TOP (횟수 포함), 조사는 받침에 맞춘다")
         void topWithParticles() {
             assertThat(texts(ReportFeedbackRules.symptom(7, stats(3, 4.0, "설사/변비", 2, null), TODAY)).get(1))
-                    .isEqualTo("가장 높은 점수가 기록된 증상은 2번 기록된 설사/변비예요.");
+                    .isEqualTo("가장 자주 기록한 증상은 설사/변비예요. 2번 기록했어요.");
             assertThat(texts(ReportFeedbackRules.symptom(7, stats(3, 4.0, "어지러움", 2, null), TODAY)).get(1))
-                    .isEqualTo("가장 높은 점수가 기록된 증상은 2번 기록된 어지러움이에요.");
+                    .isEqualTo("가장 자주 기록한 증상은 어지러움이에요. 2번 기록했어요.");
+            // 2일만 오르면 상담 안내 없이 상승 문장만
             LogicalDateRange rising = LogicalDateRange.of(TODAY.minusDays(1), TODAY);
-            assertThat(texts(ReportFeedbackRules.symptom(7, stats(3, 4.0, "설사/변비", 2, rising), TODAY)).get(1))
-                    .startsWith("가장 높은 점수가 기록된 증상은 설사/변비고, ");
+            List<Feedback> twoDayRise = ReportFeedbackRules.symptom(7, stats(3, 4.0, "설사/변비", 2, rising), TODAY);
+            assertThat(templates(twoDayRise)).containsExactly(
+                    Template.SYMPTOM_AVERAGE, Template.SYMPTOM_TOP, Template.SYMPTOM_RISING);
+            assertThat(texts(twoDayRise).get(2)).isEqualTo("11월 28일부터 증상 점수가 계속 높아졌어요.");
         }
 
         @Test
@@ -224,7 +229,8 @@ class ReportFeedbackRulesTest {
 
             assertThat(texts(ReportFeedbackRules.symptom(7, computed, TODAY))).containsExactly(
                     "지난 7일 중 증상을 기록한 3일의 평균 점수는 2점이에요.",
-                    "가장 높은 점수가 기록된 증상은 두통이고, 11월 27일부터 11월 29일까지 하루 점수가 높아졌어요.");
+                    "가장 자주 기록한 증상은 두통이에요. 3번 기록했어요.",
+                    "11월 27일부터 증상 점수가 계속 높아졌어요. 증상이 이어지면 의사나 약사와 상담해 보세요.");
         }
     }
 
@@ -255,7 +261,7 @@ class ReportFeedbackRulesTest {
                     MoodType.LETHARGIC, MoodType.LETHARGIC);
 
             assertThat(texts(ReportFeedbackRules.mood(7, current, none)))
-                    .containsExactly("지난 7일 동안 가장 많이 나타난 감정은 4일 동안 기록된 무기력이에요.");
+                    .containsExactly("지난 7일 동안 가장 많이 기록한 기분은 무기력이에요. 4일 기록했어요.");
         }
 
         @Test
@@ -265,9 +271,35 @@ class ReportFeedbackRulesTest {
 
             List<Feedback> feedback = ReportFeedbackRules.mood(7, current, none);
 
-            assertThat(templates(feedback)).containsExactly(Template.MOOD_TOP_TIE);
+            assertThat(templates(feedback)).containsExactly(Template.MOOD_TOP_TIE2);
             assertThat(texts(feedback))
-                    .containsExactly("지난 7일 동안 가장 많이 나타난 감정은 2일씩 기록된 분노, 평온이에요.");
+                    .containsExactly("지난 7일 동안 분노와 평온이 2일씩 가장 많았어요.");
+        }
+
+        @Test
+        @DisplayName("3개 동률(2일 이상): TOP_TIE3 가운뎃점으로 나열")
+        void tieThree() {
+            MoodStats current = stats(WEEK, MoodType.PEACEFUL, MoodType.ANGRY, MoodType.HAPPY,
+                    MoodType.PEACEFUL, MoodType.ANGRY, MoodType.HAPPY);
+
+            List<Feedback> feedback = ReportFeedbackRules.mood(7, current, none);
+
+            assertThat(templates(feedback)).containsExactly(Template.MOOD_TOP_TIE3);
+            assertThat(texts(feedback).get(0)).matches("지난 7일 동안 .+·.+·.+[이가] 2일씩 가장 많았어요\\.");
+        }
+
+        @Test
+        @DisplayName("1위가 1일뿐이거나 4개 이상 동률이면 이름 없이 EVEN")
+        void evenDistribution() {
+            MoodStats oneDayEach = stats(WEEK, MoodType.PEACEFUL, MoodType.HAPPY, MoodType.LETHARGIC, MoodType.ANXIOUS);
+            assertThat(texts(ReportFeedbackRules.mood(7, oneDayEach, none)))
+                    .containsExactly("지난 7일 동안 여러 기분이 고르게 기록됐어요.");
+
+            // 4개가 2일씩 동률이려면 8일이 필요해 30일 기간으로 만든다
+            LogicalDateRange month = LogicalDateRange.of(TODAY.minusDays(29), TODAY);
+            MoodStats fourWayTie = stats(month, MoodType.PEACEFUL, MoodType.HAPPY, MoodType.SAD, MoodType.ANGRY,
+                    MoodType.PEACEFUL, MoodType.HAPPY, MoodType.SAD, MoodType.ANGRY);
+            assertThat(templates(ReportFeedbackRules.mood(30, fourWayTie, none))).containsExactly(Template.MOOD_EVEN);
         }
 
         @Test
@@ -278,10 +310,10 @@ class ReportFeedbackRulesTest {
 
             assertThat(texts(ReportFeedbackRules.mood(7, current,
                     stats(previousRange, MoodType.SAD, MoodType.SAD, MoodType.HAPPY))).get(1))
-                    .isEqualTo("이전 7일에는 슬픔이 가장 많았어요.");
+                    .isEqualTo("그 전 7일에는 슬픔이 가장 많았어요.");
             assertThat(texts(ReportFeedbackRules.mood(7, current,
                     stats(previousRange, MoodType.ANGRY, MoodType.ANGRY, MoodType.HAPPY))).get(1))
-                    .isEqualTo("이전 7일에는 분노가 가장 많았어요.");
+                    .isEqualTo("그 전 7일에는 분노가 가장 많았어요.");
 
             // 이전에도 같은 기분이 최다 / 이전이 동률 / 이전 기록 3일 미만 → 한 문장
             assertThat(ReportFeedbackRules.mood(7, current,
@@ -316,7 +348,7 @@ class ReportFeedbackRulesTest {
             assertThatThrownBy(() -> Template.MOOD_TOP.render(Map.of("days", "7")))
                     .isInstanceOf(IllegalArgumentException.class);
             assertThat(Template.SYMPTOM_TOP.render(Map.of("count", "1", "name", "{이}")))
-                    .isEqualTo("가장 높은 점수가 기록된 증상은 1번 기록된 {이}예요.");
+                    .isEqualTo("가장 자주 기록한 증상은 {이}예요. 1번 기록했어요.");
         }
     }
 }

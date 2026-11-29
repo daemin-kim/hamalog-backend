@@ -168,8 +168,8 @@ class ReportServiceTest {
         assertThat(medication.schedules()).extracting(ScheduleAdherence::name).containsExactly("비타민", "혈압약");
         assertThat(medication.schedules().get(1).rate()).isEqualTo(71.4);
         assertThat(medication.feedback()).containsExactly(
-                "지난 7일 동안 약 11번 중 5번을 먹었어요.",
-                "이전 7일보다 먹은 비율이 18% 높아졌어요.");
+                "지난 7일 동안 예정된 11번 중 5번 먹었어요.",
+                "그 전 7일(27.3%)보다 먹은 비율이 늘었어요.");
 
         // 수면: 이번 기간 3일 (4일 전 420분, 2일 전 420분, 오늘 360분)
         ReportResponse.SleepReport sleep = report.sleep();
@@ -208,8 +208,8 @@ class ReportServiceTest {
                 .containsExactly(MoodType.LETHARGIC, MoodType.PEACEFUL);
         assertThat(mood.daily()).hasSize(3);
         assertThat(mood.feedback()).containsExactly(
-                "지난 7일 동안 가장 많이 나타난 감정은 2일 동안 기록된 무기력이에요.",
-                "이전 7일에는 슬픔이 가장 많았어요.");
+                "지난 7일 동안 가장 많이 기록한 기분은 무기력이에요. 2일 기록했어요.",
+                "그 전 7일에는 슬픔이 가장 많았어요.");
 
         // 종합: 복약 기록 6~1일 전 + 수면(오늘) → 7일 모두
         assertThat(report.recordDays()).isEqualTo(7);

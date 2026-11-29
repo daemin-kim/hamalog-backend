@@ -135,8 +135,9 @@ public record SymptomStats(
                             list.stream().mapToInt(SymptomEntry::degree).sum(),
                             list.stream().map(SymptomEntry::date).max(Comparator.naturalOrder()).orElseThrow());
                 })
-                .sorted(Comparator.comparingInt(TopSymptom::totalScore).reversed()
-                        .thenComparing(Comparator.comparingInt(TopSymptom::count).reversed())
+                // 순위 = 기록 횟수, 같으면 점수 합 (UX: '가장 자주 기록한 증상')
+                .sorted(Comparator.comparingInt(TopSymptom::count).reversed()
+                        .thenComparing(Comparator.comparingInt(TopSymptom::totalScore).reversed())
                         .thenComparing(TopSymptom::lastDate, Comparator.reverseOrder())
                         .thenComparing(TopSymptom::name))
                 .limit(TOP_LIMIT)

@@ -16,7 +16,10 @@ public enum KoreanParticle {
     AND("이고", "고"),
 
     /** 이 / 가 */
-    SUBJECT("이", "가");
+    SUBJECT("이", "가"),
+
+    /** 과 / 와 */
+    WITH("과", "와");
 
     private final String withFinalConsonant;
     private final String withoutFinalConsonant;

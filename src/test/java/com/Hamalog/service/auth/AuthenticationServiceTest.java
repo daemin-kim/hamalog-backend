@@ -20,6 +20,7 @@ import com.Hamalog.security.LoginClient;
 import com.Hamalog.security.SecurityContextUtils;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
+import com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import java.time.LocalDateTime;
@@ -69,6 +70,12 @@ class AuthenticationServiceTest {
     @Mock
     private SecurityContextUtils securityContextUtils;
 
+    @Mock
+    private AccountRestoreTokenStore accountRestoreTokenStore;
+
+    @Mock
+    private com.Hamalog.service.security.LoginAttemptService loginAttemptService;
+
     @InjectMocks
     private AuthenticationService authenticationService;
 
@@ -91,13 +98,92 @@ class AuthenticationServiceTest {
             .id(1L)
             .member(testMember)
             .sessionId(SID)
-            .tokenValue("refresh-token-value")
+            .tokenHash("refresh-token-value")
             .createdAt(LocalDateTime.now())
             .expiresAt(LocalDateTime.now().plusDays(7))
             .rotatedAt(LocalDateTime.now())
             .build();
 
         lenient().when(securityContextUtils.currentLoginClient()).thenReturn(CLIENT);
+    }
+
+    @Nested
+    @DisplayName("탈퇴 유예 중 로그인 (403 ACCOUNT_DELETION_SCHEDULED)")
+    class DeletionScheduledLoginTest {
+
+        private Member scheduledMember() {
+            Member member = Member.builder().memberId(1L).loginId("test@example.com").password("encoded")
+                    .nickName("하마").build();
+            member.scheduleDeletion(LocalDateTime.of(2026, 11, 29, 10, 0, 0, 123_000_000), 30);
+            return member;
+        }
+
+        @Test
+        @DisplayName("이메일: 비밀번호가 맞으면(DisabledException) 세션 없이 복구 토큰을 담은 403")
+        void emailLoginWithCorrectPassword() {
+            Member member = scheduledMember();
+            given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                    .willThrow(new org.springframework.security.authentication.DisabledException("disabled"));
+            given(memberRepository.findByLoginId("test@example.com")).willReturn(Optional.of(member));
+            given(accountRestoreTokenStore.issue(1L)).willReturn("restore-token");
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))
+                    .isInstanceOfSatisfying(com.Hamalog.exception.member.AccountDeletionScheduledException.class, e -> {
+                        assertThat(e.getStatus()).isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACCOUNT_DELETION_SCHEDULED);
+                        assertThat(e.getDetails())
+                                .containsEntry("deletionDueAt", "2026-12-29T10:00:00")
+                                .containsEntry("restoreToken", "restore-token")
+                                .containsEntry("restoreTokenExpiresIn", 300L);
+                    });
+            verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
+            verify(loginHistoryService, never()).recordLoginFailure(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("카카오·Apple: issueLoginTokens 에 온 탈퇴 예약 회원은 세션 없이 403 + 복구 토큰")
+        void socialLogin() {
+            Member member = scheduledMember();
+            given(accountRestoreTokenStore.issue(1L)).willReturn("restore-token");
+
+            assertThatThrownBy(() -> authenticationService.issueLoginTokens(member))
+                    .isInstanceOf(com.Hamalog.exception.member.AccountDeletionScheduledException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ACCOUNT_DELETION_SCHEDULED);
+            verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
+            verify(jwtTokenProvider, never()).createAccessToken(any(), any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("계정별 로그인 실패 잠금")
+    class LoginLockoutTest {
+
+        @Test
+        @DisplayName("잠긴 로그인 ID 는 비밀번호를 확인하지 않고 429")
+        void lockedLoginIdSkipsPasswordCheck() {
+            org.mockito.Mockito.doThrow(new com.Hamalog.exception.DetailedCustomException(ErrorCode.LOGIN_TEMPORARILY_LOCKED))
+                    .when(loginAttemptService).reserveAttempt("test@example.com");
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.LOGIN_TEMPORARILY_LOCKED);
+            verifyNoInteractions(authenticationManager);
+        }
+
+        @Test
+        @DisplayName("비밀번호 확인 전에 시도를 예약하고, 틀리면 그 시도 번호로 실패를 기록한다")
+        void countsFailuresAndResetsOnSuccess() {
+            given(loginAttemptService.reserveAttempt("test@example.com")).willReturn(7L);
+            given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                    .willThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "wrong"))
+                    .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+            org.mockito.InOrder order = inOrder(loginAttemptService, authenticationManager);
+            order.verify(loginAttemptService).reserveAttempt("test@example.com");
+            order.verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
+            order.verify(loginAttemptService).recordFailure("test@example.com", 7L);
+            verify(loginAttemptService, never()).recordSuccess(any());
+        }
     }
 
     @Nested
@@ -118,7 +204,7 @@ class AuthenticationServiceTest {
             given(memberRepository.findByLoginId(loginId))
                 .willReturn(Optional.of(testMember));
             given(loginSessionService.startSession(testMember, CLIENT, true))
-                .willReturn(new LoginSessionService.IssuedSession(SID, testRefreshToken));
+                .willReturn(new LoginSessionService.IssuedSession(SID, new IssuedRefreshToken("refresh-token-value", testRefreshToken)));
             given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
             given(jwtTokenProvider.createAccessToken(loginId, testMember.getMemberId(), SID))
                 .willReturn(expectedToken);
@@ -128,7 +214,7 @@ class AuthenticationServiceTest {
 
             // then
             assertThat(response.token()).isEqualTo(expectedToken);
-            assertThat(response.refreshToken()).isEqualTo(testRefreshToken.getTokenValue());
+            assertThat(response.refreshToken()).isEqualTo("refresh-token-value");
             assertThat(response.expiresIn()).isEqualTo(1800L);
 
             verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
@@ -251,14 +337,14 @@ class AuthenticationServiceTest {
                 .id(2L)
                 .member(testMember)
                 .sessionId(SID)
-                .tokenValue("new-refresh-token")
+                .tokenHash("new-refresh-token")
                 .createdAt(LocalDateTime.now())
                 .expiresAt(LocalDateTime.now().plusDays(7))
                 .rotatedAt(LocalDateTime.now())
                 .build();
 
             given(loginSessionService.rotate(oldRefreshTokenValue, CLIENT))
-                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, rotatedToken));
+                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, new IssuedRefreshToken("new-refresh-token", rotatedToken)));
             given(jwtTokenProvider.createAccessToken(testMember.getLoginId(), testMember.getMemberId(), SID))
                 .willReturn(newAccessToken);
             given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
@@ -276,10 +362,10 @@ class AuthenticationServiceTest {
         @DisplayName("잠금 경합(교착 희생)에 지면 다시 시도한다")
         void refreshAccessToken_RetriesOnLockFailure() {
             RefreshToken rotatedToken = RefreshToken.builder()
-                .id(2L).member(testMember).sessionId(SID).tokenValue("new-refresh-token").build();
+                .id(2L).member(testMember).sessionId(SID).tokenHash("new-refresh-token").build();
             given(loginSessionService.rotate("token", CLIENT))
                 .willThrow(new CannotAcquireLockException("deadlock"))
-                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, rotatedToken));
+                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, new IssuedRefreshToken("new-refresh-token", rotatedToken)));
             given(jwtTokenProvider.createAccessToken(anyString(), anyLong(), anyString())).willReturn("access");
 
             TokenRefreshResponse response = authenticationService.refreshAccessToken("token");

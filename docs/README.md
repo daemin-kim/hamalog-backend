@@ -21,7 +21,7 @@
 ├── 📂 internal/                     🔧 개발용 (백엔드 내부)
 │   ├── 📄 API-reference.md          인프라, DB 스키마, 변경 이력
 │   ├── 📄 CODING-CONVENTIONS.md     코딩 컨벤션, 네이밍 규칙
-│   ├── 📄 KOTLIN-GUIDE.md           Kotlin 문법 가이드 (Java 개발자용)
+│   ├── 📄 KOTLIN-GUIDE.md           Kotlin 문법 가이드 (역사 기록 — Kotlin 제거됨)
 │   ├── 📄 PROJECT-AUDIT-GUIDE.md    프로젝트 전체 점검 가이드
 │   ├── 📄 IMPROVEMENT-TASKS.md      개선 태스크 체크리스트
 │   ├── 📄 DECISION-TROUBLESHOOTING-GUIDE.md  결정/트러블슈팅 가이드
@@ -110,7 +110,7 @@
 |------|------|
 | `API-reference.md` | 인프라 구성, DB 스키마, 변경 이력 |
 | `CODING-CONVENTIONS.md` | 네이밍 규칙, 클래스 구조, 코드 스타일 |
-| `KOTLIN-GUIDE.md` | Java 개발자를 위한 Kotlin 문법 가이드 |
+| `KOTLIN-GUIDE.md` | Java 개발자를 위한 Kotlin 문법 가이드 (역사 기록, 2026-11-29 Kotlin 제거) |
 | `PROJECT-AUDIT-GUIDE.md` | 프로젝트 전체 점검 체크리스트 |
 | `IMPROVEMENT-TASKS.md` | 개선 태스크 우선순위별 체크리스트 |
 | `DECISION-TROUBLESHOOTING-GUIDE.md` | 결정/트러블슈팅 가이드 |
@@ -125,7 +125,7 @@
 | `0001-adr-template.md` | ADR 작성 가이드 |
 | `0002-jwt-csrf-dual-protection.md` | JWT + CSRF 이중 보호 |
 | `0003-aop-cross-cutting-concerns.md` | AOP 횡단 관심사 |
-| `0004-domain-event-pattern.md` | Domain Event 패턴 |
+| `0004-domain-event-pattern.md` | Domain Event 패턴 (Superseded, 2026-11-29 이벤트 저장소 제거) |
 | `0005-redis-cache-strategy.md` | Redis 캐시 전략 |
 | `0006-sensitive-data-encryption.md` | 민감 데이터 암호화 |
 | `0007-message-queue-redis-stream.md` | 메시지 큐 (Redis Stream) — **Superseded**: 알림을 기기 로컬 알림으로 바꾸며 큐·FCM 제거 (2026-11-29) |
@@ -138,7 +138,7 @@
 | `ERROR-HANDLING.md` | `ErrorCode`, `CustomException` |
 | `SECURITY-PATTERNS.md` | JWT, CSRF, 리소스 소유권 검증 |
 | `CACHING-PATTERNS.md` | `@Cacheable`, Redis TTL 전략 |
-| `JPA-PERFORMANCE.md` | N+1 해결, DTO Projection, QueryDSL |
+| `JPA-PERFORMANCE.md` | N+1 해결, DTO Projection, QueryDSL (QueryDSL 절은 역사 기록) |
 
 #### 📂 `internal/archive/` - 아카이브
 

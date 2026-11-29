@@ -1,7 +1,5 @@
 package com.Hamalog.service.medication;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationRecordCreated;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
@@ -38,7 +36,6 @@ public class MedicationRecordService {
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final MedicationTimeRepository medicationTimeRepository;
     private final MemberRepository memberRepository;
-    private final DomainEventPublisher domainEventPublisher;
     private final Clock clock;
 
     public List<MedicationRecord> getMedicationRecords(Long medicationScheduleId) {
@@ -75,24 +72,7 @@ public class MedicationRecordService {
             MedicationRecordCreateRequest medicationRecordCreateRequest
     ) {
         MedicationRecord medicationRecord = buildValidatedRecord(medicationRecordCreateRequest);
-        MedicationRecord savedRecord = medicationRecordRepository.save(medicationRecord);
-
-        MedicationSchedule medicationSchedule = medicationRecord.getMedicationSchedule();
-
-        // 도메인 이벤트 발행
-        MedicationRecordCreated event = new MedicationRecordCreated(
-                savedRecord.getMedicationRecordId(),
-                medicationSchedule.getMedicationScheduleId(),
-                medicationRecord.getMedicationTime().getMedicationTimeId(),
-                medicationSchedule.getMember().getMemberId(),
-                medicationSchedule.getMember().getLoginId(),
-                savedRecord.getIsTakeMedication(),
-                savedRecord.getRealTakeTime()
-        );
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationRecordCreated event for record ID: {}", savedRecord.getMedicationRecordId());
-
-        return savedRecord;
+        return medicationRecordRepository.save(medicationRecord);
     }
 
     @RequireResourceOwnership(
@@ -255,6 +235,18 @@ public class MedicationRecordService {
     }
 
     /**
+     * 회차 조회(/medication-doses)와 같은 규칙으로 그 날짜에 회차가 있어야 한다 - 복약 기간 밖, 복용을 끝낸 뒤,
+     * 나중에 추가한 시각의 적용일 전 기록은 400 INVALID_DOSE_DATE (예전에는 저장돼 누적 횟수·연속 기록에 섞였다)
+     */
+    private void validateDoseExists(MedicationSchedule schedule, MedicationTime time, LocalDate scheduledDate) {
+        if (!schedule.hasDose(time, scheduledDate)) {
+            log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, scheduledDate: {}",
+                    schedule.getMedicationScheduleId(), time.getMedicationTimeId(), scheduledDate);
+            throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
+        }
+    }
+
+    /**
      * 같은 복용 회차(복약 시간 + 날짜)에 기록이 이미 있으면 409
      */
     private void validateNotDuplicated(MedicationTime medicationTime, LocalDate scheduledDate) {
@@ -291,6 +283,7 @@ public class MedicationRecordService {
         LocalDate scheduledDate = resolveScheduledDate(request, now);
         validateScheduledDate(scheduledDate, now);
         validateTimeNotDeleted(medicationTime, scheduledDate);
+        validateDoseExists(medicationSchedule, medicationTime, scheduledDate);
         validateNotDuplicated(medicationTime, scheduledDate);
 
         return new MedicationRecord(

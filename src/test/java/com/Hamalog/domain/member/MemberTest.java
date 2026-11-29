@@ -355,7 +355,7 @@ class MemberTest {
         // Then
         assertThat(violations).hasSize(1);
         assertThat(violations.iterator().next().getMessage())
-                .isEqualTo("User name can be up to 15 characters.");
+                .isEqualTo("이름은 15자까지 입력할 수 있어요.");
     }
 
     @Test

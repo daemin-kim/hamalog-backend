@@ -32,7 +32,6 @@ Hamalog/
 │   ├── main/
 │   │   ├── java/com/Hamalog/
 │   │   │   ├── HamalogApplication.java      # 애플리케이션 진입점
-│   │   │   ├── aop/                         # AOP (Aspect-Oriented Programming)
 │   │   │   ├── config/                      # 설정 클래스
 │   │   │   ├── controller/                  # REST 컨트롤러
 │   │   │   ├── domain/                      # 엔티티 및 도메인 모델
@@ -44,14 +43,6 @@ Hamalog/
 │   │   │   ├── security/                    # 보안 관련 클래스
 │   │   │   ├── service/                     # 비즈니스 로직 계층
 │   │   │   └── validation/                  # 커스텀 유효성 검증
-│   │   ├── kotlin/com/Hamalog/              # Kotlin 소스 (DTO, 유틸리티)
-│   │   │   ├── dto/                         # Kotlin DTO (신규 DTO 권장)
-│   │   │   │   └── medication/              # 복약 관련 Kotlin DTO (예정)
-│   │   │   │       ├── request/             # 요청 DTO
-│   │   │   │       └── response/            # 응답 DTO
-│   │   │   └── util/                        # Kotlin 확장 함수 및 유틸리티
-│   │   │       ├── DateExtensions.kt        # 날짜 확장 함수
-│   │   │       └── StringExtensions.kt      # 문자열 확장 함수
 │   │   └── resources/
 │   │       ├── application.properties       # 기본 설정
 │   │       ├── application-prod.properties  # 운영 설정 (비밀값 없음, 서버 .env 의 환경변수만 참조)
@@ -165,9 +156,7 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `AppleOAuth2AuthService.java` | Apple로 로그인 (identity token → 하마로그 토큰) |
 | | `AppleNotificationService.java` | Apple 서버 간 알림 처리 |
 | | `AppleTokenRevocationHandler.java` | 탈퇴 접수 시 Apple 토큰 폐기 |
-| | `MemberCacheService.java` | 회원 정보 캐싱 서비스 |
 | | `MemberProfileService.java` | 회원 프로필 조회/수정, 비밀번호 변경 |
-| | `MemberDeletedEventHandler.java` | 회원 탈퇴 이벤트 처리 |
 | | `LoginHistoryService.java` | 로그인 이력 및 세션 관리 **(신규)** |
 | `service/diary/` | `MoodDiaryService.java` | 마음 일기 비즈니스 로직 |
 | | `MoodDiaryStatsService.java` | 마음 일기 통계 및 캘린더 |
@@ -177,7 +166,6 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `MedicationTimeService.java` | 복약 알림 시간 관리 |
 | | `MedicationScheduleGroupService.java` | 복약 스케줄 그룹 관리 |
 | | `FileStorageService.java` | 파일 저장/조회/삭제 서비스 |
-| | `MedicationScheduleEventHandler.java` | 복약 스케줄 이벤트 처리 |
 | `service/sideEffect/` | `SideEffectService.java` | 증상(부작용) 기록 생성·조회·삭제 |
 | | `SideEffectCatalogService.java` | 증상 목록(카탈로그)·직접 입력 증상 |
 | | `RecentSideEffectService.java` | 최근 & MY 증상 (14일), 최근에서 숨기기 |
@@ -193,10 +181,8 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | `service/security/` | `RateLimitingService.java` | 요청 제한 서비스 |
 | | `RefreshTokenService.java` | 리프레시 토큰 관리 |
 | `service/i18n/` | `MessageService.java` | 다국어 메시지 서비스 |
-| `service/monitoring/` | `TransactionMetricsService.java` | 트랜잭션 메트릭 서비스 |
 | `service/export/` | `ExportService.java` | 데이터 내보내기 서비스 |
 | `service/notification/` | `NotificationSettingsService.java` | 알림 설정 조회·부분 수정 (기기 간 동기화용 저장) |
-| | `NotificationSettingsEventHandler.java` | 알림 설정 이벤트 핸들러 |
 | | `NotificationType.java` | 알림 유형 상수 |
 | `service/alert/` | `DiscordAlertService.java` | Discord Webhook 알림 서비스 |
 
@@ -227,8 +213,7 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `domain/notification/` | `NotificationSettings.java` | 알림 설정 엔티티 **(신규)** |
 | | `DeviceType.java` | 디바이스 타입 Enum **(신규)** |
 | | `NotificationType.java` | 알림 타입 Enum **(신규)** |
-| `domain/events/` | `DomainEvent.java` | 도메인 이벤트 인터페이스 |
-| | `DomainEventPublisher.java` | 도메인 이벤트 발행자 |
+| `domain/events/member/` | `MemberDeletedEvent.java` | 탈퇴 접수 이벤트 (커밋 후 Apple 토큰 폐기용, 회원 ID 만) |
 | `domain/idClass/` | `MedicationScheduleMedicationScheduleGroupId.java` | 복합 키 클래스 |
 | | `SideEffectSideEffectRecordId.java` | 복합 키 클래스 |
 
@@ -337,28 +322,18 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `RateLimitProperties.java` | Rate Limit 설정 프로퍼티 |
 | `RestTemplateConfig.java` | RestTemplate 설정 |
 | `OpenApiConfig.java` | Swagger/OpenAPI 설정 |
-| `AopConfiguration.java` | AOP 설정 |
 | `TextPlainJsonHttpMessageConverter.java` | 커스텀 HTTP 메시지 변환기 |
 | `AlertConfig.java` | Discord 알림 설정 **(신규)** |
 | `AlertProperties.java` | 알림 프로퍼티 **(신규)** |
 | `AsyncConfig.java` | 비동기 처리 설정 |
 | `SchedulingConfig.java` | 스케줄링 설정 |
-| `QuerydslConfig.java` | QueryDSL 설정 |
 
 ---
 
-### 8. AOP Layer (`aop/`)
+### 8. AOP
 
-횡단 관심사를 처리하는 Aspect 클래스들입니다.
-
-| 파일 | 설명 |
-|------|------|
-| `ApiLoggingAspect.java` | API 요청/응답 로깅 |
-| `PerformanceMonitoringAspect.java` | 성능 모니터링 (실행 시간 측정) |
-| `ServiceLoggingAspect.java` | 서비스 계층 일관 로깅 |
-| `BusinessAuditAspect.java` | 비즈니스 감사 로깅 |
-| `CachingAspect.java` | 캐싱 처리 |
-| `RetryAspect.java` | 재시도 메커니즘 |
+남아 있는 Aspect 는 리소스 소유권 검증 하나뿐입니다 (`security/aspect/ResourceOwnershipAspect.java`).
+예전 `aop/` 패키지(로깅·성능·감사·재시도·캐싱 Aspect)는 2026-11-29 까지 모두 제거했습니다 (요청 로그는 `RequestLoggingFilter` 한 곳).
 
 ---
 
@@ -375,14 +350,7 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | | `LoggingConstants.java` | 로깅 상수 |
 | | `SensitiveDataMasker.java` | 민감 데이터 마스킹 |
 | | `StatusAwareResponseWrapper.java` | 응답 래퍼 |
-| `logging/events/` | `ApiEvent.java` | API 이벤트 |
-| | `AuditEvent.java` | 감사 이벤트 |
-| | `BusinessEvent.java` | 비즈니스 이벤트 |
-| | `PerformanceEvent.java` | 성능 이벤트 |
-| | `SecurityEvent.java` | 보안 이벤트 |
-| `logging/business/` | `BusinessIntelligenceLogger.java` | 비즈니스 인텔리전스 로거 |
-| `logging/metrics/` | `JVMMetricsLogger.java` | JVM 메트릭 로거 |
-| `logging/security/` | `SecurityEventMonitor.java` | 보안 이벤트 모니터 |
+| `logging/events/` | `ApiEvent.java` | API 요청 로그 항목 |
 
 ---
 
@@ -405,7 +373,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `exception/token/` | `TokenException.java` | 토큰 예외 |
 | | `TokenExpiredException.java` | 토큰 만료 예외 |
 | | `RefreshTokenException.java` | 리프레시 토큰 예외 |
-| `exception/oauth2/` | `OAuth2Exception.java` | OAuth2 예외 |
 | `exception/file/` | `FileSaveFailException.java` | 파일 저장 실패 예외 |
 | `exception/validation/` | `InvalidInputException.java` | 잘못된 입력 예외 |
 
@@ -543,7 +510,6 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 | | `h2` | H2 인메모리 DB (개발용) |
 | | `spring-boot-starter-data-redis` | Redis 연동 |
 | **Monitoring** | `spring-boot-starter-actuator` | 애플리케이션 모니터링 |
-| | `logstash-logback-encoder` | 구조화된 JSON 로깅 |
 | **Documentation** | `springdoc-openapi-starter-webmvc-ui` | Swagger UI |
 | **Development** | `lombok` | 보일러플레이트 코드 제거 |
 | | `spring-boot-devtools` | 개발 편의 도구 |
@@ -588,8 +554,7 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 |------|-----------|------|
 | **Repository Pattern** | `repository/` | 데이터 접근 추상화 |
 | **DTO Pattern** | `dto/` | 계층 간 데이터 전송 |
-| **Event-Driven** | `domain/events/`, `service/*EventHandler` | 도메인 이벤트 기반 처리 |
-| **AOP** | `aop/`, `security/aspect/` | 횡단 관심사 분리 |
+| **AOP** | `security/aspect/` | 리소스 소유권 검증 |
 | **Strategy Pattern** | `security/filter/` | 다양한 필터 전략 |
 | **Template Method** | `logging/` | 로깅 템플릿 |
 
@@ -615,7 +580,6 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 ```
 src/test/java/com/Hamalog/
 ├── HamalogApplicationTests.java    # 통합 테스트
-├── aop/                            # AOP 테스트
 ├── config/                         # 설정 테스트
 ├── controller/                     # 컨트롤러 테스트
 ├── domain/                         # 도메인 테스트
@@ -644,6 +608,7 @@ src/test/java/com/Hamalog/
 | 1.5.0 | 2026-01-12 | - | 프로젝트 구조 현행화 (Kotlin 소스, alert 패키지, 신규 Config 반영) |
 | 1.6.0 | 2026-11-29 | - | 서버 푸시(FCM)·Redis Stream 큐·알림 스케줄러 제거, 알림 설정을 기기 로컬 알림용으로 재구성 |
 | 1.7.0 | 2026-11-29 | - | 운영을 AWS Lightsail + GHCR + SSH 배포로 이전, Flyway 운영 적용, 실제 MySQL 마이그레이션 검증 추가 |
+| 1.8.0 | 2026-11-29 | - | 동작 없는 인프라 제거: 도메인 이벤트 저장소·로그용 이벤트 핸들러, CachingAspect·MemberCacheService·BusinessAuditAspect, BI·JVM·보안 모니터·트랜잭션 메트릭 스케줄러, QueryDSL, Kotlin |
 
 ---
 

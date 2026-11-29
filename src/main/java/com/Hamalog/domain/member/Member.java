@@ -2,11 +2,11 @@ package com.Hamalog.domain.member;
 
 import com.Hamalog.security.encryption.EncryptedLocalDateConverter;
 import com.Hamalog.security.encryption.EncryptedStringConverter;
+import com.Hamalog.validation.MaxGraphemes;
 import com.Hamalog.validation.ValidNickname;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.*;
@@ -42,8 +42,9 @@ public class Member {
     private AccountType accountType = AccountType.EMAIL;
 
     // 이름·휴대폰·생년월일은 이메일 가입에서만 필수 (SignupRequest 에서 검증). 카카오 가입자는 받지 않으므로 null.
-    @Column(length = 15)
-    @Size(max = 15, message = "{member.name.size}")
+    // 한도는 보이는 글자 15자 (MaxGraphemes), 컬럼은 그 최악 길이 15 × 8 (TextLength, V31)
+    @Column(length = 120)
+    @MaxGraphemes(value = 15, message = "{member.name.size}")
     private String name;
 
     @Column(name = "phone_number", length = 255)
@@ -53,7 +54,7 @@ public class Member {
 
     @Column(name = "nickname", length = 10, nullable = false)
     @ValidNickname
-    @Size(max = 10, message = "{member.nickname.size}")
+    @MaxGraphemes(value = 10, message = "{member.nickname.size}")
     private String nickName;
 
     @Column(name = "birthday", length = 255)
@@ -165,5 +166,14 @@ public class Member {
         this.deletionScheduled = true;
         this.deletionRequestedAt = now;
         this.deletionDueAt = now.plusDays(daysUntilDeletion);
+    }
+
+    /**
+     * 탈퇴 예약 취소 (유예 기간 중 본인 확인을 마친 회원이 복구를 요청했을 때)
+     */
+    public void cancelDeletion() {
+        this.deletionScheduled = false;
+        this.deletionRequestedAt = null;
+        this.deletionDueAt = null;
     }
 }

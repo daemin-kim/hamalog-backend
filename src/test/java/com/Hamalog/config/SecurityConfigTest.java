@@ -154,17 +154,23 @@ class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("Should create AuthenticationManager bean")
-    void authenticationManager_Creation_CreatesAuthenticationManager() throws Exception {
-        // given
-        when(authenticationConfiguration.getAuthenticationManager()).thenReturn(authenticationManager);
+    @DisplayName("AuthenticationManager: 비밀번호가 틀리면 계정 상태를 드러내지 않고, 맞을 때만 비활성(탈퇴 유예)을 알린다")
+    void authenticationManager_ChecksAccountStatusOnlyAfterPassword() {
+        PasswordEncoder encoder = new BCryptPasswordEncoder(4);
+        com.Hamalog.domain.member.Member member = com.Hamalog.domain.member.Member.builder()
+                .memberId(1L).loginId("a@b.com").password(encoder.encode("Right1!")).nickName("하마")
+                .deletionScheduled(true).build();
+        when(customUserDetailsService.loadUserByUsername("a@b.com"))
+                .thenReturn(new com.Hamalog.security.CustomUserDetails(member));
 
-        // when
-        AuthenticationManager result = securityConfig.authenticationManager(authenticationConfiguration);
+        AuthenticationManager manager = securityConfig.authenticationManager(encoder);
 
-        // then
-        assertThat(result).isNotNull();
-        assertThat(result).isSameAs(authenticationManager);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> manager.authenticate(
+                        new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("a@b.com", "Wrong1!")))
+                .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> manager.authenticate(
+                        new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("a@b.com", "Right1!")))
+                .isInstanceOf(org.springframework.security.authentication.DisabledException.class);
     }
 
     @Test
@@ -182,6 +188,8 @@ class SecurityConfigTest {
 
         UrlBasedCorsConfigurationSource source = (UrlBasedCorsConfigurationSource) corsConfigurationSource;
         CorsConfiguration config = source.getCorsConfigurations().get("/**");
+        assertThat(config.getExposedHeaders()).as("웹 앱이 429·503 대기 시간을 읽게 (QA R2-006)")
+                .contains("Retry-After", "Content-Disposition");
         
         assertThat(config).isNotNull();
         assertThat(config.getAllowedOriginPatterns()).contains("http://localhost:3000");

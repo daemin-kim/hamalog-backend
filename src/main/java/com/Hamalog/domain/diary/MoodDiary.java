@@ -2,8 +2,8 @@ package com.Hamalog.domain.diary;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.security.encryption.EncryptedStringConverter;
+import com.Hamalog.validation.MaxGraphemes;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.*;
@@ -16,10 +16,8 @@ import lombok.*;
 @EqualsAndHashCode(of = "moodDiaryId")
 @Table(name = "mood_diary",
        uniqueConstraints = @UniqueConstraint(columnNames = {"member_id", "diary_date"}),
-       indexes = {
-           @Index(name = "idx_mood_diary_member_id", columnList = "member_id"),
-           @Index(name = "idx_mood_diary_diary_date", columnList = "diary_date")
-       })
+       // member_id 단일 인덱스는 유니크 (member_id, diary_date) 와 겹쳐 V24 에서 지웠다
+       indexes = @Index(name = "idx_mood_diary_diary_date", columnList = "diary_date"))
 public class MoodDiary {
 
     @Id
@@ -42,28 +40,30 @@ public class MoodDiary {
     @Column(name = "diary_type", nullable = false, length = 20)
     private DiaryType diaryType;
 
-    @Column(name = "template_answer1", length = 500)
-    @Size(max = 500, message = "{moodDiary.templateAnswer1.size}")
+    // 본문은 평문 최대 500자(템플릿 답변)·1500자(자유 형식, 보이는 글자 기준)지만 암호화(AES-GCM + Base64)하면
+    // 최악(UTF-16 8단위/글자, UTF-8 24바이트/글자) 16,040자·48,040자가 된다 → 컬럼은 TEXT (V22, 65,535바이트).
+    @Column(name = "template_answer1", columnDefinition = "TEXT")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer1.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer1;
 
-    @Column(name = "template_answer2", length = 500)
-    @Size(max = 500, message = "{moodDiary.templateAnswer2.size}")
+    @Column(name = "template_answer2", columnDefinition = "TEXT")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer2.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer2;
 
-    @Column(name = "template_answer3", length = 500)
-    @Size(max = 500, message = "{moodDiary.templateAnswer3.size}")
+    @Column(name = "template_answer3", columnDefinition = "TEXT")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer3.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer3;
 
-    @Column(name = "template_answer4", length = 500)
-    @Size(max = 500, message = "{moodDiary.templateAnswer4.size}")
+    @Column(name = "template_answer4", columnDefinition = "TEXT")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer4.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer4;
 
-    @Column(name = "free_content", length = 1500)
-    @Size(max = 1500, message = "{moodDiary.freeContent.size}")
+    @Column(name = "free_content", columnDefinition = "TEXT")
+    @MaxGraphemes(value = 1500, message = "{moodDiary.freeContent.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String freeContent;
 

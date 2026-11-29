@@ -43,7 +43,11 @@ public class AppleOAuth2AuthService {
         String fullName = request.fullName() == null ? null : request.fullName().toDisplayName();
 
         Member member = appleMemberService.findOrCreate(identity, fullName);
-        storeAppleRefreshToken(member, request.authorizationCode());
+        if (!member.isDeletionScheduled()) {
+            // 탈퇴 유예 중이면 로그인은 403 으로 끝나므로 새 Apple 토큰을 보관하지 않는다
+            // (보관하면 접수 때 이미 폐기를 마친 뒤라 최종 삭제 때 폐기되지 않고 남는다). 복구 후 다음 Apple 로그인 때 보관한다
+            storeAppleRefreshToken(member, request.authorizationCode());
+        }
         return authenticationService.issueLoginTokens(member);
     }
 

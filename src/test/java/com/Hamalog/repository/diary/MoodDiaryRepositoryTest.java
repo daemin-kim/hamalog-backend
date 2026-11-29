@@ -7,7 +7,6 @@ import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodDiary;
 import com.Hamalog.domain.diary.MoodType;
 import com.Hamalog.domain.member.Member;
-import com.Hamalog.dto.diary.projection.MoodDiaryProjection;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.LocalDate;
 import java.util.List;
@@ -186,30 +185,6 @@ class MoodDiaryRepositoryTest {
             assertThat(result.getContent()).hasSize(5);
             assertThat(result.getTotalElements()).isEqualTo(10);
             assertThat(result.getTotalPages()).isEqualTo(2);
-        }
-    }
-
-    @Nested
-    @DisplayName("DTO Projection 조회")
-    class FindProjectionsByMemberId {
-
-        @Test
-        @DisplayName("성공: Projection으로 일기 목록 조회")
-        void success() {
-            // given
-            for (int i = 1; i <= 5; i++) {
-                MoodDiary diary = createMoodDiary(testMember, LocalDate.now().minusDays(i), MoodType.HAPPY);
-                entityManager.persistAndFlush(diary);
-            }
-
-            // when
-            Page<MoodDiaryProjection> result = moodDiaryRepository.findProjectionsByMemberId(
-                    testMember.getMemberId(), PageRequest.of(0, 10)
-            );
-
-            // then
-            assertThat(result.getContent()).hasSize(5);
-            assertThat(result.getContent().get(0).moodType()).isEqualTo(MoodType.HAPPY);
         }
     }
 

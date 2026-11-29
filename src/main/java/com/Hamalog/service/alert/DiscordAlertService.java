@@ -2,7 +2,6 @@ package com.Hamalog.service.alert;
 
 import com.Hamalog.config.AlertProperties;
 import com.Hamalog.handler.ErrorSeverity;
-import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -34,9 +33,8 @@ public class DiscordAlertService {
     private final RestTemplate restTemplate;
     private final RedisTemplate<String, Object> redisTemplate;
 
-    private static final DateTimeFormatter FORMATTER =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-                    .withZone(ZoneId.of("Asia/Seoul"));
+    // 서비스 시간대 (JVM 기본 시간대 = hamalog.time-zone, config.ServiceTimeZone)
+    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final String RATE_LIMIT_KEY_PREFIX = "hamalog:alert:ratelimit:";
 
@@ -58,12 +56,14 @@ public class DiscordAlertService {
     /**
      * 서버 에러 알림 발송
      *
+     * <p>비동기로 보내므로 HttpServletRequest 대신 요청 스레드에서 복사한 {@link AlertRequest} 를 받는다.
+     *
      * @param ex 발생한 예외
-     * @param request HTTP 요청 정보
+     * @param request 요청 정보 (요청 스레드에서 {@link AlertRequest#from} 으로 만든 값)
      * @param severity 에러 심각도
      */
     @Async("eventExecutor")
-    public void sendServerErrorAlert(Exception ex, HttpServletRequest request, ErrorSeverity severity) {
+    public void sendServerErrorAlert(Exception ex, AlertRequest request, ErrorSeverity severity) {
         if (!shouldSendAlert(severity)) {
             return;
         }
@@ -148,9 +148,9 @@ public class DiscordAlertService {
      * 서버 에러 Payload 생성
      */
     private Map<String, Object> buildServerErrorPayload(
-            Exception ex, HttpServletRequest request, ErrorSeverity severity) {
+            Exception ex, AlertRequest request, ErrorSeverity severity) {
 
-        String timestamp = FORMATTER.format(Instant.now());
+        String timestamp = FORMATTER.format(Instant.now().atZone(ZoneId.systemDefault()));
         int color = getColorBySeverity(severity);
 
         String stackTrace = getStackTraceSummary(ex, 5);
@@ -162,7 +162,7 @@ public class DiscordAlertService {
                         Map.of("name", "예외 타입", "value", ex.getClass().getSimpleName(), "inline", true),
                         Map.of("name", "심각도", "value", severity.name(), "inline", true),
                         Map.of("name", "발생 시간", "value", timestamp, "inline", true),
-                        Map.of("name", "요청 경로", "value", getRequestInfo(request), "inline", false),
+                        Map.of("name", "요청 경로", "value", truncate(describe(request), 500), "inline", false),
                         Map.of("name", "에러 메시지", "value", truncate(ex.getMessage(), 500), "inline", false),
                         Map.of("name", "스택 트레이스", "value", "```\n" + stackTrace + "\n```", "inline", false)
                 ),
@@ -215,18 +215,8 @@ public class DiscordAlertService {
     /**
      * 요청 정보 문자열 생성
      */
-    private String getRequestInfo(HttpServletRequest request) {
-        if (request == null) {
-            return "N/A";
-        }
-        String method = request.getMethod();
-        String uri = request.getRequestURI();
-        String query = request.getQueryString();
-
-        if (query != null) {
-            return String.format("%s %s?%s", method, uri, query);
-        }
-        return String.format("%s %s", method, uri);
+    private String describe(AlertRequest request) {
+        return request == null ? "N/A" : request.describe();
     }
 
     /**

@@ -3,6 +3,8 @@ package com.Hamalog.service.medication;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.file.FileSaveFailException;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -35,26 +37,28 @@ class FileStorageServiceTest {
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file is null")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when file is null")
     void save_NullFile_ThrowsException() {
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(null))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file is empty")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when file is empty")
     void save_EmptyFile_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(true);
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when filename is null")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when filename is null")
     void save_NullFilename_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(false);
@@ -62,11 +66,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when filename is empty")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when filename is empty")
     void save_EmptyFilename_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(false);
@@ -74,11 +79,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file size exceeds limit")
+    @DisplayName("Should reject with 413 FILE_SIZE_EXCEEDED when file size exceeds limit")
     void save_FileTooLarge_ThrowsException() {
         // given
         long maxFileSize = 5L * 1024 * 1024; // 5MB
@@ -88,11 +94,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FILE_SIZE_EXCEEDED);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when MIME type is null")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when MIME type is null")
     void save_NullMimeType_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(false);
@@ -102,11 +109,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when MIME type is not allowed")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when MIME type is not allowed")
     void save_DisallowedMimeType_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(false);
@@ -116,11 +124,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file extension is not allowed")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when file extension is not allowed")
     void save_DisallowedExtension_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(false);
@@ -130,11 +139,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when filename has no extension")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when filename has no extension")
     void save_NoExtension_ThrowsException() {
         // given
         when(mockFile.isEmpty()).thenReturn(false);
@@ -144,11 +154,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file signature is invalid for JPEG")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when file signature is invalid for JPEG")
     void save_InvalidJpegSignature_ThrowsException() throws IOException {
         // given
         byte[] invalidJpegHeader = {(byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x00};
@@ -161,11 +172,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file signature is invalid for PNG")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when file signature is invalid for PNG")
     void save_InvalidPngSignature_ThrowsException() throws IOException {
         // given
         byte[] invalidPngHeader = {(byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x00};
@@ -178,11 +190,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when file is too small for signature validation")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when file is too small for signature validation")
     void save_FileTooSmallForSignature_ThrowsException() throws IOException {
         // given
         byte[] tooSmallFile = {(byte) 0xFF, (byte) 0xD8}; // Only 2 bytes
@@ -195,11 +208,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when malicious EXE signature is detected")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when malicious EXE signature is detected")
     void save_MaliciousExeSignature_ThrowsException() throws IOException {
         // given
         byte[] maliciousExeHeader = {(byte) 0x4D, (byte) 0x5A, (byte) 0x00, (byte) 0x00}; // MZ header
@@ -214,11 +228,12 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
-    @DisplayName("Should throw FileSaveFailException when malicious ZIP signature is detected")
+    @DisplayName("Should reject with 400 INVALID_FILE_TYPE when malicious ZIP signature is detected")
     void save_MaliciousZipSignature_ThrowsException() throws IOException {
         // given
         byte[] maliciousZipHeader = {(byte) 0x50, (byte) 0x4B, (byte) 0x03, (byte) 0x04}; // PK header
@@ -233,7 +248,8 @@ class FileStorageServiceTest {
 
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
-                .isInstanceOf(FileSaveFailException.class);
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_FILE_TYPE);
     }
 
     @Test
@@ -469,6 +485,68 @@ class FileStorageServiceTest {
         // when & then
         assertThatThrownBy(() -> fileStorageService.save(mockFile))
                 .isInstanceOf(FileSaveFailException.class);
+    }
+
+    @org.junit.jupiter.api.Nested
+    @DisplayName("deleteAfterCommit: DB 변경이 커밋된 뒤에만 파일 삭제")
+    class DeleteAfterCommit {
+
+        @org.junit.jupiter.api.AfterEach
+        void clearSynchronization() {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("트랜잭션이 커밋되면 지운다")
+        void deletesOnCommit() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+
+            fileStorageService.deleteAfterCommit("pill.png");
+            assertThat(file).exists();
+
+            org.springframework.transaction.support.TransactionSynchronizationUtils.triggerAfterCommit();
+            assertThat(file).doesNotExist();
+        }
+
+        @Test
+        @DisplayName("트랜잭션이 롤백되면 지우지 않는다 (DB 가 여전히 이 파일을 가리킴)")
+        void keepsOnRollback() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+
+            fileStorageService.deleteAfterCommit("pill.png");
+            org.springframework.transaction.support.TransactionSynchronizationUtils.invokeAfterCompletion(
+                    org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations(),
+                    org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+
+            assertThat(file).exists();
+        }
+
+        @Test
+        @DisplayName("트랜잭션 밖이면 바로 지우고, 이름이 없으면 아무것도 안 한다")
+        void deletesImmediatelyWithoutTransaction() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+
+            fileStorageService.deleteAfterCommit("pill.png");
+            fileStorageService.deleteAfterCommit(null);
+            fileStorageService.deleteAfterCommit(" ");
+
+            assertThat(file).doesNotExist();
+        }
+    }
+
+    @Test
+    @DisplayName("저장된 파일이 없으면 404 FILE_NOT_FOUND (예전 FILE_SAVE_FAIL)")
+    void getFile_Missing_NotFound() {
+        assertThatThrownBy(() -> fileStorageService.getFile("missing.png"))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FILE_NOT_FOUND);
+        assertThatThrownBy(() -> fileStorageService.copy("../etc/passwd"))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FILE_NOT_FOUND);
     }
 
     @Test

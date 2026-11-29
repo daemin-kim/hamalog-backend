@@ -37,6 +37,13 @@ public record MedicationDose(
                     Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(dose -> dose.time().getMedicationTimeId(), Comparator.nullsLast(Comparator.naturalOrder()));
 
+    /**
+     * 기록하지 않은 등록 전 회차 (D44 - 미션·이행률 판정에서 빠짐)
+     */
+    public boolean isBeforeRegistration() {
+        return status == DoseStatus.BEFORE_REGISTRATION;
+    }
+
     public static MedicationDose of(
             MedicationSchedule schedule,
             MedicationTime time,
@@ -53,7 +60,7 @@ public record MedicationDose(
                 plannedAt,
                 DoseSlot.of(time.getTakeTime()),
                 record,
-                policy.resolveStatus(plannedAt, record, now)
+                policy.resolveStatus(plannedAt, record, now, schedule.registeredAt(time))
         );
     }
 }

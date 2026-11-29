@@ -59,7 +59,7 @@ class MedicationScheduleGroupTest {
         Field nameField = MedicationScheduleGroup.class.getDeclaredField("name");
         Column nameColumn = nameField.getAnnotation(Column.class);
         assertThat(nameColumn).isNotNull();
-        assertThat(nameColumn.length()).isEqualTo(20);
+        assertThat(nameColumn.length()).as("보이는 글자 20자의 최악 UTF-16 길이 (TextLength)").isEqualTo(160);
         assertThat(nameColumn.nullable()).isFalse();
     }
 

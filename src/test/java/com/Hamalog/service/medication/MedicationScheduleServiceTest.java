@@ -6,10 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.lenient;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationScheduleCreated;
-import com.Hamalog.domain.events.medication.MedicationScheduleDeleted;
-import com.Hamalog.domain.events.medication.MedicationScheduleUpdated;
 import com.Hamalog.domain.medication.AlarmType;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
@@ -27,7 +23,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -46,10 +41,14 @@ class MedicationScheduleServiceTest {
     private MedicationScheduleRepository medicationScheduleRepository;
     
     @Mock
-    private DomainEventPublisher domainEventPublisher;
+    private com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
     @Mock
-    private com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
+    private FileStorageService fileStorageService;
+
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(
+            java.time.Instant.parse("2026-11-29T03:00:00Z"), java.time.ZoneId.of("Asia/Seoul"));
 
     @InjectMocks
     private MedicationScheduleService medicationScheduleService;
@@ -177,7 +176,7 @@ class MedicationScheduleServiceTest {
 
     @Test
     @DisplayName("Should create medication schedule successfully")
-    void createMedicationSchedule_WithValidRequest_ShouldCreateAndPublishEvent() {
+    void createMedicationSchedule_WithValidRequest_ShouldCreate() {
         // given
         when(memberRepository.findById(createRequest.memberId())).thenReturn(Optional.of(mockMember));
         when(medicationScheduleRepository.save(any(MedicationSchedule.class))).thenReturn(mockSchedule);
@@ -189,16 +188,6 @@ class MedicationScheduleServiceTest {
         assertThat(result).isEqualTo(mockSchedule);
         verify(memberRepository).findById(createRequest.memberId());
         verify(medicationScheduleRepository).save(any(MedicationSchedule.class));
-        
-        // Verify domain event publishing
-        ArgumentCaptor<MedicationScheduleCreated> eventCaptor = ArgumentCaptor.forClass(MedicationScheduleCreated.class);
-        verify(domainEventPublisher).publish(eventCaptor.capture());
-        
-        MedicationScheduleCreated publishedEvent = eventCaptor.getValue();
-        assertThat(publishedEvent.getMedicationScheduleId()).isEqualTo(mockSchedule.getMedicationScheduleId());
-        assertThat(publishedEvent.getMemberId()).isEqualTo(mockMember.getMemberId());
-        assertThat(publishedEvent.getMemberLoginId()).isEqualTo(mockMember.getLoginId());
-        assertThat(publishedEvent.getName()).isEqualTo(mockSchedule.getName());
     }
 
     @Test
@@ -213,12 +202,11 @@ class MedicationScheduleServiceTest {
         
         verify(memberRepository).findById(createRequest.memberId());
         verify(medicationScheduleRepository, never()).save(any());
-        verify(domainEventPublisher, never()).publish(any());
     }
 
     @Test
     @DisplayName("Should update medication schedule successfully")
-    void updateMedicationSchedule_WithValidRequest_ShouldUpdateAndPublishEvent() {
+    void updateMedicationSchedule_WithValidRequest_ShouldUpdate() {
         // given
         Long scheduleId = 1L;
         when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
@@ -241,16 +229,6 @@ class MedicationScheduleServiceTest {
                 updateRequest.alarmType()
         );
         verify(medicationScheduleRepository).save(mockSchedule);
-        
-        // Verify domain event publishing
-        ArgumentCaptor<MedicationScheduleUpdated> eventCaptor = ArgumentCaptor.forClass(MedicationScheduleUpdated.class);
-        verify(domainEventPublisher).publish(eventCaptor.capture());
-        
-        MedicationScheduleUpdated publishedEvent = eventCaptor.getValue();
-        assertThat(publishedEvent.getMedicationScheduleId()).isEqualTo(mockSchedule.getMedicationScheduleId());
-        assertThat(publishedEvent.getMemberId()).isEqualTo(mockMember.getMemberId());
-        assertThat(publishedEvent.getMemberLoginId()).isEqualTo(mockMember.getLoginId());
-        assertThat(publishedEvent.getName()).isEqualTo(mockSchedule.getName());
     }
 
     @Test
@@ -266,12 +244,11 @@ class MedicationScheduleServiceTest {
         
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository, never()).save(any());
-        verify(domainEventPublisher, never()).publish(any());
     }
 
     @Test
     @DisplayName("Should delete medication schedule successfully")
-    void deleteMedicationSchedule_WithValidId_ShouldDeleteAndPublishEvent() {
+    void deleteMedicationSchedule_WithValidId_ShouldDelete() {
         // given
         Long scheduleId = 1L;
         when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
@@ -282,16 +259,51 @@ class MedicationScheduleServiceTest {
         // then
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository).delete(mockSchedule);
-        
-        // Verify domain event publishing
-        ArgumentCaptor<MedicationScheduleDeleted> eventCaptor = ArgumentCaptor.forClass(MedicationScheduleDeleted.class);
-        verify(domainEventPublisher).publish(eventCaptor.capture());
-        
-        MedicationScheduleDeleted publishedEvent = eventCaptor.getValue();
-        assertThat(publishedEvent.getMedicationScheduleId()).isEqualTo(mockSchedule.getMedicationScheduleId());
-        assertThat(publishedEvent.getMemberId()).isEqualTo(mockMember.getMemberId());
-        assertThat(publishedEvent.getMemberLoginId()).isEqualTo(mockMember.getLoginId());
-        assertThat(publishedEvent.getName()).isEqualTo(mockSchedule.getName());
+    }
+
+    @Test
+    @DisplayName("스케줄을 지우면 약 사진 파일도 커밋 후 지운다 (개인정보, 예전에는 디스크에 남음)")
+    void deleteMedicationSchedule_DeletesImageAfterCommit() {
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+        when(mockSchedule.getImagePath()).thenReturn("pill.png");
+
+        medicationScheduleService.deleteMedicationSchedule(1L);
+
+        org.mockito.InOrder order = inOrder(medicationScheduleRepository, fileStorageService);
+        order.verify(medicationScheduleRepository).delete(mockSchedule);
+        order.verify(fileStorageService).deleteAfterCommit("pill.png");
+        verify(fileStorageService, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("사진 교체: DB 를 새 경로로 바꾸고 이전 파일은 커밋 후 지운다 (바로 지우지 않음)")
+    void updateScheduleImage_DeletesOldFileAfterCommit() {
+        MedicationSchedule schedule = new MedicationSchedule(mockMember, "혈압약", null, null, null,
+                java.time.LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
+        schedule.updateImagePath("old.png");
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+        when(medicationScheduleRepository.save(schedule)).thenReturn(schedule);
+
+        MedicationSchedule updated = medicationScheduleService.updateScheduleImage(1L, "new.png");
+
+        assertThat(updated.getImagePath()).isEqualTo("new.png");
+        verify(fileStorageService).deleteAfterCommit("old.png");
+        verify(fileStorageService, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("사진 삭제: DB 에서 빼고 파일은 커밋 후 지운다")
+    void removeScheduleImage_DeletesFileAfterCommit() {
+        MedicationSchedule schedule = new MedicationSchedule(mockMember, "혈압약", null, null, null,
+                java.time.LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
+        schedule.updateImagePath("old.png");
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+        when(medicationScheduleRepository.save(schedule)).thenReturn(schedule);
+
+        medicationScheduleService.removeScheduleImage(1L);
+
+        assertThat(schedule.hasImage()).isFalse();
+        verify(fileStorageService).deleteAfterCommit("old.png");
     }
 
     @Test
@@ -307,6 +319,5 @@ class MedicationScheduleServiceTest {
         
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository, never()).delete(any());
-        verify(domainEventPublisher, never()).publish(any());
     }
 }

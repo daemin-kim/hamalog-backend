@@ -5,7 +5,8 @@ import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
-import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
+import com.Hamalog.domain.medication.ScheduleDoseProgress;
+import com.Hamalog.dto.medication.projection.RecordedDoseProjection;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import java.time.LocalDate;
@@ -16,7 +17,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -99,15 +99,12 @@ public class MedicationDoseReader {
 
             for (MedicationTime time : schedule.getMedicationTimes()) {
                 for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
-                    if (!time.isEffectiveOn(date)) {
-                        continue; // 나중에 추가한 시각은 추가한 날부터
+                    // 나중에 추가한 시각은 추가한 날부터, 삭제된 시각·복용을 끝낸 스케줄은 그 전에 예정됐던 회차만
+                    if (!schedule.hasDose(time, date)) {
+                        continue;
                     }
                     MedicationRecord record = recordByDose.get(new DoseKey(time.getMedicationTimeId(), date));
-                    MedicationDose dose = MedicationDose.of(schedule, time, date, record, dosePolicy, now);
-                    // 삭제된 복용 시각·복용을 끝낸 스케줄은 그 전에 예정됐던 회차만 남긴다
-                    if (!time.isDeletedAt(dose.plannedAt()) && !schedule.isFinishedAt(dose.plannedAt())) {
-                        doses.add(dose);
-                    }
+                    doses.add(MedicationDose.of(schedule, time, date, record, dosePolicy, now));
                 }
             }
         }
@@ -117,17 +114,28 @@ public class MedicationDoseReader {
     }
 
     /**
-     * 스케줄별 누적 복용 횟수 (기록이 없는 스케줄은 키 없음)
+     * 스케줄별 진행 (누적 복용 횟수·전체 회차·순번, 쿼리 1번).
+     *
+     * <p>회차 목록과 같은 규칙({@link MedicationSchedule#hasDose})의 회차만 센다 - 미리 기록한 뒤 복용을 끝냈거나 시각을 지운 회차,
+     * 기간을 줄여 밖으로 밀려난 회차의 기록은 빠진다. 기록하지 않은 등록 전 회차(D44)도 전체 회차에서 빠진다.
+     *
+     * @param schedules 복용 시각까지 불러온 스케줄
      */
-    public Map<Long, Long> countTakenBySchedule(Collection<Long> scheduleIds) {
-        if (scheduleIds.isEmpty()) {
+    public Map<Long, ScheduleDoseProgress> progressBySchedule(Collection<MedicationSchedule> schedules) {
+        if (schedules.isEmpty()) {
             return Map.of();
         }
-        return medicationRecordRepository.countTakenByScheduleIds(scheduleIds).stream()
-                .collect(Collectors.toMap(
-                        ScheduleTakenCountProjection::scheduleId,
-                        ScheduleTakenCountProjection::takenCount
-                ));
+        Map<Long, MedicationSchedule> byId = new HashMap<>();
+        schedules.forEach(schedule -> byId.put(schedule.getMedicationScheduleId(), schedule));
+        Map<Long, List<ScheduleDoseProgress.RecordedDose>> recordsBySchedule = new HashMap<>();
+        for (RecordedDoseProjection row : medicationRecordRepository.findRecordedDosesByScheduleIds(byId.keySet())) {
+            recordsBySchedule.computeIfAbsent(row.scheduleId(), id -> new ArrayList<>())
+                    .add(new ScheduleDoseProgress.RecordedDose(row.timeId(), row.scheduledDate(), Boolean.TRUE.equals(row.taken())));
+        }
+        Map<Long, ScheduleDoseProgress> progress = new HashMap<>();
+        byId.forEach((id, schedule) ->
+                progress.put(id, ScheduleDoseProgress.of(schedule, recordsBySchedule.getOrDefault(id, List.of()))));
+        return progress;
     }
 
     private static LocalDate latest(LocalDate a, LocalDate b) {

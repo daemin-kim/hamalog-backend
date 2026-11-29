@@ -34,10 +34,11 @@ public class MedicationSchedule {
     @OrderBy("takeTime ASC")
     private List<MedicationTime> medicationTimes = new ArrayList<>();
 
-    @Column(length = 20, nullable = false)
+    // 보이는 글자 20자 (최악 UTF-16 160단위, V22)
+    @Column(length = 160, nullable = false)
     private String name;
 
-    @Column(name = "hospital_name", length = 20)
+    @Column(name = "hospital_name", length = 160)
     private String hospitalName;
 
     @Column(name = "prescription_date")
@@ -135,33 +136,59 @@ public class MedicationSchedule {
     }
 
     /**
-     * 처방 전체 회차 수 = 처방 일수 × 현재 복용 시각 수 (홈 '(n/전체)' 표시용, D22)
+     * 이 스케줄에 (복용 시각, 논리적 날짜) 회차가 있는지 - 회차 조회·기록 검증·전체 회차 수·누적 복용 횟수가 모두 이 규칙을 쓴다.
+     *
+     * <p>회차 대상(복용 중이거나 끝낸 시각을 앎) && 복약 기간 [startOfAd, 종료일] 안 && 시각 적용일(effectiveFrom) 이후 &&
+     * 예정 일시가 시각 삭제·복용 끝내기 전. 시각은 이 스케줄 소속이어야 한다 (호출하는 쪽이 확인).
      */
-    public int getTotalDoseCount() {
-        return this.prescriptionDays * currentTimesInDayOrder().size();
+    public boolean hasDose(MedicationTime time, LocalDate logicalDate) {
+        if (!isDoseTarget() || !isWithinPeriod(logicalDate) || !time.isEffectiveOn(logicalDate)) {
+            return false;
+        }
+        LocalDateTime plannedAt = DosePolicy.plannedAt(logicalDate, time.getTakeTime());
+        return !time.isDeletedAt(plannedAt) && !isFinishedAt(plannedAt);
     }
 
     /**
-     * 이 스케줄에서 몇 번째 예정 회차인지 (1부터). 기록 여부와 무관한 순번이며
-     * 복용 시작일과 하루 안 복용 순서(04:00 이전 시각은 하루의 마지막)로 센다.
-     * 복용 시각이 바뀌면 현재 시각 목록 기준으로 다시 계산된다 (D22).
+     * 그 복용 시각의 회차가 '등록된' 시각 = 스케줄 등록 시각과 복용 시각이 생긴 시각 중 늦은 쪽 (모르면 null, D44)
      */
-    public int doseIndexOf(LocalDate logicalDate, MedicationTime time) {
-        List<MedicationTime> times = currentTimesInDayOrder();
-        LocalDateTime target = DosePolicy.plannedAt(LocalDate.EPOCH, time.getTakeTime());
-        int position = (int) times.stream()
-                .filter(t -> DosePolicy.plannedAt(LocalDate.EPOCH, t.getTakeTime()).isBefore(target))
-                .count() + 1;
-        long dayIndex = ChronoUnit.DAYS.between(this.startOfAd, logicalDate);
-        return (int) (dayIndex * times.size()) + position;
+    public LocalDateTime registeredAt(MedicationTime time) {
+        LocalDateTime timeCreatedAt = time.getCreatedAt();
+        if (this.createdAt == null) {
+            return timeCreatedAt;
+        }
+        return timeCreatedAt != null && timeCreatedAt.isAfter(this.createdAt) ? timeCreatedAt : this.createdAt;
     }
 
-    private List<MedicationTime> currentTimesInDayOrder() {
-        return this.medicationTimes.stream()
-                .filter(t -> !t.isDeleted())
-                .sorted(java.util.Comparator.comparing(
-                        (MedicationTime t) -> DosePolicy.plannedAt(LocalDate.EPOCH, t.getTakeTime())))
-                .toList();
+    /**
+     * 등록하기 전에 예정됐던 회차인지 (D44 - 기록이 없으면 BEFORE_REGISTRATION, 전체 회차·이행률에서 빠짐)
+     */
+    public boolean isBeforeRegistration(MedicationTime time, LocalDate logicalDate) {
+        LocalDateTime registeredAt = registeredAt(time);
+        return registeredAt != null && DosePolicy.plannedAt(logicalDate, time.getTakeTime()).isBefore(registeredAt);
+    }
+
+    /**
+     * 처방 전체 회차 수 (홈 '(n/전체)', 기록을 모를 때). 기록을 반영한 값은 {@link ScheduleDoseProgress}.
+     */
+    public int getTotalDoseCount() {
+        return ScheduleDoseProgress.of(this, List.of()).totalCount();
+    }
+
+    /**
+     * 몇 번째 회차인지 (기록을 모를 때). 기록을 반영한 값은 {@link ScheduleDoseProgress#indexOf}.
+     */
+    public int doseIndexOf(LocalDate logicalDate, MedicationTime time) {
+        return ScheduleDoseProgress.of(this, List.of()).indexOf(logicalDate, time);
+    }
+
+    /**
+     * 등록 시각을 남긴다 (서비스가 주입된 Clock 으로 부른다, 이미 있으면 그대로). 없으면 저장할 때 현재 시각.
+     */
+    public void registerAt(LocalDateTime registeredAt) {
+        if (this.createdAt == null) {
+            this.createdAt = registeredAt;
+        }
     }
 
     /**

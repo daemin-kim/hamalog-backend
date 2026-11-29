@@ -811,6 +811,8 @@ void findAllByScheduleIds_shouldUseInClause() {
 > - 1인 개발로 JPQL 문자열 관리 가능
 > 
 > **향후 개선 계획**으로 QueryDSL 도입을 고려하고 있으며, `Q` 클래스 생성 설정은 이미 build.gradle에 준비해두었습니다.
+>
+> ⚠️ 2026-11-29: 쓰이지 않던 QueryDSL 설정·의존성은 build.gradle 에서 제거했습니다 (필요해지면 다시 추가).
 
 ### Q10. EntityGraph로 여러 컬렉션을 조인하면 어떤 문제가 있나요?
 

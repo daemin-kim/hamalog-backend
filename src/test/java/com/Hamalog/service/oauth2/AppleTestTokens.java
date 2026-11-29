@@ -50,14 +50,23 @@ public final class AppleTestTokens {
                 encoder.encodeToString(unsigned(key.getPublicExponent().toByteArray())));
     }
 
-    /** 유효한 identity token */
+    /** 앱이 만든 원문 nonce (서버에 보내는 값) */
+    public static final String NONCE = "test-nonce-0123456789";
+    /** Apple 인증 요청에 넣는 값 = identity token 의 nonce 클레임 (SHA-256(NONCE) hex) */
+    public static final String NONCE_HASH = sha256Hex(NONCE);
+
+    public static String sha256Hex(String value) {
+        return com.Hamalog.security.TokenDigests.sha256Hex(value);
+    }
+
+    /** 유효한 identity token (nonce 는 토큰의 nonce 클레임 그대로) */
     public static String identityToken(String sub, String email, String nonce) {
         return identityTokenBuilder(sub, email, nonce, KEY_PAIR.getPrivate()).compact();
     }
 
     /** 다른 키로 서명 (kid 는 같음) → 서명 검증 실패 */
     public static String identityTokenSignedByOtherKey(String sub) {
-        return identityTokenBuilder(sub, null, null, OTHER_KEY_PAIR.getPrivate()).compact();
+        return identityTokenBuilder(sub, null, NONCE_HASH, OTHER_KEY_PAIR.getPrivate()).compact();
     }
 
     public static JwtBuilder identityTokenBuilder(String sub, String email, String nonce, PrivateKey signingKey) {

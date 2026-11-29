@@ -48,19 +48,6 @@ public class InputValidationUtil {
     private static final int MAX_INPUT_LENGTH = 500;
 
     /**
-     * 입력값 검증 예외
-     */
-    public static class InputValidationException extends RuntimeException {
-        public InputValidationException(String message) {
-            super(message);
-        }
-
-        public InputValidationException(String message, Throwable cause) {
-            super(message, cause);
-        }
-    }
-
-    /**
      * 로깅을 위한 입력값 정제
      */
     public String sanitizeForLog(String input) {

@@ -30,7 +30,9 @@ import org.springframework.util.StringUtils;
  * <ul>
  *   <li>서명: Apple JWKS 에서 헤더의 kid 로 고른 RSA 키 (RS256). 키는 캐시하고, 모르는 kid 가 오면 다시 받는다</li>
  *   <li>iss = https://appleid.apple.com, aud ∋ hamalog.oauth2.apple.client-id, exp (허용 오차 60초)</li>
- *   <li>identity token 에 nonce 를 함께 보냈으면 nonce 클레임이 그 값(또는 그 값의 SHA-256 hex)과 같아야 한다</li>
+ *   <li>nonce 필수: 앱은 원문 nonce 를 만들어 Apple 인증 요청에는 그 SHA-256 hex 를, 이 서버에는 원문을 보낸다.
+ *       identity token 의 nonce 클레임이 SHA-256(원문) 과 같아야 한다. (토큰을 가로챈 사람은 토큰에서 해시만 볼 수 있고
+ *       원문을 모르므로 재사용할 수 없다. 예전에는 nonce 가 선택이었고 원문 = 클레임도 받아 재사용 방지가 되지 않았다.)</li>
  * </ul>
  */
 @Slf4j
@@ -67,13 +69,13 @@ public class AppleTokenVerifier {
      * 앱이 보낸 identity token 검증
      *
      * @param identityToken Apple identity token (JWT)
-     * @param nonce         앱이 Apple 인증 요청에 넣은 nonce (없으면 null — 검사 생략)
-     * @throws CustomException APPLE_TOKEN_INVALID(서명·iss·aud·exp·nonce 불일치), APPLE_API_ERROR(공개키 조회 실패)
+     * @param nonce         앱이 만든 원문 nonce (Apple 에는 그 SHA-256 hex 를 넘긴다). 필수
+     * @throws CustomException APPLE_TOKEN_INVALID(서명·iss·aud·exp·nonce 불일치·nonce 없음), APPLE_API_ERROR(공개키 조회 실패)
      */
     public AppleIdentity verifyIdentityToken(String identityToken, String nonce) {
         Claims claims = parse(identityToken, ErrorCode.APPLE_TOKEN_INVALID);
-        if (StringUtils.hasText(nonce) && !nonceMatches(claims.get("nonce", String.class), nonce)) {
-            log.warn("[APPLE] identity token nonce 불일치");
+        if (!StringUtils.hasText(nonce) || !nonceMatches(claims.get("nonce", String.class), nonce)) {
+            log.warn("[APPLE] identity token nonce 없음 또는 불일치");
             throw new CustomException(ErrorCode.APPLE_TOKEN_INVALID);
         }
         if (!StringUtils.hasText(claims.getSubject())) {
@@ -154,12 +156,12 @@ public class AppleTokenVerifier {
         return key;
     }
 
-    /** Apple 문서 권장대로 앱이 SHA-256 해시를 Apple 에 넘겼을 수도, 원문을 넘겼을 수도 있어 둘 다 받는다 */
+    /** 토큰의 nonce 클레임 = SHA-256(요청 원문) hex. 원문 = 클레임은 받지 않는다 (토큰만 가진 사람도 맞출 수 있으므로) */
     private static boolean nonceMatches(String tokenNonce, String requestNonce) {
         if (tokenNonce == null) {
             return false;
         }
-        return constantTimeEquals(tokenNonce, requestNonce) || constantTimeEquals(tokenNonce, sha256Hex(requestNonce));
+        return constantTimeEquals(tokenNonce.toLowerCase(java.util.Locale.ROOT), sha256Hex(requestNonce));
     }
 
     private static boolean constantTimeEquals(String a, String b) {

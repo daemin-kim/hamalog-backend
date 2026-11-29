@@ -1,5 +1,6 @@
 package com.Hamalog.security.filter;
 
+import com.Hamalog.security.RequestPaths;
 import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.csrf.CsrfTokenProvider;
 import com.Hamalog.security.jwt.JwtTokenProvider;
@@ -70,7 +71,8 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                   FilterChain filterChain) throws ServletException, IOException {
-        String requestUri = request.getRequestURI();
+        // 제외 경로는 디스패처와 같은 정규화 경로로 비교한다. 모호한 경로(empty)는 제외하지 않는다 (검증 대상)
+        String requestUri = RequestPaths.lookupPath(request).orElse("");
 
         if (!isCsrfValidationRequired(request.getMethod(), requestUri) || hasBearerToken(request)) {
             filterChain.doFilter(request, response);
@@ -87,13 +89,13 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
         String userId = extractUserId(cookieToken);
         String csrfToken = request.getHeader(CSRF_TOKEN_HEADER);
         if (userId == null || !csrfTokenProvider.validateToken(userId, csrfToken)) {
-            log.warn("CSRF 검증 실패 (쿠키 인증 요청). User: {}, URI: {}", userId, requestUri);
+            log.warn("CSRF 검증 실패 (쿠키 인증 요청). User: {}, URI: {}", com.Hamalog.logging.SensitiveDataMasker.maskEmail(userId), requestUri);
             SecurityErrorResponseWriter.write(request, response, HttpStatus.FORBIDDEN,
                 "CSRF_TOKEN_INVALID", "CSRF 토큰이 유효하지 않습니다.");
             return;
         }
 
-        log.debug("CSRF 검증 성공. User: {}, URI: {}", userId, requestUri);
+        log.debug("CSRF 검증 성공. User: {}, URI: {}", com.Hamalog.logging.SensitiveDataMasker.maskEmail(userId), requestUri);
         filterChain.doFilter(request, response);
     }
 

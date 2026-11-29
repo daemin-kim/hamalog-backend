@@ -58,12 +58,12 @@ class AppleLoginE2ETest extends BaseE2ETest {
     }
 
     private JsonNode firstLogin(String sub, String authorizationCode) throws Exception {
-        String token = AppleTestTokens.identityToken(sub, "hide@privaterelay.appleid.com", "n-1");
+        String token = AppleTestTokens.identityToken(sub, "hide@privaterelay.appleid.com", AppleTestTokens.NONCE_HASH);
         String code = authorizationCode == null ? "null" : "\"" + authorizationCode + "\"";
         return objectMapper.readTree(appleLogin(String.format("""
                 {"identityToken":"%s","authorizationCode":%s,
-                 "fullName":{"givenName":"하마","familyName":"김"},"nonce":"n-1"}
-                """, token, code)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+                 "fullName":{"givenName":"하마","familyName":"김"},"nonce":"%s"}
+                """, token, code, AppleTestTokens.NONCE)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
     private ResultActions sendAppleNotification(String payload) throws Exception {
@@ -87,7 +87,8 @@ class AppleLoginE2ETest extends BaseE2ETest {
 
             // 두 번째 인증: Apple 은 이름·이메일을 주지 않는다
             JsonNode second = objectMapper.readTree(appleLogin(String.format(
-                    "{\"identityToken\":\"%s\"}", AppleTestTokens.identityToken(sub, null, null)))
+                    "{\"identityToken\":\"%s\",\"nonce\":\"%s\"}",
+                    AppleTestTokens.identityToken(sub, null, AppleTestTokens.NONCE_HASH), AppleTestTokens.NONCE))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
             assertThat(second.get("member_id").asLong()).isEqualTo(first.get("member_id").asLong());
 
@@ -121,6 +122,18 @@ class AppleLoginE2ETest extends BaseE2ETest {
     }
 
     @Test
+    @DisplayName("같은 내부 loginId 의 이메일 계정(비밀번호 있음)이 있으면 이어받지 않고 409 SOCIAL_ACCOUNT_CONFLICT")
+    void existingPasswordAccountIsNotAdopted() throws Exception {
+        String sub = newSub();
+        createTestMember("apple_" + sub + "@oauth2.internal", "Attacker1!", "공격자");
+
+        appleLogin(String.format("{\"identityToken\":\"%s\",\"nonce\":\"%s\"}",
+                AppleTestTokens.identityToken(sub, "victim@example.com", AppleTestTokens.NONCE_HASH), AppleTestTokens.NONCE))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOCIAL_ACCOUNT_CONFLICT"));
+    }
+
+    @Test
     @DisplayName("nonce 가 다르면 401 APPLE_TOKEN_INVALID")
     void nonceMismatch() throws Exception {
         String token = AppleTestTokens.identityToken(newSub(), null, "server-nonce");
@@ -130,9 +143,26 @@ class AppleLoginE2ETest extends BaseE2ETest {
     }
 
     @Test
+    @DisplayName("nonce 는 필수: 빠지면 400 (violations.nonce), 토큰의 nonce 클레임을 그대로 보내면 401 (재사용 방지)")
+    void nonceRequiredAndHashed() throws Exception {
+        String token = AppleTestTokens.identityToken(newSub(), null, AppleTestTokens.NONCE_HASH);
+
+        appleLogin(String.format("{\"identityToken\":\"%s\"}", token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.violations.nonce").exists());
+        // 토큰을 가로챈 사람은 클레임(해시)만 안다 → 원문이 아니므로 거부
+        appleLogin(String.format("{\"identityToken\":\"%s\",\"nonce\":\"%s\"}", token, AppleTestTokens.NONCE_HASH))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("APPLE_TOKEN_INVALID"));
+        appleLogin(String.format("{\"identityToken\":\"%s\",\"nonce\":\"%s\"}", token, AppleTestTokens.NONCE))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("다른 키로 서명된 토큰은 401")
     void forgedToken() throws Exception {
-        appleLogin(String.format("{\"identityToken\":\"%s\"}", AppleTestTokens.identityTokenSignedByOtherKey(newSub())))
+        appleLogin(String.format("{\"identityToken\":\"%s\",\"nonce\":\"%s\"}",
+                AppleTestTokens.identityTokenSignedByOtherKey(newSub()), AppleTestTokens.NONCE))
                 .andExpect(status().isUnauthorized());
     }
 

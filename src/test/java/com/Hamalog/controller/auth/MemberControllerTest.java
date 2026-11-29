@@ -173,7 +173,7 @@ class MemberControllerTest {
                     "newPassword456!"
             );
 
-            doNothing().when(memberProfileService).changePassword(eq(1L), any(PasswordChangeRequest.class));
+            doNothing().when(memberProfileService).changePassword(eq(1L), any(), any(PasswordChangeRequest.class));
             when(messageService.getMessage("auth.password.change.success"))
                     .thenReturn("Password changed successfully");
 
@@ -183,7 +183,7 @@ class MemberControllerTest {
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk());
 
-            verify(memberProfileService).changePassword(eq(1L), any(PasswordChangeRequest.class));
+            verify(memberProfileService).changePassword(eq(1L), any(), any(PasswordChangeRequest.class));
         }
     }
 

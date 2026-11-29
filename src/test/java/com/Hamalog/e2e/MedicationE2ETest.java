@@ -315,6 +315,8 @@ class MedicationE2ETest extends BaseE2ETest {
             morningTimeId = addTime(scheduleId, "08:00");
             lunchTimeId = addTime(scheduleId, "13:00");
             eveningTimeId = addTime(scheduleId, "20:00");
+            // 시작 전에 앱에 등록해 둔 스케줄 (D44: 지금 등록하면 그 전 회차는 BEFORE_REGISTRATION)
+            registerScheduleAt(scheduleId, today.minusDays(4).atStartOfDay());
             clearPersistenceContext();
         }
 

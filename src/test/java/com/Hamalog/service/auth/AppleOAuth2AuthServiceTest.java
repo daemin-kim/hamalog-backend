@@ -91,6 +91,22 @@ class AppleOAuth2AuthServiceTest {
     }
 
     @Test
+    @DisplayName("탈퇴 유예 중이면 Apple 토큰을 교환·보관하지 않는다 (최종 삭제 때 폐기되지 않고 남지 않게)")
+    void deletionScheduledMemberDoesNotStoreAppleToken() {
+        member.scheduleDeletion(java.time.LocalDateTime.now(), 30);
+        given(appleTokenVerifier.verifyIdentityToken(anyString(), any())).willReturn(new AppleIdentity(SUB, null, false));
+        given(appleMemberService.findOrCreate(any(), any())).willReturn(member);
+        given(authenticationService.issueLoginTokens(member))
+                .willThrow(com.Hamalog.exception.member.AccountDeletionScheduledException.of(member.getDeletionDueAt()));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.login(new AppleTokenLoginRequest("id-token", "code", null, "nonce")))
+                .isInstanceOf(com.Hamalog.exception.member.AccountDeletionScheduledException.class);
+        verifyNoInteractions(appleAuthClient);
+        verify(appleMemberService, never()).saveAppleRefreshToken(any(), any());
+    }
+
+    @Test
     @DisplayName("교환이 실패해도 로그인은 진행한다")
     void exchangeFailureDoesNotBlockLogin() {
         given(appleTokenVerifier.verifyIdentityToken(anyString(), any())).willReturn(new AppleIdentity(SUB, null, false));

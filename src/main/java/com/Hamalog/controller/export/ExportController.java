@@ -45,8 +45,9 @@ public class ExportController {
     private final Clock clock;
 
     @Operation(summary = "내 데이터 내보내기 (JSON 객체)",
-            description = "현재 로그인한 사용자의 모든 데이터를 JSON 객체로 반환합니다. " +
-                    "회원 정보, 복약 스케줄, 복약 기록, 마음 일기, 부작용 기록이 포함됩니다.")
+            description = "현재 로그인한 사용자의 모든 데이터를 JSON 객체로 반환합니다 (형식 2.0, 기간·건수 제한 없음). "
+                    + "회원·동의·알림 설정·복약 스케줄(복용 시각 포함)·그룹·복약 기록(회차 상태)·마음 일기·증상 기록·"
+                    + "직접 입력 증상·수면 기록이 포함됩니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "내보내기 성공",
                     content = @Content(mediaType = "application/json",
@@ -97,7 +98,8 @@ public class ExportController {
     }
 
     @Operation(summary = "복약 기록 CSV 내보내기",
-            description = "지정된 기간의 복약 기록을 CSV 파일로 내보냅니다. 의사 상담 시 활용할 수 있습니다.")
+            description = "지정된 기간의 복약 회차를 CSV 로 내보냅니다 (의사 상담용). 회차 날짜(04:00 기준)·예정 시각 순, "
+                    + "복용·늦게 복용·안 먹음·놓침 모두 포함.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "내보내기 성공",
                     content = @Content(mediaType = "text/csv")),

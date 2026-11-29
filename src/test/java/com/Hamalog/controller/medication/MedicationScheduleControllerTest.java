@@ -263,6 +263,27 @@ class MedicationScheduleControllerTest {
     }
 
     @Test
+    @DisplayName("사진 교체: 새 파일을 먼저 저장하고 DB 갱신이 실패하면 새 파일만 지운다 (이전 사진 파일은 건드리지 않음)")
+    void updateScheduleImage_ServiceFails_KeepsOldFile() throws Exception {
+        byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46};
+        MockMultipartFile imageFile = new MockMultipartFile("image", "new.jpg", "image/jpeg", jpeg);
+        when(fileStorageService.save(any())).thenReturn("new-stored.jpg");
+        when(medicationScheduleService.updateScheduleImage(1L, "new-stored.jpg"))
+                .thenThrow(new org.springframework.orm.ObjectOptimisticLockingFailureException(MedicationSchedule.class, 1L));
+
+        mockMvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/medication-schedule/{id}/image", 1L)
+                        .file(imageFile))
+                .andExpect(status().is5xxServerError());
+
+        org.mockito.InOrder order = inOrder(fileStorageService, medicationScheduleService);
+        order.verify(fileStorageService).save(any());
+        order.verify(medicationScheduleService).updateScheduleImage(1L, "new-stored.jpg");
+        order.verify(fileStorageService).delete("new-stored.jpg");
+        verify(fileStorageService, never()).delete(org.mockito.ArgumentMatchers.argThat(name -> !"new-stored.jpg".equals(name)));
+        verify(medicationScheduleService, never()).getScheduleImagePath(any());
+    }
+
+    @Test
     @DisplayName("Should update medication schedule successfully")
     void updateMedicationSchedule_ValidRequest_ShouldReturnUpdatedSchedule() throws Exception {
         // given

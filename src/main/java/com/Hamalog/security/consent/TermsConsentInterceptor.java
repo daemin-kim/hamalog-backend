@@ -3,6 +3,7 @@ package com.Hamalog.security.consent;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.RequestPaths;
 import com.Hamalog.service.auth.MemberConsentService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,6 +22,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * 막히면 403 TERMS_CONSENT_REQUIRED (표준 ErrorResponse) → 앱은 약관 화면을 띄우고 POST /member/terms 후 다시 시도한다.
  *
  * <p>동의 여부는 {@link TermsConsentCache} 를 먼저 보고, 없을 때만 DB 를 본다 (동의한 회원은 30분에 한 번).
+ *
+ * <p>경로는 원문 {@code getRequestURI()} 가 아니라 디스패처와 같은 디코딩·정규화 경로({@link RequestPaths})로 비교한다.
+ * 예전에는 {@code POST /mood-diar%79} 가 원문 비교를 빠져나가 동의 없이 마음 일기가 저장됐다.
+ * 인코딩된 구분자 등 뜻이 모호한 경로는 400 INVALID_REQUEST_PATH.
  */
 @Slf4j
 @Component
@@ -32,7 +37,8 @@ public class TermsConsentInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String path = RequestPaths.lookupPath(request)
+                .orElseThrow(() -> new CustomException(ErrorCode.INVALID_REQUEST_PATH));
         if (!HealthDataWritePaths.isProtected(request.getMethod(), path)) {
             return true;
         }

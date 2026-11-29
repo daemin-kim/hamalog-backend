@@ -16,8 +16,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationRecordCreated;
 import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.DoseStatus;
@@ -69,9 +67,6 @@ class MedicationDoseCommandServiceTest {
     private MedicationDoseQueryService medicationDoseQueryService;
 
     @Mock
-    private DomainEventPublisher domainEventPublisher;
-
-    @Mock
     private MissionRewardService missionRewardService;
 
     @Mock
@@ -96,7 +91,6 @@ class MedicationDoseCommandServiceTest {
                 reader,
                 medicationDoseQueryService,
                 DosePolicy.defaultPolicy(),
-                domainEventPublisher,
                 missionRewardService,
                 medicationScheduleGroupService,
                 clockAt(NOW)
@@ -105,7 +99,7 @@ class MedicationDoseCommandServiceTest {
         lenient().when(medicationScheduleRepository.findById(101L)).thenReturn(Optional.of(schedule));
         lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        lenient().when(medicationRecordRepository.countTakenByScheduleIds(anyCollection())).thenReturn(List.of());
+        lenient().when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of());
         lenient().when(medicationDoseQueryService.getDailyDoses(eq(MEMBER_ID), any()))
                 .thenAnswer(invocation -> new DailyDoseResponse(invocation.getArgument(1), null, List.of(), null));
     }
@@ -119,7 +113,7 @@ class MedicationDoseCommandServiceTest {
     class RecordDose {
 
         @Test
-        @DisplayName("성공: 기록이 없으면 생성하고 takenAt 생략 시 현재 시각, 생성 이벤트 발행")
+        @DisplayName("성공: 기록이 없으면 생성하고 takenAt 생략 시 현재 시각")
         void success_createWithNow() {
             // given
             when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
@@ -134,7 +128,6 @@ class MedicationDoseCommandServiceTest {
             assertThat(saved.getValue().getScheduledDate()).isEqualTo(TODAY);
             assertThat(saved.getValue().getIsTakeMedication()).isTrue();
             assertThat(saved.getValue().getRealTakeTime()).isEqualTo(NOW);
-            verify(domainEventPublisher).publish(any(MedicationRecordCreated.class));
 
             // 09:00 예정, 12:00 복용 → +2h 초과라 TAKEN_LATE
             assertThat(response.status()).isEqualTo(DoseStatus.TAKEN_LATE);
@@ -144,7 +137,7 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("성공: 같은 회차를 다시 기록하면 새로 만들지 않고 덮어쓴다 (이벤트 없음)")
+        @DisplayName("성공: 같은 회차를 다시 기록하면 새로 만들지 않고 덮어쓴다")
         void success_updateExisting() {
             // given
             MedicationRecord existing = record(503L, schedule, morning, TODAY, false, null);
@@ -156,7 +149,6 @@ class MedicationDoseCommandServiceTest {
 
             // then
             verify(medicationRecordRepository, never()).save(any());
-            verify(domainEventPublisher, never()).publish(any());
             assertThat(existing.getIsTakeMedication()).isTrue();
             assertThat(existing.getRealTakeTime()).isEqualTo(TODAY.atTime(9, 10));
             assertThat(response.recordId()).isEqualTo(503L);
@@ -198,19 +190,22 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("성공: 7일 전 회차까지는 소급 기록 가능")
-        void success_backfillSevenDays() {
+        @DisplayName("경계: 오늘 포함 7일(오늘−6일)까지 소급 기록 가능, 오늘−7일은 INVALID_DOSE_DATE (UX D8, QA-021)")
+        void success_backfillSevenDaysIncludingToday() {
             // given
-            LocalDate sevenDaysAgo = TODAY.minusDays(7);
-            when(medicationRecordRepository.findDoseRecordForUpdate(11L, sevenDaysAgo))
+            LocalDate sixDaysAgo = TODAY.minusDays(6);
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, sixDaysAgo))
                     .thenReturn(Optional.empty());
 
             // when
             DoseResponse response = service.recordDose(
-                    MEMBER_ID, 101L, 11L, sevenDaysAgo, taken(sevenDaysAgo.atTime(9, 0)));
+                    MEMBER_ID, 101L, 11L, sixDaysAgo, taken(sixDaysAgo.atTime(9, 0)));
 
             // then
             assertThat(response.status()).isEqualTo(DoseStatus.TAKEN);
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 11L, TODAY.minusDays(7), taken(null)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
         }
 
         @Test
@@ -221,7 +216,7 @@ class MedicationDoseCommandServiceTest {
                     medicationScheduleRepository, medicationRecordRepository,
                     new MedicationDoseReader(medicationScheduleRepository, medicationRecordRepository,
                             DosePolicy.defaultPolicy()),
-                    medicationDoseQueryService, DosePolicy.defaultPolicy(), domainEventPublisher,
+                    medicationDoseQueryService, DosePolicy.defaultPolicy(),
                     missionRewardService, medicationScheduleGroupService, clockAt(TODAY.plusDays(1).atTime(1, 30)));
             when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY))
                     .thenReturn(Optional.empty());
@@ -292,6 +287,57 @@ class MedicationDoseCommandServiceTest {
                     .isInstanceOf(MedicationTimeNotFoundException.class);
             assertThat(service.recordDose(MEMBER_ID, 101L, 12L, TODAY.minusDays(1), taken(null)).status())
                     .isEqualTo(DoseStatus.TAKEN_LATE);
+        }
+
+        @Test
+        @DisplayName("실패: 복용을 끝낸 뒤의 회차는 INVALID_DOSE_DATE (끝내기 전 회차는 가능) - 취소도 같다")
+        void fail_afterFinish() {
+            // 오늘 10:00 에 복용 끝 → 오늘 09:00 회차는 유효, 19:00 회차는 없음
+            schedule.finish(TODAY.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 12L, TODAY, taken(null)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
+            assertThatThrownBy(() -> service.cancelDose(MEMBER_ID, 101L, 12L, TODAY))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
+            assertThat(service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null)).status())
+                    .isEqualTo(DoseStatus.TAKEN_LATE);
+        }
+
+        @Test
+        @DisplayName("실패: 복용 중에 추가한 시각은 적용일 전 회차를 기록할 수 없다 (INVALID_DOSE_DATE)")
+        void fail_beforeEffectiveFrom() {
+            MedicationTime added = new MedicationTime(schedule, LocalTime.of(13, 0), TODAY);
+            org.springframework.test.util.ReflectionTestUtils.setField(added, "medicationTimeId", 13L);
+            schedule.getMedicationTimes().add(added);
+
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 13L, TODAY.minusDays(1), taken(null)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
+            verify(medicationRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("누적 복용 횟수는 회차가 있는 기록만 센다 (끝낸 뒤로 미리 기록해 둔 회차·기간 밖 기록 제외)")
+        void takenCountUsesDoseRule() {
+            schedule.finish(TODAY.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
+            when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of(
+                    new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY.minusDays(1), true),
+                    new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY, true),
+                    // 끝내기 전에 미리 기록한 오늘 19:00 (끝낸 뒤라 회차 없음)
+                    new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 12L, TODAY, true),
+                    // 기간 밖 (시작 전)
+                    new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY.minusDays(30), true)));
+
+            var dose = service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null));
+
+            assertThat(dose.takenCount()).isEqualTo(2);
+            assertThat(dose.takenCount()).isLessThanOrEqualTo(dose.totalCount());
+            // 시작 20일 전부터 오늘 아침까지: 하루 2회 × 20일 + 오늘 아침 1회
+            assertThat(dose.totalCount()).isEqualTo(41);
+            assertThat(dose.doseIndex()).isEqualTo(41);
         }
     }
 
@@ -412,7 +458,6 @@ class MedicationDoseCommandServiceTest {
             assertThat(saved.getAllValues()).extracting(MedicationRecord::getRealTakeTime)
                     .containsExactly(TODAY.atTime(9, 0), NOW);
             assertThat(saved.getAllValues()).allMatch(MedicationRecord::isTaken);
-            verify(domainEventPublisher, never()).publish(any());
             assertThat(response.date()).isEqualTo(TODAY);
             assertThat(response.rewards()).isEmpty();
         }

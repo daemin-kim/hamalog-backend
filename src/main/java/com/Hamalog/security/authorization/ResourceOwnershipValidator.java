@@ -39,7 +39,7 @@ public class ResourceOwnershipValidator {
                     .map(member -> member.getLoginId().equals(loginId))
                     .orElse(false);
         } catch (Exception e) {
-            log.warn("소유권 검증 중 오류 발생 - memberId: {}, loginId: {}", memberId, loginId, e);
+            log.warn("소유권 검증 중 오류 발생 - memberId: {}, loginId: {}", memberId, com.Hamalog.logging.SensitiveDataMasker.maskEmail(loginId), e);
             return false;
         }
     }

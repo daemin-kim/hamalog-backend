@@ -47,7 +47,24 @@ abstract class RecordE2ESupport extends BaseE2ETest {
         return objectMapper.readTree(body);
     }
 
+    /**
+     * 스케줄 등록 - 시작 전날 00:00 에 등록한 것으로 둔다 (복용 시각도 addTime 때 같은 시각으로).
+     * 등록 시각이 지금(12:00)이면 그 전 회차는 BEFORE_REGISTRATION(D44) 이라 놓침·이행률 집계를 볼 수 없다.
+     */
     protected long createSchedule(LocalDate startOfAd, int days, String name) throws Exception {
+        long scheduleId = createScheduleRegisteredNow(startOfAd, days, name);
+        registeredAt.put(scheduleId, startOfAd.minusDays(1).atStartOfDay());
+        registerScheduleAt(scheduleId, registeredAt.get(scheduleId));
+        return scheduleId;
+    }
+
+    /** 스케줄 등록 시각 (createSchedule 로 되돌린 것) */
+    private final Map<Long, LocalDateTime> registeredAt = new java.util.HashMap<>();
+
+    /**
+     * 지금(고정 시각) 등록 - D44 등록 전 회차를 보는 테스트용
+     */
+    protected long createScheduleRegisteredNow(LocalDate startOfAd, int days, String name) throws Exception {
         String data = String.format("""
                 {"memberId": %d, "name": "%s", "startOfAd": "%s",
                  "prescriptionDays": %d, "perDay": 3, "alarmType": "SOUND"}
@@ -67,7 +84,11 @@ abstract class RecordE2ESupport extends BaseE2ETest {
                         .content("{\"takeTime\": \"" + takeTime + "\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(body).get("medicationTimeId").asLong();
+        long timeId = objectMapper.readTree(body).get("medicationTimeId").asLong();
+        if (registeredAt.containsKey(scheduleId)) {
+            registerScheduleAt(scheduleId, registeredAt.get(scheduleId));
+        }
+        return timeId;
     }
 
     /**

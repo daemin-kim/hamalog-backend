@@ -2,6 +2,7 @@ package com.Hamalog.security.aspect;
 
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.security.authorization.ResourceOwnershipValidator;
 import com.Hamalog.service.diary.MoodDiaryService;
@@ -25,7 +26,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 
 /**
  * 리소스 소유권 검증을 위한 AOP Aspect
@@ -68,13 +71,15 @@ public class ResourceOwnershipAspect {
         boolean isOwner = checkOwnership(requireResourceOwnership.resourceType(), resourceId, currentLoginId, requireResourceOwnership.strategy());
         
         if (!isOwner) {
-            log.warn("[FORBIDDEN] requestId={} | user={} | resourceType={} | resourceId={} | Access denied", 
-                    requestId, currentLoginId, requireResourceOwnership.resourceType().getValue(), resourceId);
+            log.warn("[FORBIDDEN] requestId={} | user={} | resourceType={} | resourceId={} | Access denied",
+                    requestId, SensitiveDataMasker.maskEmail(currentLoginId),
+                    requireResourceOwnership.resourceType().getValue(), resourceId);
             throw new CustomException(ErrorCode.FORBIDDEN);
         }
         
-        log.debug("[AUTHORIZATION_SUCCESS] requestId={} | user={} | resourceType={} | resourceId={}", 
-                 requestId, currentLoginId, requireResourceOwnership.resourceType().getValue(), resourceId);
+        log.debug("[AUTHORIZATION_SUCCESS] requestId={} | user={} | resourceType={} | resourceId={}",
+                 requestId, SensitiveDataMasker.maskEmail(currentLoginId),
+                 requireResourceOwnership.resourceType().getValue(), resourceId);
         
         return joinPoint.proceed();
     }
@@ -96,7 +101,7 @@ public class ResourceOwnershipAspect {
                 return extractFromParameters(parameters, args, paramName, source);
 
             case REQUEST_BODY:
-                return extractFromRequestBody(args, annotation.bodyField());
+                return extractFromRequestBody(parameters, args, annotation.bodyField());
 
             default:
                 // Fallback to original logic for backward compatibility
@@ -123,25 +128,36 @@ public class ResourceOwnershipAspect {
         return null;
     }
 
-    private Long extractFromRequestBody(Object[] args, String fieldPath) {
+    /**
+     * 요청 본문(@RequestBody / @RequestPart 인자)에서만 리소스 ID 를 꺼낸다.
+     *
+     * <p>예전에는 모든 인자를 훑어, 본문 필드가 null 이면 다음 인자(인증 주체 CustomUserDetails 의 getMemberId 등)에서
+     * 값을 찾아 "자기 ID" 로 소유권 검사를 통과시켰다. 본문 필드가 없거나 null 이면 null → 400 BAD_REQUEST.
+     */
+    private Long extractFromRequestBody(Parameter[] parameters, Object[] args, String fieldPath) {
         if (!StringUtils.hasText(fieldPath)) {
             log.error("[AUTHORIZATION_ERROR] Request body field path is empty. Check @RequireResourceOwnership on method.");
             return null;
         }
 
-        for (Object arg : args) {
-            if (arg == null || isPrimitiveType(arg.getClass())) {
+        for (int i = 0; i < Math.min(parameters.length, args.length); i++) {
+            Object arg = args[i];
+            if (!isRequestBody(parameters[i]) || arg == null || isPrimitiveType(arg.getClass())) {
                 continue;
             }
-
-            Object extractedValue = extractNestedFieldValue(arg, fieldPath);
-            if (extractedValue != null) {
-                return convertToLong(extractedValue);
+            Long resourceId = convertToLong(extractNestedFieldValue(arg, fieldPath));
+            if (resourceId == null) {
+                log.warn("Request body field '{}' required for ownership validation is missing", fieldPath);
             }
+            return resourceId;
         }
 
-        log.warn("Request body does not contain field '{}' required for ownership validation", fieldPath);
+        log.warn("No @RequestBody/@RequestPart argument found for ownership validation field '{}'", fieldPath);
         return null;
+    }
+
+    private static boolean isRequestBody(Parameter parameter) {
+        return parameter.isAnnotationPresent(RequestBody.class) || parameter.isAnnotationPresent(RequestPart.class);
     }
 
     private Object extractNestedFieldValue(Object source, String fieldPath) {

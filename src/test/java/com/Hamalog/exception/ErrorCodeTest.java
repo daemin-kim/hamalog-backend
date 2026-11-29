@@ -66,6 +66,35 @@ class ErrorCodeTest {
         assertThat(errorCode.getMessage()).isNotEmpty();
     }
 
+    @ParameterizedTest
+    @EnumSource(ErrorCode.class)
+    @DisplayName("모든 에러 코드는 HTTP 상태를 직접 가진다 (기본값 400 으로 떨어지지 않음)")
+    void allErrorCodes_HaveHttpStatus(ErrorCode errorCode) {
+        assertThat(errorCode.getHttpStatus()).isNotNull();
+        assertThat(errorCode.getHttpStatus().isError()).isTrue();
+    }
+
+    @Test
+    @DisplayName("서버 오류(5xx)·클라이언트 오류 구분: 서버 문제 코드만 5xx")
+    void serverErrorCodes() {
+        java.util.Set<ErrorCode> serverErrors = java.util.EnumSet.noneOf(ErrorCode.class);
+        for (ErrorCode code : ErrorCode.values()) {
+            if (code.isServerError()) {
+                serverErrors.add(code);
+            }
+        }
+        assertThat(serverErrors).containsExactlyInAnyOrder(
+                ErrorCode.INTERNAL_SERVER_ERROR, ErrorCode.DATABASE_ERROR, ErrorCode.CACHE_ERROR,
+                ErrorCode.FILE_SAVE_FAIL, ErrorCode.EXTERNAL_API_TIMEOUT,
+                ErrorCode.KAKAO_API_ERROR, ErrorCode.KAKAO_LOGIN_NOT_CONFIGURED,
+                ErrorCode.APPLE_API_ERROR, ErrorCode.APPLE_LOGIN_NOT_CONFIGURED,
+                // 인증 확인 중 DB·Redis 장애 (JwtAuthenticationFilter 가 401 대신 503)
+                ErrorCode.SERVICE_UNAVAILABLE);
+        assertThat(ErrorCode.INVALID_FILE_TYPE.getHttpStatus().value()).isEqualTo(400);
+        assertThat(ErrorCode.FILE_SIZE_EXCEEDED.getHttpStatus().value()).isEqualTo(413);
+        assertThat(ErrorCode.FILE_SAVE_FAIL.getHttpStatus().value()).isEqualTo(500);
+    }
+
     @Test
     @DisplayName("Should have correct total number of error codes")
     void errorCodes_ShouldHaveCorrectTotalCount() {

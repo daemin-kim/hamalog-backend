@@ -64,7 +64,7 @@ public class MedicationDoseController {
     @Operation(summary = "복용 회차 기록 (upsert)",
             description = "회차를 TAKEN 또는 SKIPPED 로 기록합니다. 같은 회차에 다시 보내면 덮어쓰며 기록은 1건만 남습니다. "
                     + "TAKEN 에 takenAt 을 생략하면 현재 시각으로 기록합니다. "
-                    + "기록 가능한 날짜는 복약 기간 안에서 오늘부터 7일 전까지이며, 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. "
+                    + "기록 가능한 날짜는 복약 기간 안에서 오늘을 포함한 최근 7일(오늘−6일 ~ 오늘, 04:00 기준 논리적 날짜)이며, 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. "
                     + "오늘 예정 회차가 모두 기록(TAKEN·SKIPPED)되면 '오늘 약 기록' 미션 코인을 지급하고 rewards 에 담습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "기록 성공",

@@ -8,12 +8,14 @@ import com.Hamalog.dto.auth.response.ActiveSessionsResponse;
 import com.Hamalog.dto.auth.response.ActiveSessionsResponse.SessionInfo;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.member.AccountDeletionScheduledException;
 import com.Hamalog.repository.security.LoginHistoryRepository;
 import com.Hamalog.security.DeviceNameParser;
 import com.Hamalog.security.DeviceNameParser.DeviceInfo;
 import com.Hamalog.security.LoginClient;
 import com.Hamalog.security.jwt.RevokedSessionRegistry;
 import com.Hamalog.service.security.RefreshTokenService;
+import com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -64,10 +66,10 @@ public class LoginSessionService {
     }
 
     /** 새로 만든 세션. refreshToken 은 웹 쿠키 로그인처럼 발급하지 않으면 null */
-    public record IssuedSession(String sessionId, RefreshToken refreshToken) {}
+    public record IssuedSession(String sessionId, IssuedRefreshToken refreshToken) {}
 
     /** 로테이션 결과 (같은 sid 의 새 refresh token) */
-    public record RotatedSession(Member member, String sessionId, RefreshToken refreshToken) {}
+    public record RotatedSession(Member member, String sessionId, IssuedRefreshToken refreshToken) {}
 
     /**
      * 로그인 성공 → 세션 생성 (login_history 성공 행 + refresh token).
@@ -83,7 +85,7 @@ public class LoginSessionService {
                 : now.plus(Duration.ofMillis(accessTokenValidityMs));
 
         saveSessionRow(member, client, sessionId, now, expiresAt);
-        RefreshToken refreshToken = issueRefreshToken
+        IssuedRefreshToken refreshToken = issueRefreshToken
                 ? refreshTokenService.createRefreshToken(member, sessionId, now)
                 : null;
         log.info("[SESSION] 세션 시작 - memberId: {}, sid: {}", member.getMemberId(), shortSid(sessionId));
@@ -101,7 +103,8 @@ public class LoginSessionService {
      * </ul>
      * 거절도 커밋해야 하므로(재사용 기록·세션 종료) CustomException 으로는 롤백하지 않는다.
      *
-     * @throws CustomException INVALID_REFRESH_TOKEN(없는 토큰), REFRESH_TOKEN_EXPIRED, REFRESH_TOKEN_REVOKED
+     * @throws CustomException INVALID_REFRESH_TOKEN(없는 토큰), REFRESH_TOKEN_EXPIRED, REFRESH_TOKEN_REVOKED,
+     *                         403 ACCOUNT_DELETION_SCHEDULED(탈퇴 유예 중 — 그 세션도 끝낸다, 복구 토큰 없음)
      */
     @Transactional(rollbackFor = {Exception.class}, noRollbackFor = {CustomException.class})
     public RotatedSession rotate(String refreshTokenValue, LoginClient client) {
@@ -123,6 +126,16 @@ public class LoginSessionService {
         }
         if (token.isExpired()) {
             throw new CustomException(ErrorCode.REFRESH_TOKEN_EXPIRED);
+        }
+        Member owner = token.getMember();
+        if (owner.isDeletionScheduled()) {
+            // 탈퇴 접수 때 모든 세션을 끝내므로 보통 오지 않는다. 남은 세션이면 끝내고 403 (복구는 다시 로그인해서)
+            if (token.getSessionId() != null) {
+                endSessions(List.of(token.getSessionId()));
+            } else {
+                refreshTokenService.revokeForRotation(token, now);
+            }
+            throw AccountDeletionScheduledException.of(owner.getDeletionDueAt());
         }
 
         String sessionId = token.getSessionId();
@@ -151,7 +164,7 @@ public class LoginSessionService {
         } else {
             session.extendSession(now, expiresAt);
         }
-        RefreshToken newToken = refreshTokenService.createRefreshToken(member, sessionId, now);
+        IssuedRefreshToken newToken = refreshTokenService.createRefreshToken(member, sessionId, now);
         return new RotatedSession(member, sessionId, newToken);
     }
 
@@ -209,6 +222,19 @@ public class LoginSessionService {
         endSessions(others);
         log.info("[SESSION] 다른 세션 모두 종료 - memberId: {}, count: {}", memberId, others.size());
         return others.size();
+    }
+
+    /**
+     * 비밀번호 변경 뒤: 이 기기만 남기고 다른 세션을 모두 끝내고, 세션 도입 전(sid 없는) refresh token 도 폐기한다.
+     * 비밀번호를 바꾼 이유가 계정 도용이면 공격자의 기기도 여기서 끊긴다.
+     *
+     * @return 종료한 세션 수
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public int endOtherSessionsAfterCredentialChange(Long memberId, String currentSessionId) {
+        int ended = endOtherSessions(memberId, currentSessionId);
+        refreshTokenService.revokeLegacyTokens(memberId, LocalDateTime.now());
+        return ended;
     }
 
     /**

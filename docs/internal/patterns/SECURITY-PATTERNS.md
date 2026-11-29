@@ -231,6 +231,8 @@ public MedicationScheduleResponse update(Long id, UpdateRequest request) {
 
 ### 4.2 Brute Force IP 차단
 
+> ⚠️ 2026-11-29: `SecurityEventMonitor` 는 제거됐습니다 — Redis 에 차단 키(`blocked_ip:`)를 쓰기만 하고 읽는 곳이 없어 실제로는 아무것도 차단하지 않았습니다. 아래는 당시 기록입니다.
+
 `SecurityEventMonitor`에서 인증 실패 횟수를 추적하고, 임계값 초과 시 자동으로 IP를 차단합니다.
 
 ```java

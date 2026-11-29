@@ -8,7 +8,6 @@ import lombok.*;
 @Entity
 @Table(name = "refresh_tokens", indexes = {
     @Index(name = "idx_refresh_tokens_member_id", columnList = "member_id"),
-    @Index(name = "idx_refresh_tokens_token_value", columnList = "token_value"),
     @Index(name = "idx_refresh_tokens_expires_at", columnList = "expires_at"),
     @Index(name = "idx_refresh_tokens_session_id", columnList = "session_id")
 })
@@ -31,8 +30,12 @@ public class RefreshToken {
     @JoinColumn(name = "member_id", nullable = false)
     private Member member;
 
-    @Column(nullable = false, unique = true, length = 500)
-    private String tokenValue;
+    /**
+     * 토큰 원문의 SHA-256 소문자 hex (64자). 원문은 발급 응답에만 싣고 저장하지 않는다 (DB 가 새도 토큰을 쓸 수 없게).
+     * 컬럼 이름은 예전 그대로 token_value (V30 에서 기존 원문을 해시로 바꿨다).
+     */
+    @Column(name = "token_value", nullable = false, unique = true, length = 500)
+    private String tokenHash;
 
     /**
      * 이 토큰이 속한 로그인 세션 ID (JWT 의 sid 클레임, login_history.session_id 와 같은 값).

@@ -21,8 +21,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
 
+    /** 토큰 원문의 SHA-256 해시로 찾는다 ({@link com.Hamalog.security.TokenDigests#sha256Hex}) */
     @EntityGraph(attributePaths = {"member"})
-    Optional<RefreshToken> findByTokenValue(String tokenValue);
+    Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     @Query("SELECT rt FROM RefreshToken rt WHERE rt.member.memberId = :memberId")
     List<RefreshToken> findByMemberId(@Param("memberId") Long memberId);

@@ -1,5 +1,7 @@
 package com.Hamalog.service.medication;
 
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.file.FileSaveFailException;
 import java.io.File;
 import java.io.IOException;
@@ -10,9 +12,18 @@ import java.util.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * 약 사진 파일 저장소 (로컬 디스크, 운영은 Compose 볼륨)
+ *
+ * <p>오류 구분: 이미지가 아니거나 형식·확장자·파일 내용(매직 넘버)이 맞지 않음 → 400 INVALID_FILE_TYPE,
+ * 5MB 초과 → 413 FILE_SIZE_EXCEEDED, 디스크 쓰기·읽기 실패 → 500 FILE_SAVE_FAIL(알림),
+ * 저장된 파일이 없음 → 404 FILE_NOT_FOUND.
+ */
 @Slf4j
 @Service
 public class FileStorageService {
@@ -67,20 +78,20 @@ public class FileStorageService {
     private void validateBasicFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             log.warn("File upload attempt with null or empty file");
-            throw new FileSaveFailException();
+            throw invalidFileType();
         }
 
         String originalFilename = file.getOriginalFilename();
         if (!StringUtils.hasText(originalFilename)) {
             log.warn("File upload attempt with invalid filename");
-            throw new FileSaveFailException();
+            throw invalidFileType();
         }
     }
 
     private void validateFileSize(MultipartFile file) {
         if (file.getSize() > MAX_FILE_SIZE) {
             log.warn("File size {} exceeds maximum allowed size {}", file.getSize(), MAX_FILE_SIZE);
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.FILE_SIZE_EXCEEDED);
         }
     }
 
@@ -88,13 +99,13 @@ public class FileStorageService {
         String contentType = file.getContentType();
         if (!StringUtils.hasText(contentType)) {
             log.warn("File upload with missing content type");
-            throw new FileSaveFailException();
+            throw invalidFileType();
         }
 
         contentType = contentType.toLowerCase();
         if (!ALLOWED_MIME_TYPES.contains(contentType)) {
             log.warn("File upload with disallowed MIME type: {}", contentType);
-            throw new FileSaveFailException();
+            throw invalidFileType();
         }
 
         return contentType;
@@ -103,7 +114,7 @@ public class FileStorageService {
     private String validateFileExtension(MultipartFile file) {
         String originalFilename = file.getOriginalFilename();
         if (!StringUtils.hasText(originalFilename)) {
-            throw new FileSaveFailException();
+            throw invalidFileType();
         }
 
         String extension = "";
@@ -114,7 +125,7 @@ public class FileStorageService {
 
         if (!StringUtils.hasText(extension) || !ALLOWED_EXTENSIONS.contains(extension)) {
             log.warn("File upload with disallowed extension: {}", extension);
-            throw new FileSaveFailException();
+            throw invalidFileType();
         }
 
         return extension;
@@ -127,7 +138,7 @@ public class FileStorageService {
             
             if (bytesRead < 4) {
                 log.warn("File too small to validate signature");
-                throw new FileSaveFailException();
+                throw invalidFileType();
             }
 
             String fileSignature = bytesToHex(header, Math.min(bytesRead, 8));
@@ -140,13 +151,13 @@ public class FileStorageService {
                 if (!signatureValid) {
                     log.warn("File signature validation failed. Expected signatures for {}: {}, but got: {}", 
                             contentType, allowedSignatures, fileSignature);
-                    throw new FileSaveFailException();
+                    throw invalidFileType();
                 }
             }
 
         } catch (IOException e) {
             log.error("Error reading file for signature validation", e);
-            throw new FileSaveFailException();
+            throw new FileSaveFailException(e);
         }
     }
 
@@ -161,14 +172,14 @@ public class FileStorageService {
                 for (String maliciousSignature : MALICIOUS_SIGNATURES) {
                     if (fileSignature.startsWith(maliciousSignature)) {
                         log.error("Malicious file signature detected: {}", maliciousSignature);
-                        throw new FileSaveFailException();
+                        throw invalidFileType();
                     }
                 }
             }
 
         } catch (IOException e) {
             log.error("Error scanning file for malicious content", e);
-            throw new FileSaveFailException();
+            throw new FileSaveFailException(e);
         }
     }
 
@@ -188,10 +199,14 @@ public class FileStorageService {
             log.info("File saved successfully: {} (original: {})", fileName, file.getOriginalFilename());
         } catch (Exception e) {
             log.error("Failed to save file: {}", fileName, e);
-            throw new FileSaveFailException();
+            throw new FileSaveFailException(e);
         }
 
         return fileName;
+    }
+
+    private static CustomException invalidFileType() {
+        return new CustomException(ErrorCode.INVALID_FILE_TYPE);
     }
 
     private String bytesToHex(byte[] bytes, int length) {
@@ -228,13 +243,13 @@ public class FileStorageService {
     public byte[] getFile(String fileName) {
         if (fileName == null || fileName.isBlank()) {
             log.warn("Attempt to get file with null or blank filename");
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.FILE_NOT_FOUND);
         }
 
         // 경로 조작 방지
         if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
             log.warn("Path traversal attempt detected: {}", fileName);
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.FILE_NOT_FOUND);
         }
 
         Path filePath = Paths.get(uploadDir, fileName);
@@ -242,14 +257,14 @@ public class FileStorageService {
 
         if (!file.exists() || !file.isFile()) {
             log.warn("File not found: {}", fileName);
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.FILE_NOT_FOUND);
         }
 
         try {
             return java.nio.file.Files.readAllBytes(filePath);
         } catch (IOException e) {
             log.error("Failed to read file: {}", fileName, e);
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.INTERNAL_SERVER_ERROR, e);
         }
     }
 
@@ -272,18 +287,18 @@ public class FileStorageService {
      * 원본과 독립적인 파일이라 한쪽을 지우거나 바꿔도 다른 쪽에 영향이 없다.
      *
      * @return 새 파일 이름
-     * @throws FileSaveFailException 원본이 없거나 이름이 올바르지 않거나 복사에 실패했을 때
+     * @throws CustomException FILE_NOT_FOUND(원본이 없거나 이름이 올바르지 않음), FILE_SAVE_FAIL(복사 실패)
      */
     public String copy(String sourceFileName) {
         if (sourceFileName == null || sourceFileName.isBlank()
                 || sourceFileName.contains("..") || sourceFileName.contains("/") || sourceFileName.contains("\\")) {
             log.warn("Invalid source file name for copy: {}", sourceFileName);
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.FILE_NOT_FOUND);
         }
         Path source = Paths.get(uploadDir, sourceFileName);
         if (!source.toFile().isFile()) {
             log.warn("Source file not found for copy: {}", sourceFileName);
-            throw new FileSaveFailException();
+            throw new CustomException(ErrorCode.FILE_NOT_FOUND);
         }
         int dot = sourceFileName.lastIndexOf('.');
         String extension = dot >= 0 ? sourceFileName.substring(dot) : "";
@@ -294,8 +309,34 @@ public class FileStorageService {
             return newFileName;
         } catch (java.io.IOException e) {
             log.error("Failed to copy file: {}", sourceFileName, e);
-            throw new FileSaveFailException();
+            throw new FileSaveFailException(e);
         }
+    }
+
+    /**
+     * DB 변경이 커밋된 뒤에 파일을 지운다 (스케줄 삭제·사진 교체·사진 삭제·회원 최종 삭제).
+     *
+     * <p>먼저 지우고 DB 변경이 롤백되면 DB 가 없는 파일을 가리키게 되므로, 트랜잭션 안이면 커밋 후로 미룬다.
+     * 롤백되면 지우지 않는다. 트랜잭션 밖에서 부르면 바로 지운다. 지우기 실패는 로그만 남긴다 (고아 파일, 데이터는 정상).
+     */
+    public void deleteAfterCommit(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            delete(fileName);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    delete(fileName);
+                } catch (RuntimeException e) {
+                    log.warn("Failed to delete file after commit: {}", fileName, e);
+                }
+            }
+        });
     }
 
     public boolean delete(String fileName) {

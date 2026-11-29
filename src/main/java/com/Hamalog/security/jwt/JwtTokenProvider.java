@@ -95,6 +95,9 @@ public class JwtTokenProvider {
             return;
         }
         
+        // 저장소에 공개된 개발·테스트 키나 자리표시자는 local·test 프로필에서만 쓸 수 있다
+        com.Hamalog.security.KnownDevelopmentKeys.rejectOutsideDevelopment(secret, environment, "JWT_SECRET(jwt.secret)");
+
         byte[] keyBytes;
         try {
             keyBytes = Base64.getDecoder().decode(secret);
@@ -117,12 +120,8 @@ public class JwtTokenProvider {
         }
     }
 
-    public String createToken(String loginId, Long memberId) {
-        return createToken(loginId, memberId, null);
-    }
-
     /**
-     * 로그인 세션에 묶인 access token. 로그인·갱신은 모두 이 메서드로 발급한다.
+     * 로그인 세션에 묶인 access token. 로그인·갱신은 모두 이 메서드로 발급한다 (sid 없는 토큰은 발급하지 않는다).
      */
     public String createAccessToken(String loginId, Long memberId, String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
@@ -131,7 +130,7 @@ public class JwtTokenProvider {
         return createToken(loginId, memberId, Map.of(SESSION_ID_CLAIM, sessionId));
     }
 
-    public String createToken(String loginId, Long memberId, Map<String, Object> extraClaims) {
+    private String createToken(String loginId, Long memberId, Map<String, Object> extraClaims) {
         if (memberId == null) {
             throw new IllegalArgumentException("memberId must not be null when creating a token");
         }
@@ -164,7 +163,12 @@ public class JwtTokenProvider {
         try {
             Claims claims = parseClaims(token);
             String sessionId = claims.get(SESSION_ID_CLAIM, String.class);
-            if (sessionId != null && revokedSessionRegistry.isRevoked(sessionId)) {
+            if (!StringUtils.hasText(sessionId)) {
+                // 세션(sid) 없는 토큰은 세션 종료·로그아웃으로 막을 수 없으므로 받지 않는다 (세션 도입 전 토큰은 이미 만료됨)
+                log.info("JWT 에 로그인 세션(sid)이 없음 - 거부");
+                return false;
+            }
+            if (revokedSessionRegistry.isRevoked(sessionId)) {
                 log.info("JWT 의 로그인 세션이 종료됨");
                 return false;
             }
@@ -183,6 +187,24 @@ public class JwtTokenProvider {
         return false;
     }
 
+    /**
+     * 서명·만료·발급자만 확인하고 회원 ID 를 꺼낸다 (블랙리스트·세션 종료는 보지 않음).
+     * 레이트 리밋을 회원 단위로 셀 때 쓴다 — 인증 자체는 {@link #validateToken} 으로 한다.
+     *
+     * @return 서명이 맞는 토큰의 memberId, 아니면 empty
+     */
+    public java.util.Optional<Long> peekMemberId(String token) {
+        if (!StringUtils.hasText(token)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            Object memberId = parseClaims(token).get("memberId");
+            return memberId instanceof Number number ? java.util.Optional.of(number.longValue()) : java.util.Optional.empty();
+        } catch (JwtException | IllegalArgumentException | IllegalStateException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
     public String getLoginIdFromToken(String token) {
         return parseClaims(token).getSubject();
     }
@@ -191,7 +213,7 @@ public class JwtTokenProvider {
         return parseClaims(token);
     }
 
-    /** 토큰의 로그인 세션 ID (세션 도입 전 토큰은 null) */
+    /** 토큰의 로그인 세션 ID ({@link #validateToken} 을 통과한 토큰에는 항상 있다) */
     public String getSessionIdFromToken(String token) {
         return parseClaims(token).get(SESSION_ID_CLAIM, String.class);
     }

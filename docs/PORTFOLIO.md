@@ -457,9 +457,9 @@ public MemberProfileResponse updateProfile(Long memberId, UpdateRequest request)
 | `ResourceOwnershipAspect` | `@RequireResourceOwnership` | 리소스 소유권 검증 |
 | `ApiLoggingAspect` | `@RestController` | API 요청/응답 로깅 |
 | `PerformanceMonitoringAspect` | Service Layer | 실행 시간 측정, Prometheus 메트릭 |
-| `BusinessAuditAspect` | create/update/delete 메서드 | 비즈니스 감사 로깅 |
+| `BusinessAuditAspect` | create/update/delete 메서드 | 비즈니스 감사 로깅 (2026-11-29 제거) |
 | `RetryAspect` | `@Retryable` | 낙관적 락 재시도 |
-| `CachingAspect` | `@Cacheable` | Redis 캐싱 |
+| `CachingAspect` | `@Cacheable` | Redis 캐싱 (2026-11-29 제거) |
 
 ### 4.4 로그 분리 전략
 
@@ -467,8 +467,8 @@ public MemberProfileResponse updateProfile(Long memberId, UpdateRequest request)
 logs/
 ├── application.log     # 일반 애플리케이션 로그
 ├── security.log        # 인증/인가 관련 로그
-├── audit.log           # 비즈니스 감사 로그 (CRUD 이력)
-└── performance.log     # 성능 모니터링 로그 (실행 시간)
+├── audit.log           # 비즈니스 감사 로그 (CRUD 이력) — 2026-11-29 제거
+└── performance.log     # 성능 모니터링 로그 (실행 시간) — 2026-11-29 제거
 ```
 
 - **JSON 포맷**: Logstash 연동 가능 (ELK Stack)

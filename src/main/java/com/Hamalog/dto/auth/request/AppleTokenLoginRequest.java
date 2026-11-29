@@ -20,8 +20,10 @@ public record AppleTokenLoginRequest(
         @Valid
         FullName fullName,
 
-        @Schema(description = "Apple 인증 요청에 넣은 nonce (선택). 보내면 identity token 의 nonce 와 같아야 한다 "
-                + "(Apple 에 SHA-256 해시를 넘겼다면 원문을 보내도 된다)")
+        @Schema(description = "앱이 만든 원문 nonce (필수). Apple 인증 요청(ASAuthorizationAppleIDRequest.nonce)에는 "
+                + "이 값의 SHA-256 hex 를 넣는다. 서버는 identity token 의 nonce 클레임이 SHA-256(이 값)인지 확인한다",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotBlank(message = "{apple.nonce.notBlank}")
         @Size(max = 256, message = "{apple.nonce.size}")
         String nonce
 ) {

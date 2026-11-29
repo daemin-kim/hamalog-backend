@@ -21,8 +21,10 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -67,6 +69,8 @@ class MySqlMigrationVerificationTest {
 
     private static final String USER_AGENT = "hamalog-migration-verify/1.0";
     private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__.+\\.sql");
+    private static final Pattern DEPLOY_JDBC_URL = Pattern.compile("SPRING_DATASOURCE_URL: jdbc:mysql://[^?\\s]+\\?(\\S+)");
+    private static final String RAW_DATETIME = "%Y-%m-%d %H:%i:%s";
 
     private static String host;
     private static String port;
@@ -138,6 +142,12 @@ class MySqlMigrationVerificationTest {
             assertThat(health.body()).contains("\"status\":\"UP\"");
 
             long memberId = smokeFlow(httpPort, ctx.getEnvironment().getRequiredProperty("hamalog.terms.version"));
+            assertDatetimeStoredAsIs(jdbc, memberId);
+            // 암호문 길이 = 4 × ceil((한글 3바이트 × 글자 수 + 28) / 3)
+            assertThat(jdbc.queryForObject("SELECT MAX(CHAR_LENGTH(template_answer1)) FROM mood_diary WHERE member_id = ?",
+                    Integer.class, memberId)).isEqualTo(2040);
+            assertThat(jdbc.queryForObject("SELECT MAX(CHAR_LENGTH(free_content)) FROM mood_diary WHERE member_id = ?",
+                    Integer.class, memberId)).isEqualTo(6040);
             assertThat(ctx.getBean(MemberDataPurgeService.class).purge(memberId)).isTrue();
             assertThat(count(jdbc, "SELECT COUNT(*) FROM member WHERE member_id = " + memberId)).isZero();
         }
@@ -189,6 +199,162 @@ class MySqlMigrationVerificationTest {
         assertThat(result.migrationsExecuted).isEqualTo(migrationFiles().size());
     }
 
+    @Test
+    @Order(4)
+    @DisplayName("운영 JDBC 시간대 옵션은 DATETIME 을 그대로 저장한다 (예전 serverTimezone=UTC 는 9시간 밀렸다)")
+    void deployJdbcOptionsKeepDatetimeAsIs() throws Exception {
+        String db = database + "_tz";
+        recreateDatabase(db);
+        String deployOptions = deployJdbcOptions();
+        assertThat(deployOptions).contains("connectionTimeZone=Asia/Seoul", "forceConnectionTimeZoneToSession=true")
+                .doesNotContain("serverTimezone");
+        LocalDateTime value = LocalDateTime.of(2026, 11, 29, 21, 30, 15);
+
+        try (Connection deploy = DriverManager.getConnection(jdbcUrl(db, deployOptions), "root", rootPassword);
+             Connection utc = DriverManager.getConnection(
+                     jdbcUrl(db, "sslMode=REQUIRED&characterEncoding=UTF-8&serverTimezone=UTC"), "root", rootPassword)) {
+            try (Statement s = deploy.createStatement()) {
+                s.execute("CREATE TABLE tz_probe (id INT PRIMARY KEY, at DATETIME(6) NOT NULL)");
+            }
+            insertProbe(deploy, 1, value);
+            insertProbe(utc, 2, value);
+
+            Map<Integer, String> raw = new TreeMap<>();
+            try (Statement s = deploy.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT id, DATE_FORMAT(at, '" + RAW_DATETIME + "') FROM tz_probe")) {
+                while (rs.next()) {
+                    raw.put(rs.getInt(1), rs.getString(2));
+                }
+            }
+            assertThat(raw.get(1)).as("운영 옵션: DB 에 쓴 값 그대로").isEqualTo("2026-11-29 21:30:15");
+            assertThat(raw.get(2)).as("serverTimezone=UTC: 9시간 이른 값으로 저장 (예전 버그)").isEqualTo("2026-11-29 12:30:15");
+
+            try (var ps = deploy.prepareStatement("SELECT at FROM tz_probe WHERE id = 1");
+                 ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                assertThat(rs.getTimestamp(1).toLocalDateTime()).as("운영 옵션 왕복").isEqualTo(value);
+            }
+            try (Statement s = deploy.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT @@session.time_zone")) {
+                rs.next();
+                assertThat(rs.getString(1)).as("세션 시간대도 같게 (NOW() 가 앱 시각과 같음)").isEqualTo("Asia/Seoul");
+            }
+        }
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("V26: 직접 입력 증상 이름은 서로 다른 이모지를 구분하고, 같은 이름(대소문자 무시)은 회원별 유니크")
+    void symptomNameCollation() throws Exception {
+        String db = database + "_v26";
+        recreateDatabase(db);
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        jdbc.update("INSERT INTO member (login_id, password, nickname) VALUES ('v26@hamalog.test', 'x', '증상')");
+        long memberId = count(jdbc, "SELECT member_id FROM member WHERE login_id = 'v26@hamalog.test'");
+        String insert = "INSERT INTO side_effect (type, name, sort_order, member_id, created_at, version) "
+                + "VALUES ('CUSTOM', ?, 0, ?, NOW(6), 0)";
+
+        jdbc.update(insert, "😀", memberId);
+        jdbc.update(insert, "🌿", memberId);
+        jdbc.update(insert, "Ache", memberId);
+
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM side_effect WHERE member_id = " + memberId)).isEqualTo(3);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(insert, "ache", memberId))
+                .as("같은 이름(대소문자 무시)은 회원별 유니크").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'side_effect' AND COLUMN_NAME = 'name'", String.class, db))
+                .isEqualTo("utf8mb4_0900_ai_ci");
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("V23: 고아 그룹 정리·같은 이름 그룹 이름 바꾸기·NOT NULL·FK·회원별 이름 유니크, V24: 겹치는 인덱스 없음")
+    void groupIntegrityAndIndexes() throws Exception {
+        String db = database + "_v23";
+        recreateDatabase(db);
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .target("22").load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        jdbc.update("INSERT INTO member (login_id, password, nickname) VALUES ('v23@hamalog.test', 'x', '그룹')");
+        long memberId = count(jdbc, "SELECT member_id FROM member WHERE login_id = 'v23@hamalog.test'");
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '영양제', 'BLUE')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '영양제', 'RED')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '💊', 'RED')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '🌿', 'RED')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (NULL, '고아', 'RED')");
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (999999, '없는 회원', 'RED')");
+
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .load().migrate();
+
+        assertThat(jdbc.queryForList("SELECT name FROM medication_schedule_group ORDER BY medication_schedule_group_id",
+                String.class)).as("고아 2개 삭제, 두 번째 '영양제' 는 이름 뒤에 ID, 서로 다른 이모지는 그대로")
+                .hasSize(4)
+                .first().isEqualTo("영양제");
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM medication_schedule_group WHERE name LIKE '영양제 (%)'")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'medication_schedule_group' AND COLUMN_NAME = 'member_id'", String.class, db))
+                .isEqualTo("NO");
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = '"
+                + db + "' AND CONSTRAINT_NAME = 'fk_medication_schedule_group_member' AND DELETE_RULE = 'CASCADE'"))
+                .isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '영양제', 'RED')", memberId))
+                .as("회원별 이름 유니크").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        jdbc.update("DELETE FROM member WHERE member_id = ?", memberId);
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM medication_schedule_group")).as("회원 삭제 시 그룹도 삭제").isZero();
+
+        // V24: 새 인덱스, UNIQUE 와 겹치거나 앞부분이 같은 인덱스가 없다
+        assertThat(indexColumns(jdbc, db, "medication_record", "idx_medication_record_schedule_date"))
+                .isEqualTo("medication_schedule_id,scheduled_date");
+        assertThat(indexColumns(jdbc, db, "login_history", "idx_login_history_member_login_time"))
+                .isEqualTo("member_id,login_time");
+        assertThat(indexColumns(jdbc, db, "medication_schedule_group", "idx_medication_schedule_group_member_created"))
+                .isEqualTo("member_id,created_at");
+        List<Map<String, Object>> redundant = jdbc.queryForList(
+                "SELECT table_name, redundant_index_name, dominant_index_name FROM sys.schema_redundant_indexes "
+                        + "WHERE table_schema = ? AND redundant_index_name <> 'PRIMARY'", db);
+        System.out.println("[verify] 겹치는 인덱스: " + redundant);
+        assertThat(redundant).as("UNIQUE·다른 인덱스와 겹치는 인덱스").isEmpty();
+        assertThat(jdbc.queryForObject("SELECT DATETIME_PRECISION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'member_consent' AND COLUMN_NAME = 'sensitive_info_agreed_at'", Integer.class, db))
+                .isEqualTo(6);
+    }
+
+    private static String indexColumns(JdbcTemplate jdbc, String db, String table, String index) {
+        return jdbc.queryForObject("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
+                + "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?", String.class, db, table, index);
+    }
+
+    private static void insertProbe(Connection connection, int id, LocalDateTime value) throws SQLException {
+        try (var ps = connection.prepareStatement("INSERT INTO tz_probe (id, at) VALUES (?, ?)")) {
+            ps.setInt(1, id);
+            ps.setTimestamp(2, Timestamp.valueOf(value));
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * 앱(Hibernate)이 저장한 LocalDateTime 이 DB 에 시차 없이 그대로 들어갔는지 - 수면 기록 요청 값과 DB 원본 값 비교
+     */
+    private static void assertDatetimeStoredAsIs(JdbcTemplate jdbc, long memberId) {
+        LocalDate today = LocalDate.now();
+        Map<String, Object> raw = jdbc.queryForMap(
+                "SELECT DATE_FORMAT(sleep_at, '" + RAW_DATETIME + "') AS sleep_at, "
+                        + "DATE_FORMAT(wake_at, '" + RAW_DATETIME + "') AS wake_at, "
+                        + "DATE_FORMAT(created_at, '" + RAW_DATETIME + "') AS created_at "
+                        + "FROM sleep_record WHERE member_id = ?", memberId);
+        assertThat(raw.get("sleep_at")).hasToString(today.minusDays(1) + " 23:40:00");
+        assertThat(raw.get("wake_at")).hasToString(today + " 07:30:00");
+        LocalDateTime createdAt = LocalDateTime.parse(String.valueOf(raw.get("created_at")).replace(' ', 'T'));
+        assertThat(Duration.between(createdAt, LocalDateTime.now()).abs())
+                .as("서버가 찍은 시각(created_at)도 JVM 시각 그대로 - 9시간 밀리지 않음").isLessThan(Duration.ofMinutes(5));
+    }
+
     // ===== 가입 → 로그인 → 기록 몇 개 (prod 필터: 봇 차단·CSRF·레이트 리밋 통과 포함) =====
 
     private long smokeFlow(int httpPort, String termsVersion) throws Exception {
@@ -215,6 +381,21 @@ class MySqlMigrationVerificationTest {
         expect2xx(send(httpPort, "POST", "/sleep-record",
                 "{\"sleepAt\":\"%sT23:40\",\"wakeAt\":\"%sT07:30\",\"refreshed\":true}"
                         .formatted(today.minusDays(1), today), token), "수면 기록");
+        // 암호화하면 길어지는 일기 본문: 한글 최대 길이 (V22 전에는 VARCHAR 를 넘어 500)
+        String answer = "가".repeat(500);
+        String content = "나".repeat(1500);
+        expect2xx(send(httpPort, "POST", "/mood-diary", json.writeValueAsString(Map.of(
+                "memberId", memberId, "diaryDate", today.minusDays(1).toString(), "moodType", "SAD",
+                "diaryType", "TEMPLATE", "templateAnswer1", answer, "templateAnswer2", answer,
+                "templateAnswer3", answer, "templateAnswer4", answer)), token), "템플릿 일기 (한글 500자 × 4)");
+        HttpResponse<String> freeDiary = send(httpPort, "POST", "/mood-diary", json.writeValueAsString(Map.of(
+                "memberId", memberId, "diaryDate", today.minusDays(2).toString(), "moodType", "PEACEFUL",
+                "diaryType", "FREE_FORM", "freeContent", content)), token);
+        expect2xx(freeDiary, "자유 일기 (한글 1500자)");
+        long freeDiaryId = json.readTree(freeDiary.body()).get("moodDiaryId").asLong();
+        HttpResponse<String> readBack = send(httpPort, "GET", "/mood-diary/" + freeDiaryId, null, token);
+        expect2xx(readBack, "자유 일기 조회");
+        assertThat(json.readTree(readBack.body()).get("freeContent").asText()).isEqualTo(content);
         expect2xx(send(httpPort, "GET", "/hama", null, token), "하마씨 화면 (지갑 생성 native query)");
         expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
         expect2xx(send(httpPort, "PUT", "/notification/settings",
@@ -427,9 +608,24 @@ class MySqlMigrationVerificationTest {
     }
 
     private static String jdbcUrl(String db) {
-        // 운영 deploy/.env.example 의 SPRING_DATASOURCE_URL 과 같은 옵션
-        return "jdbc:mysql://%s:%s/%s?sslMode=REQUIRED&characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul"
-                .formatted(host, port, db);
+        // 운영 deploy/docker-compose.yml 의 SPRING_DATASOURCE_URL 과 같은 옵션 (파일에서 읽는다)
+        return jdbcUrl(db, deployJdbcOptions());
+    }
+
+    private static String jdbcUrl(String db, String options) {
+        return "jdbc:mysql://%s:%s/%s?%s".formatted(host, port, db, options);
+    }
+
+    /** deploy/docker-compose.yml 의 SPRING_DATASOURCE_URL 쿼리 문자열 (예: sslMode=REQUIRED&...&connectionTimeZone=Asia/Seoul) */
+    private static String deployJdbcOptions() {
+        try {
+            String compose = Files.readString(Path.of("deploy", "docker-compose.yml"));
+            Matcher m = DEPLOY_JDBC_URL.matcher(compose);
+            assertThat(m.find()).as("deploy/docker-compose.yml 에 SPRING_DATASOURCE_URL 이 있어야 한다").isTrue();
+            return m.group(1);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Connection rootConnection() throws SQLException {
@@ -462,18 +658,23 @@ class MySqlMigrationVerificationTest {
         return value == null ? 0 : value;
     }
 
-    /** classpath:db/migration 의 V{n}__*.sql (버전 → 파일명) */
+    /**
+     * classpath:db/migration 의 V{n}__*.sql (버전 → 파일명)
+     *
+     * <p>버전 번호는 겹치지만 않으면 된다. 병렬 작업 브랜치가 번호 대역을 나눠 쓰면 빈 번호가 생길 수 있고,
+     * Flyway 는 번호 순서만 본다 (적용 개수·마지막 버전은 호출한 쪽에서 확인).
+     */
     private static TreeMap<Integer, String> migrationFiles() throws IOException {
         Resource[] resources = new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V*__*.sql");
         TreeMap<Integer, String> files = new TreeMap<>();
         Arrays.stream(resources).map(Resource::getFilename).forEach(name -> {
             Matcher m = MIGRATION_FILE.matcher(name);
             if (m.matches()) {
-                files.put(Integer.parseInt(m.group(1)), name);
+                String previous = files.put(Integer.parseInt(m.group(1)), name);
+                assertThat(previous).as("버전 번호가 겹친다: %s / %s", previous, name).isNull();
             }
         });
         assertThat(files).isNotEmpty();
-        assertThat(files.lastKey()).as("버전 번호에 빈 곳이 없어야 한다").isEqualTo(files.size());
         return files;
     }
 }

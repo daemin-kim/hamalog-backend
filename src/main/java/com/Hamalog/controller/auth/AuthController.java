@@ -1,6 +1,7 @@
 package com.Hamalog.controller.auth;
 
 import com.Hamalog.config.ApiVersion;
+import com.Hamalog.dto.auth.request.AccountRestoreRequest;
 import com.Hamalog.dto.auth.request.EmailCheckRequest;
 import com.Hamalog.dto.auth.request.LoginRequest;
 import com.Hamalog.dto.auth.request.SignupRequest;
@@ -14,6 +15,7 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.security.jwt.JwtTokenProvider;
+import com.Hamalog.service.auth.AccountRestoreService;
 import com.Hamalog.service.auth.AuthenticationService;
 import com.Hamalog.service.auth.LoginHistoryService;
 import com.Hamalog.service.auth.LoginSessionService;
@@ -46,6 +48,7 @@ public class AuthController {
     private final MemberRegistrationService memberRegistrationService;
     private final AuthenticationService authenticationService;
     private final MemberDeletionService memberDeletionService;
+    private final AccountRestoreService accountRestoreService;
     private final LoginHistoryService loginHistoryService;
     private final LoginSessionService loginSessionService;
     private final MessageService messageService;
@@ -93,6 +96,10 @@ public class AuthController {
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
         @ApiResponse(responseCode = "401", description = "인증 실패 (이메일 또는 비밀번호 불일치)",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+        @ApiResponse(responseCode = "403", description = "ACCOUNT_DELETION_SCHEDULED: 탈퇴 유예 중 — details 에 "
+                + "deletionDueAt, restoreToken(5분·1회용), restoreTokenExpiresIn. POST /auth/account/restore 로 복구",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
@@ -180,6 +187,26 @@ public class AuthController {
         memberDeletionService.deleteMember(loginId, token);
 
         return ResponseEntity.ok(messageService.getMessage("auth.account.deletion.scheduled"));
+    }
+
+    @PostMapping("/account/restore")
+    @Operation(summary = "탈퇴 취소 (계정 복구)",
+            description = "탈퇴 유예 중인 회원이 로그인(이메일·카카오·Apple)하면 403 ACCOUNT_DELETION_SCHEDULED 와 함께 "
+                    + "details.restoreToken(5분, 1회용)을 받는다. 그 토큰을 보내면 탈퇴 예약을 취소하고 로그인 응답(새 세션)을 준다. "
+                    + "인증 헤더 없이 부른다.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "복구 + 로그인 성공 (/auth/login 과 같은 응답)",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(implementation = LoginResponse.class))),
+        @ApiResponse(responseCode = "400", description = "restoreToken 누락",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+        @ApiResponse(responseCode = "401", description = "RESTORE_TOKEN_INVALID: 만료·이미 사용·위조된 토큰 → 다시 로그인",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
+    })
+    public ResponseEntity<LoginResponse> restoreAccount(@Valid @RequestBody AccountRestoreRequest request) {
+        return ResponseEntity.ok(accountRestoreService.restore(request.restoreToken()));
     }
 
     @GetMapping("/login-history")

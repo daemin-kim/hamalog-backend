@@ -1,6 +1,7 @@
 package com.Hamalog.security.consent;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -30,8 +31,12 @@ public final class HealthDataWritePaths {
 
     private HealthDataWritePaths() {}
 
+    /**
+     * @param path 디코딩·정규화한 요청 경로 ({@link com.Hamalog.security.RequestPaths#lookupPath}). 원문 URI 를 넘기면
+     *             {@code /mood-diar%79} 같은 인코딩 경로를 놓친다.
+     */
     public static boolean isProtected(String method, String path) {
-        if (method == null || path == null || !PROTECTED_METHODS.contains(method.toUpperCase())) {
+        if (method == null || path == null || !PROTECTED_METHODS.contains(method.toUpperCase(Locale.ROOT))) {
             return false;
         }
         for (String prefix : PROTECTED_PATH_PREFIXES) {

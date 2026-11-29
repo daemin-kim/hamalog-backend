@@ -1,18 +1,20 @@
 package com.Hamalog.dto.medication.request;
 
 import com.Hamalog.domain.medication.MedicationGroupColor;
+import com.Hamalog.validation.MaxGraphemes;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record MedicationScheduleGroupUpdateRequest(
-    @Size(min = 1, max = 20, message = "그룹 이름은 1~20자여야 합니다")
+    @Size(min = 1, message = "{medicationGroup.name.size}")
+    @MaxGraphemes(value = 20, message = "{medicationGroup.name.size}")
     @Schema(description = "그룹 이름 (바꿀 때만)", example = "병원 처방약")
     String name,
 
-    @Size(max = 255, message = "설명은 255자 이하여야 합니다")
-    @Schema(description = "설명 (바꿀 때만)")
+    @MaxGraphemes(value = 100, message = "{medicationGroup.description.size}")
+    @Schema(description = "설명 (바꿀 때만, 0~100자)")
     String description,
 
     @Schema(description = "그룹 색 키 (바꿀 때만)", example = "BLUE")

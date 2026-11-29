@@ -86,7 +86,9 @@ public class MedicationTimeController {
     }
 
     @Operation(summary = "알림 시간 수정",
-            description = "복약 알림 시간을 수정합니다.")
+            description = "옛 시각을 끝내고 새 시각을 만듭니다 (지난 기록의 예정 시각·늦게 먹음 판정은 그대로). "
+                    + "응답의 medicationTimeId 는 **새 시각 ID** 입니다 - 앱은 알림·회차를 새 ID 로 다시 맞춰야 합니다. "
+                    + "새 시각은 오늘 옛 시각에 기록이 있으면 내일부터, 없으면 오늘부터 적용됩니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "알림 시간 수정 성공",
                     content = @Content(mediaType = "application/json",
@@ -109,7 +111,7 @@ public class MedicationTimeController {
     }
 
     @Operation(summary = "알림 시간 삭제",
-            description = "복약 알림 시간을 삭제합니다.")
+            description = "복약 알림 시간을 삭제합니다 (soft delete). 오늘 전 회차는 그대로, 오늘 회차는 기록이 있으면 남습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "알림 시간 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),

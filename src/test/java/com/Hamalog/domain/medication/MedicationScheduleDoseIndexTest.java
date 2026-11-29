@@ -44,14 +44,63 @@ class MedicationScheduleDoseIndexTest {
     }
 
     @Test
-    @DisplayName("삭제된 시각은 전체 회차 수에서 빠지고 남은 시각 기준으로 다시 센다")
-    void deletedTimeExcluded() {
+    @DisplayName("삭제된 시각은 삭제 전 회차까지 센다 (그 회차의 복용 기록도 누적 횟수에 남으므로 n/전체 가 맞는다)")
+    void deletedTimeCountsUntilDeletion() {
         MedicationSchedule s = schedule(5);
         MedicationTime morning = s.addMedicationTime(LocalTime.of(8, 0));
         MedicationTime evening = s.addMedicationTime(LocalTime.of(20, 0));
+        // 11-22 12:00 삭제 → 아침 회차는 20·21·22일 3번, 저녁은 5번
         morning.delete(LocalDateTime.of(2026, 11, 22, 12, 0));
 
+        assertThat(s.getTotalDoseCount()).isEqualTo(8);
+        // 22일 저녁 전: 아침 3 + 저녁 2
+        assertThat(s.doseIndexOf(START.plusDays(2), evening)).isEqualTo(6);
+        assertThat(s.doseIndexOf(START.plusDays(4), evening)).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("복용 중에 추가한 시각은 추가한 날부터 센다 (예전: 처방일수 × 시각 수라 끝까지 먹어도 n/전체 에 못 닿음)")
+    void addedTimeCountsFromEffectiveDate() {
+        MedicationSchedule s = schedule(7);
+        MedicationTime morning = s.addMedicationTime(LocalTime.of(8, 0));
+        MedicationTime evening = new MedicationTime(s, LocalTime.of(20, 0), START.plusDays(3));
+        s.getMedicationTimes().add(evening);
+
+        // 아침 7 + 저녁 4 (23~26일)
+        assertThat(s.getTotalDoseCount()).isEqualTo(11);
+        assertThat(s.doseIndexOf(START.plusDays(3), morning)).isEqualTo(4);
+        assertThat(s.doseIndexOf(START.plusDays(3), evening)).isEqualTo(5);
+        assertThat(s.doseIndexOf(START.plusDays(6), evening)).isEqualTo(11);
+    }
+
+    @Test
+    @DisplayName("복용을 끝내면 끝낸 시각 전 회차까지만 센다")
+    void finishedCountsUntilFinish() {
+        MedicationSchedule s = schedule(7);
+        s.addMedicationTime(LocalTime.of(8, 0));
+        s.addMedicationTime(LocalTime.of(20, 0));
+        s.finish(LocalDateTime.of(2026, 11, 22, 12, 0));
+
+        // 20·21일 2회씩 + 22일 아침
         assertThat(s.getTotalDoseCount()).isEqualTo(5);
-        assertThat(s.doseIndexOf(START.plusDays(2), evening)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("hasDose: 기간·적용일·삭제·끝내기 규칙 (회차 조회·기록 검증·횟수의 공통 규칙)")
+    void hasDoseRules() {
+        MedicationSchedule s = schedule(7);
+        MedicationTime morning = s.addMedicationTime(LocalTime.of(8, 0));
+        MedicationTime added = new MedicationTime(s, LocalTime.of(20, 0), START.plusDays(2));
+        s.getMedicationTimes().add(added);
+
+        assertThat(s.hasDose(morning, START.minusDays(1))).as("시작 전").isFalse();
+        assertThat(s.hasDose(morning, START.plusDays(7))).as("종료 후").isFalse();
+        assertThat(s.hasDose(added, START.plusDays(1))).as("적용일 전").isFalse();
+        assertThat(s.hasDose(added, START.plusDays(2))).isTrue();
+
+        s.finish(LocalDateTime.of(2026, 11, 23, 9, 0));
+        assertThat(s.hasDose(morning, START.plusDays(3))).as("끝낸 날 08:00 은 끝내기 전").isTrue();
+        assertThat(s.hasDose(added, START.plusDays(3))).as("끝낸 날 20:00 은 끝낸 뒤").isFalse();
+        assertThat(s.hasDose(morning, START.plusDays(4))).isFalse();
     }
 }

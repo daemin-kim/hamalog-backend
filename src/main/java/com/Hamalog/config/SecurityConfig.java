@@ -17,11 +17,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -116,9 +117,9 @@ public class SecurityConfig {
                     // 기본 공개 엔드포인트
                     auth.requestMatchers(
                             "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
+                            "/auth/account/restore",
                             "/error",
                             "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
-                            "/api/auth/kakao/callback",
                             "/actuator/health"
                     ).permitAll();
 
@@ -133,7 +134,6 @@ public class SecurityConfig {
                     }
 
                     auth.requestMatchers("/auth/csrf-token", "/auth/csrf-status").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/test").permitAll()
                         .anyRequest().authenticated();
                 })
                 .oauth2Login(oauth2 -> oauth2
@@ -179,9 +179,20 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * 이메일 로그인용 인증 매니저.
+     *
+     * <p>계정 상태(비활성 = 탈퇴 유예 중)는 비밀번호를 확인한 <b>뒤에만</b> 본다. 기본 DaoAuthenticationProvider 는 비밀번호
+     * 전에 확인해, 비밀번호를 몰라도 "탈퇴 예약 계정" 임을 알 수 있었다. 비밀번호가 맞으면 DisabledException 으로 알리고
+     * AuthenticationService 가 403 ACCOUNT_DELETION_SCHEDULED(+ 복구 토큰)로 바꾼다.
+     */
     @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
-        return configuration.getAuthenticationManager();
+    public AuthenticationManager authenticationManager(PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(passwordEncoder);
+        provider.setUserDetailsService(customUserDetailsService);
+        provider.setPreAuthenticationChecks(user -> { });
+        provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+        return new ProviderManager(provider);
     }
 
     @Bean
@@ -222,6 +233,11 @@ public class SecurityConfig {
         config.addAllowedMethod("PATCH");
         config.addAllowedMethod("DELETE");
         config.addAllowedMethod("OPTIONS");
+
+        // 웹 앱이 읽어야 하는 응답 헤더 (기본으로는 CORS 단순 응답 헤더만 보인다)
+        // Retry-After: 429·503 대기 시간 배너 "42초 뒤에" (QA R2-006), Content-Disposition: 내보내기·사진 파일 이름
+        config.addExposedHeader("Retry-After");
+        config.addExposedHeader("Content-Disposition");
 
         // ✅ Preflight 캐시 시간 설정 (1시간)
         config.setMaxAge(3600L);

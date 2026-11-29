@@ -65,7 +65,21 @@ public final class DosePolicy {
      * @param now       현재 일시
      */
     public DoseStatus resolveStatus(LocalDateTime plannedAt, MedicationRecord record, LocalDateTime now) {
+        return resolveStatus(plannedAt, record, now, null);
+    }
+
+    /**
+     * 복용 회차 상태 판정 (D44: 등록 전에 예정된 회차는 기록이 없으면 BEFORE_REGISTRATION)
+     *
+     * @param registeredAt 그 복용 시각이 생긴(스케줄을 등록한) 시각 - 모르면 null
+     */
+    public DoseStatus resolveStatus(
+            LocalDateTime plannedAt, MedicationRecord record, LocalDateTime now, LocalDateTime registeredAt) {
         LocalDateTime deadline = plannedAt.plus(gracePeriod);
+
+        if (record == null && registeredAt != null && plannedAt.isBefore(registeredAt)) {
+            return DoseStatus.BEFORE_REGISTRATION;
+        }
 
         if (record != null) {
             if (!record.isTaken()) {

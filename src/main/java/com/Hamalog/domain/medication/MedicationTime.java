@@ -25,8 +25,9 @@ public class MedicationTime {
     private LocalTime takeTime;
 
     /**
-     * 삭제 시각 (soft delete)
-     * 삭제 이후 예정 회차는 만들지 않고, 삭제 전 회차와 그 복약 기록·통계는 그대로 보존한다.
+     * 삭제 시각 (soft delete) = 이 시각 이후로 예정된 회차가 사라지는 시점.
+     * 삭제·수정한 날 회차에 기록이 있으면 다음 논리일 04:00, 없으면 그날 04:00 (MedicationTimeService.retire) 이라
+     * 실제 삭제한 순간보다 늦을 수 있다. 그 전 회차와 복약 기록·통계는 그대로 보존한다.
      */
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
@@ -41,6 +42,13 @@ public class MedicationTime {
     @Column(name = "effective_from")
     private LocalDate effectiveFrom;
 
+    /**
+     * 이 복용 시각이 생긴 시각 (D44 등록 전 회차 판정). V25 전에 만든 시각은 null - 그때는 스케줄 등록 시각과
+     * 적용일(effectiveFrom)만으로 판정한다.
+     */
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
     public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime) {
         this.medicationSchedule = medicationSchedule;
         this.takeTime = takeTime;
@@ -51,13 +59,15 @@ public class MedicationTime {
         this.effectiveFrom = effectiveFrom;
     }
 
+    public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime, LocalDate effectiveFrom,
+                          LocalDateTime createdAt) {
+        this(medicationSchedule, takeTime, effectiveFrom);
+        this.createdAt = createdAt;
+    }
+
     /** 논리적 날짜에 이 복용 시각이 적용되는지 */
     public boolean isEffectiveOn(LocalDate logicalDate) {
         return this.effectiveFrom == null || !logicalDate.isBefore(this.effectiveFrom);
-    }
-
-    public void updateTime(LocalTime takeTime) {
-        this.takeTime = takeTime;
     }
 
     /**

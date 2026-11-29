@@ -114,7 +114,6 @@ flowchart LR
 ## 5. 코드베이스 구조
 
 - `src/main/java/com/Hamalog/` - 핵심 비즈니스 코드 (Controller, Service, Domain, Repository)
-- `src/main/kotlin/com/Hamalog/` - Kotlin DTO/유틸리티
 - `src/test/java/com/Hamalog/` - 테스트 (단위/통합/ArchUnit)
 - `docs/` - 문서 허브 (공유/내부/포트폴리오)
 
@@ -173,7 +172,7 @@ flowchart LR
 | `docs/internal/PROJECT-HANDBOOK.md` | 내부 종합 가이드 |
 | `docs/internal/PROJECT-OVERVIEW.md` | 내부 온보딩 요약 |
 | `docs/internal/CODING-CONVENTIONS.md` | 코딩 컨벤션 |
-| `docs/internal/KOTLIN-GUIDE.md` | Kotlin 문법 가이드 |
+| `docs/internal/KOTLIN-GUIDE.md` | Kotlin 문법 가이드 (역사 기록, 2026-11-29 Kotlin 제거) |
 | `docs/internal/API-reference.md` | 인프라/DB/변경 이력 |
 | `docs/internal/PROJECT-AUDIT-GUIDE.md` | 점검 체크리스트 |
 | `docs/internal/IMPROVEMENT-TASKS.md` | 개선 태스크 |

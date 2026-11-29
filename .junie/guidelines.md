@@ -30,12 +30,12 @@ The application uses profile-specific configuration:
 **Development (default)**:
 - Uses H2 in-memory database
 - Console logging with detailed patterns
-- AOP aspects enabled for debugging
+- Request log line per request (RequestLoggingFilter)
 - Dummy OAuth2 credentials
 
 **Production (`prod` profile)**:
 - Requires MySQL database configuration
-- JSON structured logging
+- Rolling log files (application.log, security.log)
 - Environment variables for secrets:
   ```bash
   docker run -e SPRING_PROFILES_ACTIVE=prod \
@@ -175,27 +175,9 @@ com.Hamalog/
 - Avoid `@AllArgsConstructor` in entities
 
 ### AOP Configuration
-The project uses extensive AOP with configurable aspects:
-
-**Available Aspects**:
-- **API Logging**: Request/response logging with performance metrics
-- **Performance Monitoring**: Method execution time tracking
-- **Business Audit**: User action auditing with IP/user-agent
-- **Retry**: Automatic retry with exponential backoff
-- **Caching**: Redis-based caching with local fallback
-
-**Configuration Properties** (in `application.properties`):
-```properties
-# Global AOP control
-app.aop.global-enabled=true
-
-# Individual aspect control
-app.aop.api-logging.enabled=true
-app.aop.performance.enabled=true
-app.aop.audit.enabled=true
-app.aop.retry.enabled=true
-app.aop.cache.enabled=true
-```
+The only remaining aspect is `ResourceOwnershipAspect` (`security/aspect/`, `@RequireResourceOwnership`).
+The former logging / performance / audit / retry / caching aspects and their `app.aop.*` properties were removed
+(request logging lives in `RequestLoggingFilter`, one line per request).
 
 ### Security Implementation
 - **JWT Authentication**: Custom token provider with blacklisting
@@ -206,12 +188,10 @@ app.aop.cache.enabled=true
 
 ### Logging Strategy
 **Development**: Human-readable console output
-**Production**: JSON structured logs with metadata
+**Production**: the same pattern logs written to rolling files (one `key=value` line per request via `StructuredLogger`)
 
 **Log Categories**:
-- **Application logs**: `./logs/hamalog.log`
-- **Audit logs**: `./logs/audit.log`
-- **Performance logs**: `./logs/performance.log`
+- **Application logs**: `./logs/application.log`
 - **Security logs**: `./logs/security.log`
 
 **MDC Context**: Request ID, User ID, IP Address automatically tracked

@@ -161,8 +161,14 @@ public class BotProtectionFilter extends OncePerRequestFilter {
             return;
         }
 
-        // 2. 의심스러운 경로 차단
+        // 2. 의심스러운 경로 차단 (원문과 디코딩한 경로 모두: /.%65nv 같은 인코딩 우회)
         blockReason = checkSuspiciousPath(requestUri);
+        if (blockReason == null) {
+            String decodedPath = com.Hamalog.security.RequestPaths.lookupPath(request).orElse(null);
+            if (decodedPath != null && !decodedPath.equals(requestUri)) {
+                blockReason = checkSuspiciousPath(decodedPath);
+            }
+        }
         if (blockReason != null) {
             handleBlockedRequest(response, clientIp, userAgent, requestUri, method, blockReason);
             return;

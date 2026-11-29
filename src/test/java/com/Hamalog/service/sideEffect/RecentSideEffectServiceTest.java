@@ -53,6 +53,10 @@ class RecentSideEffectServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
+    @org.mockito.Spy
+    private com.Hamalog.service.common.TransactionRunner transactionRunner =
+            com.Hamalog.service.common.TestTransactions.runner();
+
     @InjectMocks
     private RecentSideEffectService recentSideEffectService;
 
@@ -186,16 +190,16 @@ class RecentSideEffectServiceTest {
         void success_createsHide() {
             // given
             when(sideEffectRepository.findById(9L)).thenReturn(Optional.of(headache));
-            when(sideEffectRecentHideRepository.findByMember_MemberIdAndSideEffect_SideEffectId(MEMBER_ID, 9L))
-                    .thenReturn(Optional.empty());
+            when(sideEffectRecentHideRepository.updateHiddenAt(eq(MEMBER_ID), eq(9L), any())).thenReturn(0);
             when(memberRepository.getReferenceById(MEMBER_ID)).thenReturn(me);
+            when(sideEffectRepository.getReferenceById(9L)).thenReturn(headache);
 
             // when
             recentSideEffectService.hideFromRecent(MEMBER_ID, 9L);
 
             // then
             ArgumentCaptor<SideEffectRecentHide> captor = ArgumentCaptor.forClass(SideEffectRecentHide.class);
-            verify(sideEffectRecentHideRepository).save(captor.capture());
+            verify(sideEffectRecentHideRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getSideEffect()).isSameAs(headache);
             assertThat(captor.getValue().getMember()).isSameAs(me);
         }
@@ -204,17 +208,28 @@ class RecentSideEffectServiceTest {
         @DisplayName("성공: 이미 숨긴 증상은 숨긴 시각만 갱신한다")
         void success_updatesExistingHide() {
             // given
-            SideEffectRecentHide existing = new SideEffectRecentHide(me, headache, now.minusDays(5));
             when(sideEffectRepository.findById(9L)).thenReturn(Optional.of(headache));
-            when(sideEffectRecentHideRepository.findByMember_MemberIdAndSideEffect_SideEffectId(MEMBER_ID, 9L))
-                    .thenReturn(Optional.of(existing));
+            when(sideEffectRecentHideRepository.updateHiddenAt(eq(MEMBER_ID), eq(9L), any())).thenReturn(1);
 
             // when
             recentSideEffectService.hideFromRecent(MEMBER_ID, 9L);
 
             // then
-            assertThat(existing.getHiddenAt()).isAfter(now.minusMinutes(1));
-            verify(sideEffectRecentHideRepository, never()).save(any());
+            verify(sideEffectRecentHideRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("동시에 처음 숨기기: 다른 요청이 먼저 만들어 유니크 위반이면 그 행을 갱신한다 (409 아님)")
+        void concurrentFirstHideUpdatesInstead() {
+            when(sideEffectRepository.findById(9L)).thenReturn(Optional.of(headache));
+            when(sideEffectRecentHideRepository.updateHiddenAt(eq(MEMBER_ID), eq(9L), any())).thenReturn(0, 1);
+            when(sideEffectRecentHideRepository.saveAndFlush(any())).thenThrow(
+                    new org.springframework.dao.DataIntegrityViolationException("duplicate",
+                            new java.sql.SQLException("Unique index or primary key violation", "23505", 23505)));
+
+            recentSideEffectService.hideFromRecent(MEMBER_ID, 9L);
+
+            verify(sideEffectRecentHideRepository, org.mockito.Mockito.times(2)).updateHiddenAt(eq(MEMBER_ID), eq(9L), any());
         }
 
         @Test
@@ -224,7 +239,8 @@ class RecentSideEffectServiceTest {
 
             assertThatThrownBy(() -> recentSideEffectService.hideFromRecent(MEMBER_ID, 42L))
                     .isInstanceOf(SideEffectNotFoundException.class);
-            verify(sideEffectRecentHideRepository, never()).save(any());
+            verify(sideEffectRecentHideRepository, never()).saveAndFlush(any());
+            verify(sideEffectRecentHideRepository, never()).updateHiddenAt(any(), any(), any());
         }
 
         @Test

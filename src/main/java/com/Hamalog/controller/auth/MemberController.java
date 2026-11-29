@@ -76,7 +76,8 @@ public class MemberController {
     }
 
     @Operation(summary = "비밀번호 변경",
-            description = "현재 로그인한 사용자의 비밀번호를 변경합니다. 현재 비밀번호 확인이 필요합니다.")
+            description = "현재 로그인한 사용자의 비밀번호를 변경합니다. 현재 비밀번호 확인이 필요합니다. "
+                    + "바꾸면 이 기기만 남기고 다른 기기의 세션은 모두 끝납니다 (그 기기들은 다음 요청부터 401).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "비밀번호 변경 성공"),
             @ApiResponse(responseCode = "400", description = "잘못된 요청 (현재 비밀번호 불일치, 비밀번호 확인 불일치 등)", content = @Content),
@@ -89,7 +90,7 @@ public class MemberController {
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
         Long memberId = getAuthenticatedMemberId(userDetails);
-        memberProfileService.changePassword(memberId, request);
+        memberProfileService.changePassword(memberId, userDetails.getSessionId(), request);
         return ResponseEntity.ok(messageService.getMessage("auth.password.change.success"));
     }
 

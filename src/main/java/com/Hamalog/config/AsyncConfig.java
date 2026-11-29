@@ -19,8 +19,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class AsyncConfig implements AsyncConfigurer {
 
     /**
-     * 도메인 이벤트 비동기 처리용 스레드 풀
-     * 알림 전송, 외부 연동 등 비동기 이벤트 처리에 사용
+     * 알림 전송(Discord 등) 비동기 처리용 스레드 풀
      */
     @Bean(name = "eventExecutor")
     public Executor eventExecutor() {

@@ -210,6 +210,19 @@ class SignupRequestTest {
         assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("name"));
     }
 
+    @Test
+    @DisplayName("이름은 보이는 글자 수로 센다: 이모지·한글 섞인 15자는 통과, 16자는 이름 한도 메시지로 실패")
+    void validation_NameCountsGraphemes() {
+        String fifteen = "하마🦛".repeat(5); // 보이는 글자 15자 (UTF-16 20 단위)
+        assertThat(fifteen.length()).isGreaterThan(15);
+        assertThat(validator.validate(createValidSignupRequestBuilder().name(fifteen).build())).isEmpty();
+
+        Set<ConstraintViolation<SignupRequest>> violations =
+                validator.validate(createValidSignupRequestBuilder().name(fifteen + "하").build());
+        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("name")
+                && v.getMessage().equals("이름은 15자까지 입력할 수 있어요."));
+    }
+
     // Nickname validation tests
     @ParameterizedTest
     @NullAndEmptySource

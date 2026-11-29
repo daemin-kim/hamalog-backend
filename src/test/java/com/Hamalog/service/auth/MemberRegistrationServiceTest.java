@@ -192,6 +192,48 @@ class MemberRegistrationServiceTest {
             assertThat(memberRegistrationService.checkLoginIdExists("a@b.com").exists()).isTrue();
             assertThat(memberRegistrationService.checkLoginIdExists("new@b.com").exists()).isFalse();
         }
+
+        @Test
+        @DisplayName("소셜 로그인 내부 도메인은 400 RESERVED_EMAIL_DOMAIN (저장소를 보지 않는다)")
+        void reservedDomainRejected() {
+            assertThatThrownBy(() -> memberRegistrationService.checkLoginIdExists("kakao_1@OAuth2.Internal"))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVED_EMAIL_DOMAIN);
+            verify(memberRepository, never()).existsByLoginId(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("소셜 로그인 내부 도메인 가입 차단 (카카오·Apple 계정 가로채기 방지)")
+    class ReservedSocialDomainTest {
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "[{index}] {0}")
+        @org.junit.jupiter.params.provider.ValueSource(strings = {
+                "kakao_123@oauth2.internal",
+                "KAKAO_123@OAUTH2.INTERNAL",
+                "apple_001.abc.0123@oauth2.internal",
+                "x@sub.oauth2.internal",
+                "kakao_123@oauth2.internal.",
+                "kakao_123@oauth2.ínternal",          // 악센트 (MySQL unicode_ci 는 같은 값으로 본다)
+                "kakao_123@oauth2.inter​nal"      // 폭 없는 공백
+        })
+        @DisplayName("가입을 400 RESERVED_EMAIL_DOMAIN 으로 거절하고 저장하지 않는다")
+        void signupRejected(String loginId) {
+            SignupRequest request = new SignupRequest(loginId, "Password1!", "홍길동", "길동이", "01012345678",
+                    LocalDate.of(1990, 1, 1), TermsAgreementFixtures.requiredOnly());
+
+            assertThatThrownBy(() -> memberRegistrationService.registerMember(request))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVED_EMAIL_DOMAIN);
+            verify(memberRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("비슷하지만 다른 도메인(oauth2.internal.example.com, oauth2internal.com)은 막지 않는다")
+        void lookalikeDomainsAllowed() {
+            assertThat(com.Hamalog.security.LoginIds.isReservedSocialLoginId("a@oauth2.internal.example.com")).isFalse();
+            assertThat(com.Hamalog.security.LoginIds.isReservedSocialLoginId("a@oauth2internal.com")).isFalse();
+            assertThat(com.Hamalog.security.LoginIds.isReservedSocialLoginId("no-at-sign")).isFalse();
+        }
     }
 
     @Nested

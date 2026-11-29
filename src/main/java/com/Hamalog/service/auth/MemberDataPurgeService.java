@@ -17,6 +17,8 @@ import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
 import com.Hamalog.service.hama.HamaMemberDataService;
+import com.Hamalog.service.medication.FileStorageService;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +35,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>회원마다 따로 커밋한다 (한 명이 실패해도 다른 회원 삭제가 같이 롤백되지 않게) — 트랜잭션 없는 스케줄러가
  * 회원마다 이 메서드를 부르므로 호출마다 새 트랜잭션이 된다.
  * 회원을 참조하는 테이블을 새로 만들면 여기에 삭제를 더한다.
+ *
+ * <p>약 사진 파일도 지운다 (개인 건강 정보). 스케줄을 지우기 전에 경로를 모아 두고, 삭제가 커밋된 뒤에 파일을 지운다
+ * (롤백되면 파일은 그대로). 예전에는 DB 행만 지워 사진 파일이 디스크에 영원히 남았다.
  */
 @Service
 @RequiredArgsConstructor
@@ -61,6 +66,26 @@ public class MemberDataPurgeService {
     private final MedicationRecordRepository medicationRecordRepository;
     private final MedicationTimeRepository medicationTimeRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
+    // 약 사진 파일
+    private final FileStorageService fileStorageService;
+
+    /**
+     * 스케줄러용: 회원 행을 잠그고 <b>아직 탈퇴 예약 중이고 삭제 예정 시각이 지났을 때만</b> 지운다.
+     * 스케줄러가 대상 목록을 뽑은 뒤 그 회원이 탈퇴를 취소(POST /auth/account/restore)했으면 지우지 않는다
+     * (탈퇴 취소도 같은 행을 잠그고 읽으므로 둘은 차례로 실행된다).
+     *
+     * @return 삭제했으면 true
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public boolean purgeIfStillDue(Long memberId, LocalDateTime now) {
+        var member = memberRepository.findByIdForUpdate(memberId).orElse(null);
+        if (member == null || !member.isDeletionScheduled() || member.getDeletionDueAt() == null
+                || member.getDeletionDueAt().isAfter(now)) {
+            log.info("[DELETION] 탈퇴가 취소됐거나 아직 예정 시각 전이라 건너뜀 - memberId: {}", memberId);
+            return false;
+        }
+        return purge(memberId);
+    }
 
     /**
      * @return 삭제했으면 true (이미 없는 회원이면 false)
@@ -98,11 +123,14 @@ public class MemberDataPurgeService {
         medicationScheduleGroupRepository.deleteByMemberId(memberId);
         // 엔티티로 올리면 지운 회원을 참조한 채 남아 flush 때 TransientObjectException 이 나므로 ID 만 조회한다
         List<Long> scheduleIds = medicationScheduleRepository.findIdsByMemberId(memberId);
+        List<String> imagePaths = medicationScheduleRepository.findImagePathsByMemberId(memberId);
         if (!scheduleIds.isEmpty()) {
             medicationRecordRepository.deleteByScheduleIds(scheduleIds);
             medicationTimeRepository.deleteByScheduleIds(scheduleIds);
         }
         medicationScheduleRepository.deleteByMemberId(memberId);
+        // 약 사진 파일 (커밋 후)
+        imagePaths.forEach(fileStorageService::deleteAfterCommit);
 
         // 7. 회원
         memberRepository.delete(member);

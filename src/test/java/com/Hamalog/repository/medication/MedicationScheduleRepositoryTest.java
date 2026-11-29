@@ -154,26 +154,6 @@ class MedicationScheduleRepositoryTest {
     }
 
     @Test
-    @DisplayName("Should find all schedules by member ID with JOIN FETCH")
-    void findAllByMemberIdWithMember_ExistingSchedules_ReturnsSchedulesWithMember() {
-        // given
-        MedicationSchedule schedule1 = createTestMedicationSchedule(testMember, "Medicine A");
-        MedicationSchedule schedule2 = createTestMedicationSchedule(testMember, "Medicine B");
-        
-        entityManager.persistAndFlush(schedule1);
-        entityManager.persistAndFlush(schedule2);
-
-        // when
-        List<MedicationSchedule> schedules = medicationScheduleRepository.findAllByMemberIdWithMember(testMember.getMemberId());
-
-        // then
-        assertThat(schedules).hasSize(2);
-        assertThat(schedules).extracting("name").containsExactlyInAnyOrder("Medicine A", "Medicine B");
-        assertThat(schedules).allMatch(schedule -> schedule.getMember() != null);
-        assertThat(schedules).allMatch(schedule -> schedule.getMember().getLoginId().equals("test@example.com"));
-    }
-
-    @Test
     @DisplayName("Should delete all schedules by member ID")
     void deleteByMemberId_ExistingSchedules_DeletesAllSchedules() {
         // given

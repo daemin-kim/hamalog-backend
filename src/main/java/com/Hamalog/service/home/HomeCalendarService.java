@@ -99,7 +99,9 @@ public class HomeCalendarService {
         if (doses == null || doses.isEmpty()) {
             return null;
         }
-        return DoseTally.of(doses).rate();
+        DoseTally tally = DoseTally.of(doses);
+        // 기록하지 않은 등록 전 회차(D44)만 있는 날은 예정 회차가 없는 날과 같다
+        return tally.scheduled() == 0 ? null : tally.rate();
     }
 
     private LogicalDateRange validateRange(LocalDate from, LocalDate to) {

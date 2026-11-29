@@ -4,11 +4,13 @@ import com.Hamalog.domain.sideEffect.SideEffect;
 import com.Hamalog.domain.sideEffect.SideEffectRecentHide;
 import com.Hamalog.dto.sideEffect.projection.SideEffectUsageProjection;
 import com.Hamalog.dto.sideEffect.response.RecentSideEffectResponse;
+import com.Hamalog.exception.DataIntegrityViolations;
 import com.Hamalog.exception.sideEffect.SideEffectNotFoundException;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecentHideRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import com.Hamalog.service.common.TransactionRunner;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -19,7 +21,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -44,6 +48,7 @@ public class RecentSideEffectService {
     private final SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
     private final SideEffectRecentHideRepository sideEffectRecentHideRepository;
     private final MemberRepository memberRepository;
+    private final TransactionRunner transactionRunner;
 
     /**
      * 최근 & MY 증상 목록 (마지막 사용 시각 최신순)
@@ -89,26 +94,45 @@ public class RecentSideEffectService {
     }
 
     /**
-     * 최근 목록에서 숨기기 (기록은 유지)
+     * 최근 목록에서 숨기기 (기록은 유지). 이미 숨긴 증상이면 숨긴 시각만 갱신한다 (upsert).
+     *
+     * <p>같은 증상을 거의 동시에 두 번 숨기면(연타·두 기기) 둘 다 "없음" 을 보고 만들다 한쪽이 유니크 위반(409)이 됐다.
+     * 갱신 → (없으면) 생성 → (동시에 먼저 생겼으면) 다시 갱신을 각자 새 트랜잭션에서 한다.
      *
      * @param memberId     토큰의 회원 ID
      * @param sideEffectId 숨길 증상 ID
      * @throws SideEffectNotFoundException 증상이 없거나 다른 회원의 사용자 정의 증상인 경우
      */
-    @Transactional(rollbackFor = {Exception.class})
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void hideFromRecent(Long memberId, Long sideEffectId) {
-        SideEffect sideEffect = sideEffectRepository.findById(sideEffectId)
+        boolean accessible = transactionRunner.read(() -> sideEffectRepository.findById(sideEffectId)
                 .filter(found -> found.isAccessibleBy(memberId))
-                .orElseThrow(SideEffectNotFoundException::new);
+                .isPresent());
+        if (!accessible) {
+            throw new SideEffectNotFoundException();
+        }
 
         LocalDateTime now = LocalDateTime.now();
-        sideEffectRecentHideRepository.findByMember_MemberIdAndSideEffect_SideEffectId(memberId, sideEffectId)
-                .ifPresentOrElse(
-                        hide -> hide.hideAgain(now),
-                        () -> sideEffectRecentHideRepository.save(
-                                new SideEffectRecentHide(memberRepository.getReferenceById(memberId), sideEffect, now)));
+        if (!updateHiddenAt(memberId, sideEffectId, now)) {
+            try {
+                transactionRunner.write(() -> sideEffectRecentHideRepository.saveAndFlush(new SideEffectRecentHide(
+                        memberRepository.getReferenceById(memberId), sideEffectRepository.getReferenceById(sideEffectId), now)));
+            } catch (DataIntegrityViolationException e) {
+                if (transactionRunner.inOuterTransaction() || !DataIntegrityViolations.isUniqueViolation(e)) {
+                    throw e;
+                }
+                // 동시에 다른 요청이 먼저 숨김 행을 만들었다 → 그 행의 시각을 갱신
+                updateHiddenAt(memberId, sideEffectId, now);
+            }
+        }
 
         log.info("최근 증상 숨김 - memberId: {}, sideEffectId: {}", memberId, sideEffectId);
+    }
+
+    /** 숨김 행이 있으면 숨긴 시각을 갱신하고 true */
+    private boolean updateHiddenAt(Long memberId, Long sideEffectId, LocalDateTime hiddenAt) {
+        return transactionRunner.write(() ->
+                sideEffectRecentHideRepository.updateHiddenAt(memberId, sideEffectId, hiddenAt)) > 0;
     }
 
     /**

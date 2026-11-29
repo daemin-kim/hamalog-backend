@@ -2,14 +2,13 @@ package com.Hamalog.service.diary;
 
 import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodDiary;
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.diary.MoodDiaryCreated;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.diary.request.MoodDiaryCreateRequest;
 import com.Hamalog.dto.diary.request.MoodDiaryUpdateRequest;
 import com.Hamalog.dto.diary.response.MoodDiaryListResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryResponse;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.Hamalog.exception.DataIntegrityViolations;
 import com.Hamalog.exception.diary.DiaryAlreadyExistsException;
 import com.Hamalog.exception.diary.InvalidDiaryTypeException;
 import com.Hamalog.exception.diary.MoodDiaryNotFoundException;
@@ -22,6 +21,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -37,7 +37,6 @@ public class MoodDiaryService {
 
     private final MoodDiaryRepository moodDiaryRepository;
     private final MemberRepository memberRepository;
-    private final DomainEventPublisher domainEventPublisher;
     private final MissionRewardService missionRewardService;
 
     /**
@@ -63,43 +62,28 @@ public class MoodDiaryService {
 
         MoodDiary moodDiary = createMoodDiaryEntity(member, request);
 
-        MoodDiary savedDiary = moodDiaryRepository.save(moodDiary);
+        MoodDiary savedDiary = saveNewDiary(moodDiary);
         log.info("마음 일기 생성 완료 - moodDiaryId: {}", savedDiary.getMoodDiaryId());
-
-        // 연속 작성일 계산 (어제 일기가 있으면 연속)
-        Integer consecutiveDays = calculateConsecutiveDays(member, request.diaryDate());
-
-        // 도메인 이벤트 발행
-        MoodDiaryCreated event = new MoodDiaryCreated(
-                savedDiary.getMoodDiaryId(),
-                memberId,
-                member.getLoginId(),
-                savedDiary.getDiaryDate(),
-                savedDiary.getMoodType(),
-                savedDiary.getDiaryType(),
-                consecutiveDays
-        );
-        domainEventPublisher.publish(event);
-        log.debug("Published MoodDiaryCreated event for diary ID: {}", savedDiary.getMoodDiaryId());
 
         List<MissionRewardResponse> rewards = missionRewardService.rewardMoodRecorded(memberId, savedDiary.getDiaryDate());
         return MoodDiaryResponse.from(savedDiary).withRewards(rewards);
     }
 
     /**
-     * 연속 작성일 계산
+     * 새 일기 저장. 같은 날짜 일기를 거의 동시에 두 번 만들면(연타·두 기기) 둘 다 존재 확인을 통과해 한쪽이
+     * 유니크 위반이 되는데, 예전에는 일반 409 RESOURCE_CONFLICT 였다 → DIARY_ALREADY_EXISTS 로 응답한다.
+     * mood_diary 의 유니크 제약은 (member_id, diary_date) 하나뿐이다.
      */
-    private Integer calculateConsecutiveDays(Member member, LocalDate diaryDate) {
-        int consecutive = 1;
-        LocalDate checkDate = diaryDate.minusDays(1);
-
-        while (moodDiaryRepository.existsByMemberAndDiaryDate(member, checkDate)) {
-            consecutive++;
-            checkDate = checkDate.minusDays(1);
-            if (consecutive > 365) break;  // 최대 1년까지만 체크
+    private MoodDiary saveNewDiary(MoodDiary moodDiary) {
+        try {
+            return moodDiaryRepository.saveAndFlush(moodDiary);
+        } catch (DataIntegrityViolationException e) {
+            if (DataIntegrityViolations.isUniqueViolation(e)) {
+                log.warn("같은 날짜 일기 동시 생성 - diaryDate: {}", moodDiary.getDiaryDate());
+                throw new DiaryAlreadyExistsException();
+            }
+            throw e;
         }
-
-        return consecutive;
     }
 
     public MoodDiaryResponse getMoodDiary(Long moodDiaryId, Long memberId) {
@@ -240,36 +224,5 @@ public class MoodDiaryService {
                     request.freeContent()
             );
         }
-    }
-
-    /**
-     * 일기 내용 검색
-     */
-    public MoodDiaryListResponse searchMoodDiaries(Long memberId, String keyword, int page, int size) {
-        log.info("마음 일기 검색 - memberId: {}, keyword: {}", memberId, keyword);
-
-        if (!memberRepository.existsById(memberId)) {
-            throw new MemberNotFoundException();
-        }
-
-        if (size > 100) {
-            size = 100;
-        }
-
-        Pageable pageable = PageRequest.of(page, size);
-        Page<MoodDiary> diaryPage = moodDiaryRepository.searchByKeyword(memberId, keyword, pageable);
-
-        List<MoodDiaryResponse> diaries = diaryPage.getContent().stream()
-                .map(MoodDiaryResponse::from)
-                .collect(Collectors.toList());
-
-        return new MoodDiaryListResponse(
-                diaries,
-                diaryPage.getTotalElements(),
-                diaryPage.getNumber(),
-                diaryPage.getSize(),
-                diaryPage.hasNext(),
-                diaryPage.hasPrevious()
-        );
     }
 }

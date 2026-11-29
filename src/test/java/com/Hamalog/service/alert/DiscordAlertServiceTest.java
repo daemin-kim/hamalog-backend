@@ -63,7 +63,7 @@ class DiscordAlertServiceTest {
                     .thenReturn(ResponseEntity.ok(""));
 
             // when
-            discordAlertService.sendServerErrorAlert(exception, request, ErrorSeverity.CRITICAL);
+            discordAlertService.sendServerErrorAlert(exception, AlertRequest.from(request), ErrorSeverity.CRITICAL);
 
             // then
             verify(restTemplate).postForEntity(
@@ -89,7 +89,7 @@ class DiscordAlertServiceTest {
                     .thenReturn(ResponseEntity.ok(""));
 
             // when
-            discordAlertService.sendServerErrorAlert(exception, request, ErrorSeverity.HIGH);
+            discordAlertService.sendServerErrorAlert(exception, AlertRequest.from(request), ErrorSeverity.HIGH);
 
             // then
             verify(restTemplate).postForEntity(anyString(), any(HttpEntity.class), eq(String.class));
@@ -106,7 +106,7 @@ class DiscordAlertServiceTest {
             MockHttpServletRequest request = new MockHttpServletRequest();
 
             // when
-            discordAlertService.sendServerErrorAlert(exception, request, ErrorSeverity.MEDIUM);
+            discordAlertService.sendServerErrorAlert(exception, AlertRequest.from(request), ErrorSeverity.MEDIUM);
 
             // then
             verifyNoInteractions(restTemplate);
@@ -123,10 +123,47 @@ class DiscordAlertServiceTest {
             MockHttpServletRequest request = new MockHttpServletRequest();
 
             // when
-            discordAlertService.sendServerErrorAlert(exception, request, ErrorSeverity.CRITICAL);
+            discordAlertService.sendServerErrorAlert(exception, AlertRequest.from(request), ErrorSeverity.CRITICAL);
 
             // then
             verifyNoInteractions(restTemplate);
+        }
+    }
+
+    @Nested
+    @DisplayName("요청 정보 (비동기 전에 복사)")
+    class RequestSnapshot {
+
+        @Test
+        @DisplayName("요청 스레드에서 복사한 메서드·경로·쿼리로 알림을 만든다 - 요청 객체가 재사용돼 바뀌어도 그대로")
+        void usesSnapshotTakenOnRequestThread() {
+            alertProperties = createAlertProperties(true, "https://error.webhook", ErrorSeverity.HIGH);
+            discordAlertService = new DiscordAlertService(alertProperties, restTemplate, redisTemplate);
+            when(restTemplate.postForEntity(anyString(), any(HttpEntity.class), eq(String.class)))
+                    .thenReturn(ResponseEntity.ok(""));
+
+            MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/medication-doses/1/2/2026-11-29");
+            request.setQueryString("date=2026-11-29");
+            AlertRequest snapshot = AlertRequest.from(request);
+            // 요청이 끝나 컨테이너가 객체를 다른 요청에 재사용한 상황
+            request.setMethod("GET");
+            request.setRequestURI("/other");
+            request.setQueryString(null);
+
+            discordAlertService.sendServerErrorAlert(new RuntimeException("boom"), snapshot, ErrorSeverity.CRITICAL);
+
+            org.mockito.ArgumentCaptor<HttpEntity> captor = org.mockito.ArgumentCaptor.forClass(HttpEntity.class);
+            verify(restTemplate).postForEntity(eq("https://error.webhook"), captor.capture(), eq(String.class));
+            org.assertj.core.api.Assertions.assertThat(String.valueOf(captor.getValue().getBody()))
+                    .contains("PUT /medication-doses/1/2/2026-11-29?date=2026-11-29")
+                    .doesNotContain("/other");
+        }
+
+        @Test
+        @DisplayName("요청 정보가 없으면 N/A")
+        void noRequest() {
+            org.assertj.core.api.Assertions.assertThat(AlertRequest.from(null).describe()).isEqualTo("N/A");
+            org.assertj.core.api.Assertions.assertThat(new AlertRequest("GET", "/a", null).describe()).isEqualTo("GET /a");
         }
     }
 
@@ -148,7 +185,7 @@ class DiscordAlertServiceTest {
             MockHttpServletRequest request = new MockHttpServletRequest();
 
             // when
-            discordAlertService.sendServerErrorAlert(exception, request, ErrorSeverity.CRITICAL);
+            discordAlertService.sendServerErrorAlert(exception, AlertRequest.from(request), ErrorSeverity.CRITICAL);
 
             // then
             verifyNoInteractions(restTemplate);
@@ -169,7 +206,7 @@ class DiscordAlertServiceTest {
             MockHttpServletRequest request = new MockHttpServletRequest();
 
             // when
-            discordAlertService.sendServerErrorAlert(exception, request, ErrorSeverity.CRITICAL);
+            discordAlertService.sendServerErrorAlert(exception, AlertRequest.from(request), ErrorSeverity.CRITICAL);
 
             // then
             verify(restTemplate).postForEntity(anyString(), any(HttpEntity.class), eq(String.class));

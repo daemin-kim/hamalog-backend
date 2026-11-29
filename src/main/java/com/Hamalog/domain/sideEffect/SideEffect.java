@@ -50,7 +50,8 @@ public class SideEffect {
     @Column(length = 20, nullable = false)
     private String type;
 
-    @Column(length = MAX_NAME_LENGTH, nullable = false)
+    // 보이는 글자 20자 (이모지·결합 문자 최악 기준 UTF-16 160단위, V1 컬럼 VARCHAR(255))
+    @Column(length = MAX_NAME_LENGTH * com.Hamalog.validation.TextLength.MAX_UTF16_UNITS_PER_GRAPHEME, nullable = false)
     private String name;
 
     /** 화면 노출 순서 (디자인 정본 표의 순서) */

@@ -1,9 +1,5 @@
 package com.Hamalog.service.medication;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationScheduleCreated;
-import com.Hamalog.domain.events.medication.MedicationScheduleDeleted;
-import com.Hamalog.domain.events.medication.MedicationScheduleUpdated;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
@@ -36,9 +32,9 @@ public class MedicationScheduleService {
 
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
-    private final DomainEventPublisher domainEventPublisher;
     private final java.time.Clock clock;
     private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
+    private final FileStorageService fileStorageService;
 
     @Transactional(readOnly = true)
     public List<MedicationSchedule> getMedicationSchedules(Long memberId) {
@@ -131,28 +127,10 @@ public class MedicationScheduleService {
         if (imagePath != null) {
             medicationSchedule.updateImagePath(imagePath);
         }
+        // 등록 시각 (D44: 이 시각 전에 예정된 회차는 기록이 없으면 BEFORE_REGISTRATION) - 회차 계산과 같은 Clock
+        medicationSchedule.registerAt(java.time.LocalDateTime.now(clock));
 
-        MedicationSchedule savedSchedule = medicationScheduleRepository.save(medicationSchedule);
-        
-        // Publish domain event for decoupled business logic
-        MedicationScheduleCreated event = new MedicationScheduleCreated(
-                savedSchedule.getMedicationScheduleId(),
-                savedSchedule.getMember().getMemberId(),
-                savedSchedule.getMember().getLoginId(),
-                savedSchedule.getName(),
-                savedSchedule.getHospitalName(),
-                savedSchedule.getPrescriptionDate(),
-                savedSchedule.getMemo(),
-                savedSchedule.getStartOfAd(),
-                savedSchedule.getPrescriptionDays(),
-                savedSchedule.getPerDay(),
-                savedSchedule.getAlarmType()
-        );
-        
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationScheduleCreated event for schedule ID: {}", savedSchedule.getMedicationScheduleId());
-
-        return savedSchedule;
+        return medicationScheduleRepository.save(medicationSchedule);
     }
 
     @RequireResourceOwnership(
@@ -190,27 +168,7 @@ public class MedicationScheduleService {
                 medicationSchedule.alarmType()
         );
 
-        MedicationSchedule updatedSchedule = medicationScheduleRepository.save(existingMedicationSchedule);
-        
-        // Publish domain event for decoupled business logic
-        MedicationScheduleUpdated event = new MedicationScheduleUpdated(
-                updatedSchedule.getMedicationScheduleId(),
-                updatedSchedule.getMember().getMemberId(),
-                updatedSchedule.getMember().getLoginId(),
-                updatedSchedule.getName(),
-                updatedSchedule.getHospitalName(),
-                updatedSchedule.getPrescriptionDate(),
-                updatedSchedule.getMemo(),
-                updatedSchedule.getStartOfAd(),
-                updatedSchedule.getPrescriptionDays(),
-                updatedSchedule.getPerDay(),
-                updatedSchedule.getAlarmType()
-        );
-        
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationScheduleUpdated event for schedule ID: {}", updatedSchedule.getMedicationScheduleId());
-
-        return updatedSchedule;
+        return medicationScheduleRepository.save(existingMedicationSchedule);
     }
 
     /**
@@ -245,27 +203,14 @@ public class MedicationScheduleService {
         }
 
         MedicationSchedule medicationSchedule = getMedicationSchedule(medicationScheduleId);
-        
-        // Capture information before deletion for the event
-        Long scheduleId = medicationSchedule.getMedicationScheduleId();
-        Long memberId = medicationSchedule.getMember().getMemberId();
-        String memberLoginId = medicationSchedule.getMember().getLoginId();
-        String scheduleName = medicationSchedule.getName();
+
+        String imagePath = medicationSchedule.getImagePath();
 
         // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
-        scheduleGroupLinkRepository.deleteByScheduleId(scheduleId);
+        scheduleGroupLinkRepository.deleteByScheduleId(medicationSchedule.getMedicationScheduleId());
         medicationScheduleRepository.delete(medicationSchedule);
-        
-        // Publish domain event for decoupled business logic
-        MedicationScheduleDeleted event = new MedicationScheduleDeleted(
-                scheduleId,
-                memberId,
-                memberLoginId,
-                scheduleName
-        );
-        
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationScheduleDeleted event for schedule ID: {}", scheduleId);
+        // 약 사진(개인 건강 정보)도 지운다. 삭제가 커밋된 뒤에 (롤백되면 사진은 그대로)
+        fileStorageService.deleteAfterCommit(imagePath);
     }
 
     // ========== Private Validation Methods ==========
@@ -392,23 +337,33 @@ public class MedicationScheduleService {
     }
 
     /**
-     * 복약 스케줄 이미지 업데이트
+     * 복약 스케줄 사진 교체. 새 파일은 호출 전에 검증·저장돼 있어야 한다 (FileStorageService.save).
+     * 이전 사진 파일은 DB 변경이 커밋된 뒤에 지운다 - 실패하면 DB 는 이전 사진을 그대로 가리키고 파일도 남는다.
+     * (예전에는 이전 파일을 먼저 지우고 새 파일을 저장해, 새 파일 검증·저장이 실패하면 DB 가 지워진 파일을 가리켰다)
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule updateScheduleImage(Long scheduleId, String imagePath) {
         MedicationSchedule schedule = getMedicationSchedule(scheduleId);
+        String oldImagePath = schedule.getImagePath();
         schedule.updateImagePath(imagePath);
-        return medicationScheduleRepository.save(schedule);
+        MedicationSchedule saved = medicationScheduleRepository.save(schedule);
+        if (oldImagePath != null && !oldImagePath.equals(imagePath)) {
+            fileStorageService.deleteAfterCommit(oldImagePath);
+        }
+        return saved;
     }
 
     /**
-     * 복약 스케줄 이미지 삭제
+     * 복약 스케줄 사진 삭제. 파일은 DB 변경이 커밋된 뒤에 지운다.
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule removeScheduleImage(Long scheduleId) {
         MedicationSchedule schedule = getMedicationSchedule(scheduleId);
+        String oldImagePath = schedule.getImagePath();
         schedule.removeImage();
-        return medicationScheduleRepository.save(schedule);
+        MedicationSchedule saved = medicationScheduleRepository.save(schedule);
+        fileStorageService.deleteAfterCommit(oldImagePath);
+        return saved;
     }
 
     /**

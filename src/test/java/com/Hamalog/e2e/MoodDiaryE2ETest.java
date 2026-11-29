@@ -50,6 +50,81 @@ class MoodDiaryE2ETest extends BaseE2ETest {
     }
 
     @Nested
+    @DisplayName("시나리오 2: 최대 길이 한글 본문 (암호화하면 컬럼 길이를 넘던 회귀, V22)")
+    class MaxLengthKoreanContent {
+
+        // 암호문 = Base64(IV 12 + UTF-8 본문 + 태그 16). 한글 500자 → 2,040자, 1,500자 → 6,040자라
+        // 예전 VARCHAR(500)/(1500) 에서는 한글 약 115자/365자부터 500 에러였다.
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("템플릿 답변 4개를 한글 500자씩 써도 저장되고 그대로 읽힌다")
+        void templateAnswersAt500KoreanChars() throws Exception {
+            loginAsTestMember();
+            String answer = "가".repeat(499) + "힣";
+            String createJson = objectMapper.writeValueAsString(java.util.Map.of(
+                    "memberId", testMember.getMemberId(),
+                    "diaryDate", LocalDate.now().minusDays(3).toString(),
+                    "moodType", "SAD",
+                    "diaryType", "TEMPLATE",
+                    "templateAnswer1", answer,
+                    "templateAnswer2", answer,
+                    "templateAnswer3", answer,
+                    "templateAnswer4", answer));
+
+            String body = mockMvc.perform(post("/mood-diary")
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createJson))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long diaryId = objectMapper.readTree(body).get("moodDiaryId").asLong();
+
+            mockMvc.perform(get("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.templateAnswer1").value(answer))
+                .andExpect(jsonPath("$.templateAnswer4").value(answer));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("자유 형식 본문을 한글 1500자로 써도 저장되고 그대로 읽힌다")
+        void freeContentAt1500KoreanChars() throws Exception {
+            loginAsTestMember();
+            String content = "마음".repeat(750);
+            String createJson = objectMapper.writeValueAsString(java.util.Map.of(
+                    "memberId", testMember.getMemberId(),
+                    "diaryDate", LocalDate.now().minusDays(4).toString(),
+                    "moodType", "PEACEFUL",
+                    "diaryType", "FREE_FORM",
+                    "freeContent", content));
+
+            String body = mockMvc.perform(post("/mood-diary")
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createJson))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long diaryId = objectMapper.readTree(body).get("moodDiaryId").asLong();
+
+            mockMvc.perform(get("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.freeContent").value(content));
+        }
+    }
+
+    @Test
+    @DisplayName("일기 검색 API 는 제거됨 → 404 (암호화된 본문은 서버에서 검색할 수 없어 항상 빈 결과였다)")
+    void searchEndpointRemoved() throws Exception {
+        loginAsTestMember();
+
+        mockMvc.perform(get("/mood-diary/search/{id}", testMember.getMemberId())
+                .param("keyword", "행복")
+                .header("Authorization", bearerToken()))
+            .andExpect(status().isNotFound());
+    }
+
+    @Nested
     @DisplayName("시나리오 3: ID 기반 조회·삭제 소유권 (실제 요청처럼 트랜잭션 없이)")
     class OwnershipWithoutTestTransaction {
 

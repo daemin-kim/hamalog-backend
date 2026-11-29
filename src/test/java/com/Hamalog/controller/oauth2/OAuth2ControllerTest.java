@@ -164,16 +164,17 @@ class OAuth2ControllerTest {
         }
 
         @Test
-        @DisplayName("실패: identityToken 이 없으면 400, 검증 실패는 401")
+        @DisplayName("실패: identityToken·nonce 가 없으면 400, 검증 실패는 401")
         void errors() throws Exception {
             mockMvc.perform(post("/oauth2/apple/token").contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.violations.identityToken").exists());
+                    .andExpect(jsonPath("$.violations.identityToken").exists())
+                    .andExpect(jsonPath("$.violations.nonce").exists());
 
             given(appleOAuth2AuthService.login(any(AppleTokenLoginRequest.class)))
                     .willThrow(new CustomException(ErrorCode.APPLE_TOKEN_INVALID));
             mockMvc.perform(post("/oauth2/apple/token").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"identityToken\":\"forged\"}"))
+                            .content("{\"identityToken\":\"forged\",\"nonce\":\"n\"}"))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("APPLE_TOKEN_INVALID"));
         }

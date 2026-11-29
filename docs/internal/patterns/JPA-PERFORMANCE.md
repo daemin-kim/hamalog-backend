@@ -107,6 +107,8 @@ Page<MedicationScheduleProjection> findProjectionsByMemberId(@Param("memberId") 
 
 ## 3. QueryDSL
 
+> ⚠️ 2026-11-29: QueryDSL 의존성·`QuerydslConfig`·커스텀 Repository(`*CustomRepositoryImpl`, 호출처 없음)는 제거됐습니다. 이 절은 당시 기록으로만 보존합니다.
+
 ### 3.1 설정
 
 **build.gradle:**

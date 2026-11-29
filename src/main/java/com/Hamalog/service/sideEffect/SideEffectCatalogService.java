@@ -58,7 +58,7 @@ public class SideEffectCatalogService {
     @Transactional(rollbackFor = {Exception.class})
     public CustomSideEffectResponse createCustomSideEffect(Long memberId, CustomSideEffectCreateRequest request) {
         String name = request.name() == null ? "" : request.name().strip();
-        if (name.isEmpty() || name.length() > SideEffect.MAX_NAME_LENGTH) {
+        if (name.isEmpty() || !com.Hamalog.validation.TextLength.fits(name, SideEffect.MAX_NAME_LENGTH)) {
             throw new InvalidInputException(ErrorCode.INVALID_INPUT);
         }
 

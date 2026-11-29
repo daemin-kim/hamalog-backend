@@ -1,6 +1,7 @@
 package com.Hamalog.service.auth;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,7 +46,7 @@ class MemberDeletionSchedulerServiceTest {
 
         scheduler.purgeScheduledMembers();
 
-        verify(memberDataPurgeService, never()).purge(any());
+        verify(memberDataPurgeService, never()).purgeIfStillDue(any(), any());
     }
 
     @Test
@@ -53,12 +54,14 @@ class MemberDeletionSchedulerServiceTest {
     void continuesAfterFailure() {
         when(memberRepository.findAllByDeletionScheduledTrueAndDeletionDueAtBefore(any()))
                 .thenReturn(List.of(dueMember(1L), dueMember(2L)));
-        when(memberDataPurgeService.purge(1L)).thenThrow(new IllegalStateException("FK 오류"));
-        when(memberDataPurgeService.purge(2L)).thenReturn(true);
+        when(memberDataPurgeService.purgeIfStillDue(eq(1L), any())).thenThrow(new IllegalStateException("FK 오류"));
+        when(memberDataPurgeService.purgeIfStillDue(eq(2L), any())).thenReturn(true);
 
         scheduler.purgeScheduledMembers();
 
-        verify(memberDataPurgeService).purge(1L);
-        verify(memberDataPurgeService).purge(2L);
+        // 목록을 뽑은 뒤 탈퇴를 취소했을 수 있으므로 회원마다 잠그고 다시 확인하는 메서드로 지운다
+        verify(memberDataPurgeService).purgeIfStillDue(eq(1L), any());
+        verify(memberDataPurgeService).purgeIfStillDue(eq(2L), any());
+        verify(memberDataPurgeService, never()).purge(any());
     }
 }

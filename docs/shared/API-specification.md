@@ -360,6 +360,8 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | `name` · `phoneNumber` · `birth` | 이메일 가입은 필수값. 카카오는 셋 다 null, Apple 은 이름만 첫 인증 때 받고 나머지 null |
 | `termsAgreedAt` | 필수 약관 동의 시각. **null 이면 동의한 적 없음** → 앱이 첫 진입 때 약관 화면을 띄운다 |
 | `termsConsentRequired` | 동의한 적 없거나 약관이 개정됨(동의한 버전 ≠ 서버 현재 버전) → 약관 화면 필요 |
+| `currentTermsVersion` | 서버 현재 필수 약관 버전 — 동의 요청의 `version` 에 그대로 쓴다 |
+| `missingConsents` | 새로 동의받아야 하는 필수 항목(`ageOver14`·`termsOfService`·`privacyPolicy`·`sensitiveInfo`). 동의한 적 없으면 4개 전부, v1 회원이면 `["sensitiveInfo"]`, 최신이면 `[]`. 재동의 화면은 이 항목만 보여준다. 재동의 전 API 접근은 약관 가드와 같다(조회·삭제·로그아웃 허용, 기록 저장 차단) |
 | `optionalConsents` | 선택 동의 3개, 항목마다 동의 여부와 동의 시각 (광고성 정보 수신 동의 일시 기록) |
 
 카카오 계정 예:
@@ -377,7 +379,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "createdAt": "2026-11-29T10:00:00",
   "termsVersion": null,
   "termsAgreedAt": null,
-  "termsConsentRequired": true,
+  "termsConsentRequired": true, "currentTermsVersion": "v2", "missingConsents": ["sensitiveInfo"],
   "optionalConsents": {
     "nightNotification": { "agreed": false, "agreedAt": null },
     "marketing": { "agreed": false, "agreedAt": null },

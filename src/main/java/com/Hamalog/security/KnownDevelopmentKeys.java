@@ -1,6 +1,10 @@
 package com.Hamalog.security;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -15,14 +19,17 @@ import org.springframework.core.env.Environment;
  */
 public final class KnownDevelopmentKeys {
 
-    /** application-local·application-test·테스트 코드에 적힌 키 (공개된 값) */
-    private static final Set<String> KNOWN_KEYS = Set.of(
-            "MDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUY=",
-            "QUJDREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODk=",
-            "8JKaoiPi4BnotRjyMjwyWFQFv0mIErwD1dsr5i5BDRc=",
-            "dxxQRAud2VfV7VgNmcEzX8CtYoIB+kVO6EzPMHUSO8w=",
-            "dGVzdC1zZWNyZXQta2V5LWZvci1qd3QtdG9rZW4tZ2VuZXJhdGlvbi1tdXN0LWJlLWF0LWxlYXN0LTI1Ni1iaXRz",
-            "+ZFRGoRl5CElrJfikdx1TmzQ3U8OJ+J6im5OMjuvsqE=");
+    /**
+     * application-local·application-test·테스트 코드에 적힌 키 (공개된 값) 의 SHA-256 (hex).
+     * 키 값 자체를 또 한 벌 적지 않으려고 해시로 둔다 (비밀 스캐너도 같은 값을 새 노출로 잡지 않게).
+     */
+    private static final Set<String> KNOWN_KEY_SHA256 = Set.of(
+            "a1c77503f5b0710219f6ddf041229760a6960919472d9124cb3e422609c4bd8e",
+            "2c9ca80a8af599d552ff8ad8afd44ac639b060f45e2bc8b9f25fc879e061bc0e",
+            "3a178f239889359055d23ec615178543c9a2771ec3d41da5e7cdf83ce1bddf73",
+            "0793e029257311f587a5cae30e2e73b6322a863d7b698718d02f8267f8e4020b",
+            "bb2d732598394569b930bd99830ebb93bd10e15ba7929adb2748752ea3e30483",
+            "af2586c911ed4716e8683387ea657c2662c0f934ae72833a0d266896102d55e9");
 
     /** .env.example 등의 자리표시자 조각 */
     private static final List<String> PLACEHOLDER_MARKERS =
@@ -32,12 +39,21 @@ public final class KnownDevelopmentKeys {
 
     private KnownDevelopmentKeys() {}
 
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 을 쓸 수 없습니다", e);
+        }
+    }
+
     public static boolean isKnownOrPlaceholder(String key) {
         if (key == null) {
             return false;
         }
         String trimmed = key.trim();
-        if (KNOWN_KEYS.contains(trimmed)) {
+        if (KNOWN_KEY_SHA256.contains(sha256Hex(trimmed))) {
             return true;
         }
         String lower = trimmed.toLowerCase(Locale.ROOT);

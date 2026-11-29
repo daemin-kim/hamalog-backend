@@ -9,23 +9,53 @@ import com.Hamalog.security.encryption.DataEncryptionUtil;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.RevokedSessionRegistry;
 import com.Hamalog.security.jwt.TokenBlacklistService;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.Properties;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 
 @DisplayName("공개된 개발용 키·자리표시자는 local·test 밖에서 쓸 수 없다")
 class KnownDevelopmentKeysTest {
 
-    /** 예전 application.properties 기본값 (지금은 application-local.properties 에만 있다) */
-    private static final String OLD_DEFAULT_JWT_SECRET = "MDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUY=";
-    private static final String OLD_DEFAULT_ENCRYPTION_KEY = "QUJDREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODk=";
-    /** openssl rand -base64 32 로 만든 것 같은 새 키 */
-    private static final String FRESH_KEY = "q3P9mJx0r8kV2bL7cY5wN1tH6sD4fG8aZ0eU2iO9pQ4=";
+    /** 예전 application.properties 기본값 (지금은 application-local.properties 에만 있다) — 값을 다시 적지 않고 그 파일에서 읽는다 */
+    private static final Properties LOCAL = loadLocalProfile();
+    private static final String OLD_DEFAULT_JWT_SECRET = LOCAL.getProperty("jwt.secret");
+    private static final String OLD_DEFAULT_ENCRYPTION_KEY = LOCAL.getProperty("hamalog.encryption.key");
+    /** openssl rand -base64 32 처럼 새로 만든 키 */
+    private static final String FRESH_KEY = freshKey();
+
+    private static Properties loadLocalProfile() {
+        Properties properties = new Properties();
+        try (InputStream in = KnownDevelopmentKeysTest.class.getResourceAsStream("/application-local.properties")) {
+            properties.load(in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return properties;
+    }
+
+    private static String freshKey() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    static Stream<String> knownOrPlaceholderKeys() {
+        return Stream.of(OLD_DEFAULT_JWT_SECRET, OLD_DEFAULT_ENCRYPTION_KEY, "<GENERATE_JWT_SECRET>",
+                "change_me", "your-secret-key", " " + OLD_DEFAULT_JWT_SECRET + " ");
+    }
 
     private static MockEnvironment profiles(String... profiles) {
         MockEnvironment environment = new MockEnvironment();
@@ -34,8 +64,7 @@ class KnownDevelopmentKeysTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {OLD_DEFAULT_JWT_SECRET, OLD_DEFAULT_ENCRYPTION_KEY, "<GENERATE_JWT_SECRET>",
-            "change_me", "your-secret-key", " " + OLD_DEFAULT_JWT_SECRET + " "})
+    @MethodSource("knownOrPlaceholderKeys")
     @DisplayName("공개된 키와 자리표시자를 알아본다")
     void detects(String key) {
         assertThat(KnownDevelopmentKeys.isKnownOrPlaceholder(key)).isTrue();

@@ -26,6 +26,11 @@ public interface MedicationTimeRepository extends JpaRepository<MedicationTime, 
     @Query("DELETE FROM MedicationTime mt WHERE mt.medicationSchedule.medicationScheduleId = :scheduleId")
     void deleteByScheduleId(@Param("scheduleId") Long scheduleId);
 
+    // 회원 최종 삭제: 스케줄들의 복용 시각 (복약 기록을 먼저 지운 뒤)
+    @Modifying
+    @Query("DELETE FROM MedicationTime mt WHERE mt.medicationSchedule.medicationScheduleId IN :scheduleIds")
+    int deleteByScheduleIds(@Param("scheduleIds") java.util.Collection<Long> scheduleIds);
+
     // 특정 알림 시간이 특정 회원의 것인지 확인
     @Query("SELECT CASE WHEN COUNT(mt) > 0 THEN true ELSE false END " +
            "FROM MedicationTime mt " +

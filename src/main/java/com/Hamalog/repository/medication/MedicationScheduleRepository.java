@@ -64,6 +64,10 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
            "FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
     Page<MedicationScheduleProjection> findProjectionsByMemberId(@Param("memberId") Long memberId, Pageable pageable);
 
+    // 회원 최종 삭제용: 엔티티를 올리지 않고 ID 만 (영속성 컨텍스트에 회원을 참조하는 스케줄이 남지 않게)
+    @Query("SELECT ms.medicationScheduleId FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
+    List<Long> findIdsByMemberId(@Param("memberId") Long memberId);
+
     // Efficient batch delete for member deletion
     @Modifying
     @Query("DELETE FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")

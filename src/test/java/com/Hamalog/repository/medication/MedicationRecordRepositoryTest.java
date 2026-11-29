@@ -1,6 +1,7 @@
 package com.Hamalog.repository.medication;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.Hamalog.config.TestEncryptionConfig;
 import com.Hamalog.domain.medication.AlarmType;
@@ -8,6 +9,7 @@ import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.domain.member.Member;
+import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -65,7 +67,8 @@ class MedicationRecordRepositoryTest {
         // given
         MedicationRecord record = new MedicationRecord(
                 testSchedule, 
-                morningTime, 
+                morningTime,
+                LocalDate.now().minusDays(1), 
                 true, 
                 LocalDateTime.now()
         );
@@ -88,7 +91,8 @@ class MedicationRecordRepositoryTest {
         // given
         MedicationRecord record = new MedicationRecord(
                 testSchedule, 
-                morningTime, 
+                morningTime,
+                LocalDate.now().minusDays(2), 
                 false, 
                 null
         );
@@ -126,9 +130,9 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should find all records by medication schedule ID with EntityGraph")
     void findAllByMedicationSchedule_MedicationScheduleId_WithEntityGraph_ReturnsRecords() {
         // given
-        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
-        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, false, null);
-        MedicationRecord record3 = new MedicationRecord(anotherSchedule, morningTime, true, LocalDateTime.now());
+        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(3), true, LocalDateTime.now());
+        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, LocalDate.now().minusDays(4), false, null);
+        MedicationRecord record3 = new MedicationRecord(anotherSchedule, morningTime, LocalDate.now().minusDays(5), true, LocalDateTime.now());
         
         entityManager.persistAndFlush(record1);
         entityManager.persistAndFlush(record2);
@@ -155,7 +159,8 @@ class MedicationRecordRepositoryTest {
         // given
         MedicationRecord record = new MedicationRecord(
                 testSchedule, 
-                morningTime, 
+                morningTime,
+                LocalDate.now().minusDays(6), 
                 true, 
                 LocalDateTime.now()
         );
@@ -193,8 +198,8 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should find all records by schedule ID with JOIN FETCH")
     void findAllByScheduleIdWithJoinFetch_ExistingSchedule_ReturnsRecordsWithJoinFetch() {
         // given
-        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
-        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, false, null);
+        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(7), true, LocalDateTime.now());
+        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, LocalDate.now().minusDays(8), false, null);
         
         entityManager.persistAndFlush(record1);
         entityManager.persistAndFlush(record2);
@@ -227,9 +232,9 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should delete records by schedule IDs in batch")
     void deleteByScheduleIds_ExistingRecords_DeletesRecordsInBatch() {
         // given
-        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
-        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, false, null);
-        MedicationRecord record3 = new MedicationRecord(anotherSchedule, morningTime, true, LocalDateTime.now());
+        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(9), true, LocalDateTime.now());
+        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, LocalDate.now().minusDays(10), false, null);
+        MedicationRecord record3 = new MedicationRecord(anotherSchedule, morningTime, LocalDate.now().minusDays(11), true, LocalDateTime.now());
         
         entityManager.persistAndFlush(record1);
         entityManager.persistAndFlush(record2);
@@ -252,8 +257,8 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should delete multiple schedule records in batch")
     void deleteByScheduleIds_MultipleScheduleIds_DeletesAllMatchingRecords() {
         // given
-        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
-        MedicationRecord record2 = new MedicationRecord(anotherSchedule, morningTime, false, null);
+        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(12), true, LocalDateTime.now());
+        MedicationRecord record2 = new MedicationRecord(anotherSchedule, morningTime, LocalDate.now().minusDays(13), false, null);
         
         entityManager.persistAndFlush(record1);
         entityManager.persistAndFlush(record2);
@@ -276,7 +281,7 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should handle empty schedule IDs list in batch delete")
     void deleteByScheduleIds_EmptyList_DoesNotDeleteAnyRecords() {
         // given
-        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
+        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(14), true, LocalDateTime.now());
         entityManager.persistAndFlush(record);
 
         List<Long> emptyScheduleIds = List.of();
@@ -294,7 +299,7 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should update medication record successfully")
     void save_UpdatedMedicationRecord_UpdatesSuccessfully() {
         // given
-        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, false, null);
+        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(15), false, null);
         MedicationRecord savedRecord = entityManager.persistAndFlush(record);
         Long initialVersion = savedRecord.getVersion();
 
@@ -314,7 +319,7 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should handle version control correctly")
     void save_ConcurrentUpdate_HandlesVersionControl() {
         // given
-        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, false, null);
+        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(16), false, null);
         MedicationRecord savedRecord = entityManager.persistAndFlush(record);
         Long initialVersion = savedRecord.getVersion();
 
@@ -331,8 +336,8 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should count medication records correctly")
     void count_WithMedicationRecords_ReturnsCorrectCount() {
         // given
-        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
-        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, false, null);
+        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(17), true, LocalDateTime.now());
+        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, LocalDate.now().minusDays(18), false, null);
         
         entityManager.persistAndFlush(record1);
         entityManager.persistAndFlush(record2);
@@ -348,7 +353,7 @@ class MedicationRecordRepositoryTest {
     @DisplayName("Should delete medication record successfully")
     void delete_ExistingMedicationRecord_DeletesSuccessfully() {
         // given
-        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, true, LocalDateTime.now());
+        MedicationRecord record = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(19), true, LocalDateTime.now());
         MedicationRecord savedRecord = entityManager.persistAndFlush(record);
 
         // when
@@ -358,6 +363,35 @@ class MedicationRecordRepositoryTest {
         // then
         Optional<MedicationRecord> foundRecord = medicationRecordRepository.findById(savedRecord.getMedicationRecordId());
         assertThat(foundRecord).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 복약 시간·날짜(회차)의 기록은 1건만 저장된다 (유니크 제약)")
+    void save_DuplicateDose_ViolatesUniqueConstraint() {
+        // given
+        LocalDate date = LocalDate.of(2026, 11, 28);
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, morningTime, date, true, null));
+
+        // when & then
+        assertThatThrownBy(() -> entityManager.persistAndFlush(
+                new MedicationRecord(testSchedule, morningTime, date, false, null)))
+                .isInstanceOf(PersistenceException.class);
+    }
+
+    @Test
+    @DisplayName("회차(복약 시간 + 날짜) 기록 존재 여부를 조회한다")
+    void existsByTimeAndScheduledDate_ReturnsWhetherDoseRecorded() {
+        // given
+        LocalDate date = LocalDate.of(2026, 11, 28);
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, morningTime, date, true, null));
+
+        // when & then
+        assertThat(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
+                morningTime.getMedicationTimeId(), date)).isTrue();
+        assertThat(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
+                morningTime.getMedicationTimeId(), date.plusDays(1))).isFalse();
+        assertThat(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
+                eveningTime.getMedicationTimeId(), date)).isFalse();
     }
 
     private Member createTestMember(String loginId) {

@@ -2,12 +2,20 @@ package com.Hamalog.domain.medication;
 
 import jakarta.persistence.*;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
+@Table(
+        name = "medication_record",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_medication_record_time_date",
+                columnNames = {"medication_time_id", "scheduled_date"}
+        )
+)
 @Getter
 @NoArgsConstructor
 public class MedicationRecord {
@@ -23,6 +31,14 @@ public class MedicationRecord {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "medication_time_id", nullable = false)
     private MedicationTime medicationTime;
+
+    /**
+     * 복용 회차의 논리적 날짜 (하루 = 04:00 ~ 다음날 04:00)
+     * 복용 시각 + 이 날짜가 하나의 회차이며, 회차당 기록은 1건이다.
+     * V6 이전 기록 중 날짜를 알 수 없는 것은 NULL 로 남아 있어 DB 에서는 NULL 을 허용한다.
+     */
+    @Column(name = "scheduled_date")
+    private LocalDate scheduledDate;
 
     @Column(name = "is_take_medication", nullable = false)
     private Boolean isTakeMedication;
@@ -40,11 +56,13 @@ public class MedicationRecord {
     public MedicationRecord(
             MedicationSchedule medicationSchedule,
             MedicationTime medicationTime,
+            LocalDate scheduledDate,
             Boolean isTakeMedication,
             LocalDateTime realTakeTime
     ) {
         this.medicationSchedule = medicationSchedule;
         this.medicationTime = medicationTime;
+        this.scheduledDate = scheduledDate;
         this.isTakeMedication = isTakeMedication;
         this.realTakeTime = realTakeTime;
     }

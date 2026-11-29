@@ -23,7 +23,8 @@ class MedicationRecordCreateRequestTest {
                 medicationScheduleId,
                 medicationTimeId,
                 isTakeMedication,
-                realTakeTime
+                realTakeTime,
+                null
         );
 
         // then
@@ -39,6 +40,7 @@ class MedicationRecordCreateRequestTest {
     void constructor_NullValues_CreatesSuccessfully() {
         // when
         MedicationRecordCreateRequest request = new MedicationRecordCreateRequest(
+                null,
                 null,
                 null,
                 null,
@@ -67,7 +69,8 @@ class MedicationRecordCreateRequestTest {
                 medicationScheduleId,
                 medicationTimeId,
                 isTakeMedication,
-                realTakeTime
+                realTakeTime,
+                null
         );
 
         // then
@@ -87,9 +90,9 @@ class MedicationRecordCreateRequestTest {
         LocalDateTime realTakeTime = LocalDateTime.of(2023, 10, 15, 10, 30);
 
         MedicationRecordCreateRequest request1 = new MedicationRecordCreateRequest(
-                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime);
+                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime, null);
         MedicationRecordCreateRequest request2 = new MedicationRecordCreateRequest(
-                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime);
+                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime, null);
 
         // when/then
         assertThat(request1).isEqualTo(request2);
@@ -103,9 +106,9 @@ class MedicationRecordCreateRequestTest {
         LocalDateTime realTakeTime = LocalDateTime.of(2023, 10, 15, 10, 30);
 
         MedicationRecordCreateRequest request1 = new MedicationRecordCreateRequest(
-                1L, 2L, true, realTakeTime);
+                1L, 2L, true, realTakeTime, null);
         MedicationRecordCreateRequest request2 = new MedicationRecordCreateRequest(
-                1L, 2L, false, realTakeTime);
+                1L, 2L, false, realTakeTime, null);
 
         // when/then
         assertThat(request1).isNotEqualTo(request2);
@@ -121,7 +124,7 @@ class MedicationRecordCreateRequestTest {
         LocalDateTime realTakeTime = LocalDateTime.of(2023, 10, 15, 10, 30);
 
         MedicationRecordCreateRequest request = new MedicationRecordCreateRequest(
-                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime);
+                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime, null);
 
         // when
         String toString = request.toString();
@@ -144,7 +147,7 @@ class MedicationRecordCreateRequestTest {
 
         // when
         MedicationRecordCreateRequest request = new MedicationRecordCreateRequest(
-                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime);
+                medicationScheduleId, medicationTimeId, isTakeMedication, realTakeTime, null);
 
         // then
         assertThat(request.medicationScheduleId()).isEqualTo(Long.MAX_VALUE);
@@ -160,9 +163,9 @@ class MedicationRecordCreateRequestTest {
 
         // when
         MedicationRecordCreateRequest request1 = new MedicationRecordCreateRequest(
-                1L, 2L, true, minDateTime);
+                1L, 2L, true, minDateTime, null);
         MedicationRecordCreateRequest request2 = new MedicationRecordCreateRequest(
-                1L, 2L, true, maxDateTime);
+                1L, 2L, true, maxDateTime, null);
 
         // then
         assertThat(request1.realTakeTime()).isEqualTo(minDateTime);
@@ -177,7 +180,7 @@ class MedicationRecordCreateRequestTest {
         
         // when
         MedicationRecordCreateRequest request = new MedicationRecordCreateRequest(
-                1L, 2L, true, now);
+                1L, 2L, true, now, null);
 
         // then
         assertThat(request.realTakeTime()).isEqualTo(now);

@@ -2,6 +2,7 @@ package com.Hamalog.repository.medication;
 
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.dto.medication.projection.MedicationRecordProjection;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -61,6 +62,9 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "JOIN mr.medicationTime mt " +
            "WHERE ms.medicationScheduleId IN :scheduleIds")
     List<MedicationRecordProjection> findProjectionsByScheduleIds(@Param("scheduleIds") List<Long> scheduleIds);
+
+    // 복용 회차(복약 시간 + 날짜) 기록 존재 여부 (중복 생성 방지)
+    boolean existsByMedicationTime_MedicationTimeIdAndScheduledDate(Long medicationTimeId, LocalDate scheduledDate);
 
     // Efficient batch delete for member deletion (by schedule IDs)
     @Modifying

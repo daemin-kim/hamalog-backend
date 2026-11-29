@@ -22,6 +22,7 @@ public enum ErrorCode {
     INVALID_PER_DAY("INVALID_PER_DAY", "1일 복용 횟수는 1회 이상이어야 합니다."),
     INVALID_DATE_RANGE("INVALID_DATE_RANGE", "시작일은 처방일 이후여야 합니다."),
     DUPLICATE_GROUP_NAME("DUPLICATE_GROUP_NAME", "이미 존재하는 그룹 이름입니다."),
+    DUPLICATE_MEDICATION_RECORD("DUPLICATE_MEDICATION_RECORD", "해당 날짜의 복용 기록이 이미 있습니다."),
 
     // Business Logic Errors - Side Effect
     SIDE_EFFECT_NOT_FOUND("SIDE_EFFECT_NOT_FOUND", "부작용 정보를 찾을 수 없습니다."),

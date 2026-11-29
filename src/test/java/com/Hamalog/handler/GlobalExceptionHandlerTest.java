@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.medication.DuplicateMedicationRecordException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
@@ -252,6 +253,23 @@ class GlobalExceptionHandlerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
             assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.RESOURCE_CONFLICT.getCode());
             // handleSimpleException은 구조화된 로깅을 하지 않음
+        }
+    }
+
+    @Nested
+    @DisplayName("409 Conflict 비즈니스 예외 테스트")
+    class ConflictBusinessExceptionTests {
+
+        @Test
+        @DisplayName("같은 회차 중복 기록(DuplicateMedicationRecordException)은 409")
+        void handleDuplicateMedicationRecord() {
+            // when
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleCustomException(
+                    new DuplicateMedicationRecordException(), request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.DUPLICATE_MEDICATION_RECORD.getCode());
         }
     }
 

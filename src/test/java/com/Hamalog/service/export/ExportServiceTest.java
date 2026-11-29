@@ -108,6 +108,7 @@ class ExportServiceTest {
         testRecord = new MedicationRecord(
                 testSchedule,
                 testMedicationTime,
+                LocalDate.of(2025, 1, 1),
                 true,
                 LocalDateTime.now()
         );
@@ -283,6 +284,7 @@ class ExportServiceTest {
             MedicationRecord recordWithComma = new MedicationRecord(
                     scheduleWithComma,
                     medicationTimeWithComma,
+                    LocalDate.of(2025, 1, 1),
                     true,
                     LocalDateTime.now()
             );

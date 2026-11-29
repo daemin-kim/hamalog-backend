@@ -3,6 +3,7 @@ package com.Hamalog.e2e;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.config.TestRedisConfig;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.request.LoginRequest;
@@ -30,10 +31,11 @@ import org.springframework.transaction.annotation.Transactional;
  * - 실제 DB (H2 in-memory)
  * - Mock Redis
  * - 실제 Spring Security 필터 체인
+ * - Clock 을 주입받는 서비스는 TestClockConfig.NOW 로 고정된 시각 사용
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
-@Import(TestRedisConfig.class)
+@Import({TestRedisConfig.class, TestClockConfig.class})
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
     "spring.jpa.hibernate.ddl-auto=create-drop",

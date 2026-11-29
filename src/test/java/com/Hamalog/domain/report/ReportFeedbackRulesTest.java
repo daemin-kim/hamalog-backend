@@ -150,17 +150,20 @@ class ReportFeedbackRulesTest {
         }
 
         @Test
-        @DisplayName("이전 기간도 3일 이상 기록했고 평균이 30분 이상 다르면 LONGER / SHORTER")
+        @DisplayName("그 전 기간도 3일 이상: 15분 이상 차이면 LONGER/SHORTER(그 전 값 괄호), 미만이면 SIMILAR")
         void change() {
             List<Feedback> shorter = ReportFeedbackRules.sleep(7, stats(5, 360), stats(4, 420));
             assertThat(templates(shorter)).containsExactly(Template.SLEEP_AVERAGE, Template.SLEEP_SHORTER);
-            assertThat(texts(shorter).get(1)).isEqualTo("그 전 7일보다 평균 1시간 짧게 잤어요.");
+            assertThat(texts(shorter).get(1)).isEqualTo("그 전 7일(7시간)보다 평균 1시간 짧게 잤어요.");
 
-            List<Feedback> longer = ReportFeedbackRules.sleep(7, stats(5, 450), stats(3, 420));
-            assertThat(texts(longer).get(1)).isEqualTo("그 전 7일보다 평균 30분 길게 잤어요.");
+            List<Feedback> longer = ReportFeedbackRules.sleep(7, stats(5, 435), stats(3, 420));
+            assertThat(texts(longer).get(1)).isEqualTo("그 전 7일(7시간)보다 평균 15분 길게 잤어요.");
 
-            assertThat(templates(ReportFeedbackRules.sleep(7, stats(5, 449), stats(3, 420))))
-                    .containsExactly(Template.SLEEP_AVERAGE);
+            List<Feedback> similar = ReportFeedbackRules.sleep(7, stats(5, 424), stats(3, 410)); // 14분 차이
+            assertThat(templates(similar)).containsExactly(Template.SLEEP_AVERAGE, Template.SLEEP_SIMILAR);
+            assertThat(texts(similar).get(1)).isEqualTo("그 전 7일(6시간 50분)과 비슷하게 잤어요.");
+
+            // 그 전 기간 기록이 3일 미만이면 비교 문장 없음
             assertThat(templates(ReportFeedbackRules.sleep(7, stats(5, 300), stats(2, 480))))
                     .containsExactly(Template.SLEEP_AVERAGE);
         }
@@ -300,6 +303,11 @@ class ReportFeedbackRulesTest {
             MoodStats fourWayTie = stats(month, MoodType.PEACEFUL, MoodType.HAPPY, MoodType.SAD, MoodType.ANGRY,
                     MoodType.PEACEFUL, MoodType.HAPPY, MoodType.SAD, MoodType.ANGRY);
             assertThat(templates(ReportFeedbackRules.mood(30, fourWayTie, none))).containsExactly(Template.MOOD_EVEN);
+
+            // 화면(종합 카드)이 쓰는 판정과 문장 판정이 같다
+            assertThat(oneDayEach.isEvenlyDistributed()).isTrue();
+            assertThat(fourWayTie.isEvenlyDistributed()).isTrue();
+            assertThat(stats(WEEK, MoodType.SAD, MoodType.SAD, MoodType.HAPPY).isEvenlyDistributed()).isFalse();
         }
 
         @Test

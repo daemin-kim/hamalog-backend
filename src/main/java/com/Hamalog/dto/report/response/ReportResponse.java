@@ -393,6 +393,12 @@ public record ReportResponse(
             @ArraySchema(arraySchema = @Schema(description = "주요 감정 최대 3개 (일수 많은 순 → 같으면 최근 기록 우선)"))
             List<MoodRank> top,
 
+            @ArraySchema(arraySchema = @Schema(description = "1위 기분 (동률이면 모두, 최근 기록 순) — 종합 카드 얼굴 표시용, 문장과 같은 판정"))
+            List<MoodType> leaders,
+
+            @Schema(description = "여러 기분이 고르게 기록됨 (1위가 1일뿐이거나 4개 이상 동률) — true 면 이름 대신 '고르게' 표시", example = "false")
+            boolean evenlyDistributed,
+
             @ArraySchema(arraySchema = @Schema(description = "날짜별 기분 (기록한 날만, 날짜 오름차순) - 요일 그리드용"))
             List<MoodDay> daily,
 
@@ -411,6 +417,8 @@ public record ReportResponse(
                             .limit(TOP_LIMIT)
                             .map(rank -> new MoodRank(rank.moodType(), rank.days(), rank.lastDate()))
                             .toList(),
+                    stats.topMoods().stream().map(MoodStats.MoodCount::moodType).toList(),
+                    stats.isEvenlyDistributed(),
                     stats.daily().stream().map(entry -> new MoodDay(entry.date(), entry.moodType())).toList(),
                     feedback);
         }

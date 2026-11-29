@@ -41,7 +41,7 @@ public final class ReportFeedbackRules {
     public static final int MEDICATION_RATE_CHANGE_THRESHOLD = 10;
 
     /** 수면: 이전 기간 대비 평균 수면 시간 차이(분)가 이 이상이면 변화 문장 */
-    public static final int SLEEP_CHANGE_THRESHOLD_MINUTES = 30;
+    public static final int SLEEP_CHANGE_THRESHOLD_MINUTES = 15;
 
     /** 증상 점수가 이 일수 이상 계속 오르면 상담 안내를 덧붙인다 */
     static final int RISING_CONSULT_MIN_DAYS = 3;
@@ -68,8 +68,9 @@ public final class ReportFeedbackRules {
                 + "대체로 {sleepTime}에 잠들어 {wakeTime}에 일어났어요."),
         SLEEP_AVERAGE("지난 {days}일 중 기록한 {recordDays}일 동안 하루 평균 {duration} 잤고, "
                 + "대체로 {sleepTime}에 잠들어 {wakeTime}에 일어났어요."),
-        SLEEP_LONGER("그 전 {days}일보다 평균 {diff} 길게 잤어요."),
-        SLEEP_SHORTER("그 전 {days}일보다 평균 {diff} 짧게 잤어요."),
+        SLEEP_LONGER("그 전 {days}일({prevDuration})보다 평균 {diff} 길게 잤어요."),
+        SLEEP_SHORTER("그 전 {days}일({prevDuration})보다 평균 {diff} 짧게 잤어요."),
+        SLEEP_SIMILAR("그 전 {days}일({prevDuration}){과} 비슷하게 잤어요."),
 
         // 증상
         SYMPTOM_AVERAGE_ALL_DAYS("지난 {days}일 동안 하루 평균 증상 점수는 {score}점이에요."),
@@ -197,9 +198,13 @@ public final class ReportFeedbackRules {
 
         if (previous.hasEnoughData()) {
             int diff = current.averageDurationMinutes() - previous.averageDurationMinutes();
+            values.put("prevDuration", ReportText.duration(previous.averageDurationMinutes()));
             if (Math.abs(diff) >= SLEEP_CHANGE_THRESHOLD_MINUTES) {
                 values.put("diff", ReportText.duration(Math.abs(diff)));
                 feedback.add(feedback(diff > 0 ? Template.SLEEP_LONGER : Template.SLEEP_SHORTER, values));
+            } else {
+                // 15분 미만 차이는 '비슷해요' (report.md: 수면 15분 미만이면 비슷)
+                feedback.add(feedback(Template.SLEEP_SIMILAR, values));
             }
         }
         return feedback;
@@ -269,7 +274,7 @@ public final class ReportFeedbackRules {
      * 1위가 1일뿐이거나 4개 이상 동률이면 이름을 나열하지 않는다 (화면 그리드가 분포를 보여줌)
      */
     private static Template moodTopTemplate(List<MoodCount> tops) {
-        if (tops.get(0).days() <= 1 || tops.size() >= 4) {
+        if (MoodStats.isEvenlyDistributed(tops)) {
             return Template.MOOD_EVEN;
         }
         return switch (tops.size()) {

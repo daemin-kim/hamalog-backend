@@ -79,4 +79,15 @@ public record MoodStats(
         int topDays = ranking.get(0).days();
         return ranking.stream().filter(count -> count.days() == topDays).toList();
     }
+
+    /**
+     * 기분이 '고르게' 기록됐는지 — 1위가 1일뿐이거나 4개 이상 동률. 문장·화면이 같은 판정을 쓴다.
+     */
+    public boolean isEvenlyDistributed() {
+        return isEvenlyDistributed(topMoods());
+    }
+
+    public static boolean isEvenlyDistributed(List<MoodCount> tops) {
+        return !tops.isEmpty() && (tops.get(0).days() <= 1 || tops.size() >= 4);
+    }
 }

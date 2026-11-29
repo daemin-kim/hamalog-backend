@@ -331,17 +331,17 @@ public class MedicationScheduleController {
             @RequestPart("image") @ValidImage(maxSize = 5 * 1024 * 1024) MultipartFile image,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        // 기존 이미지 삭제
-        String oldImagePath = medicationScheduleService.getScheduleImagePath(medicationScheduleId);
-        if (oldImagePath != null && !oldImagePath.isBlank()) {
-            fileStorageService.delete(oldImagePath);
-        }
-
-        // 새 이미지 저장
+        // 순서: 새 파일 검증·저장 → DB 갱신 → (커밋 후) 이전 파일 삭제.
+        // 어느 단계가 실패해도 DB 는 이전 사진을 가리키고 그 파일은 남는다 (새 파일만 정리).
         String newImagePath = fileStorageService.save(image);
-
-        MedicationSchedule updatedSchedule = medicationScheduleService.updateScheduleImage(medicationScheduleId, newImagePath);
-        return ResponseEntity.ok(toResponse(updatedSchedule));
+        try {
+            MedicationSchedule updatedSchedule =
+                    medicationScheduleService.updateScheduleImage(medicationScheduleId, newImagePath);
+            return ResponseEntity.ok(toResponse(updatedSchedule));
+        } catch (RuntimeException e) {
+            fileStorageService.delete(newImagePath);
+            throw e;
+        }
     }
 
     @Operation(summary = "복약 스케줄 이미지 삭제",
@@ -361,12 +361,7 @@ public class MedicationScheduleController {
             @PathVariable("medication-schedule-id") Long medicationScheduleId,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        // 기존 이미지 삭제
-        String imagePath = medicationScheduleService.getScheduleImagePath(medicationScheduleId);
-        if (imagePath != null && !imagePath.isBlank()) {
-            fileStorageService.delete(imagePath);
-        }
-
+        // 파일은 DB 에서 사진을 뺀 변경이 커밋된 뒤에 지운다 (서비스)
         medicationScheduleService.removeScheduleImage(medicationScheduleId);
         return ResponseEntity.noContent().build();
     }
@@ -422,9 +417,20 @@ public class MedicationScheduleController {
      */
     private String copyImageFromOwnSchedule(Long sourceScheduleId, UserDetails userDetails) {
         if (userDetails == null || !medicationScheduleService.isOwnerOfSchedule(sourceScheduleId, userDetails.getUsername())) {
-            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.FORBIDDEN);
         }
         String sourceImage = medicationScheduleService.getScheduleImagePath(sourceScheduleId);
-        return (sourceImage == null || sourceImage.isBlank()) ? null : fileStorageService.copy(sourceImage);
+        if (sourceImage == null || sourceImage.isBlank()) {
+            return null;
+        }
+        try {
+            return fileStorageService.copy(sourceImage);
+        } catch (CustomException e) {
+            if (e.getErrorCode() != ErrorCode.FILE_NOT_FOUND) {
+                throw e;
+            }
+            // 원본 파일이 없으면(디스크에서 사라짐) 사진 없이 등록한다
+            return null;
+        }
     }
 }

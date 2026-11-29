@@ -487,6 +487,68 @@ class FileStorageServiceTest {
                 .isInstanceOf(FileSaveFailException.class);
     }
 
+    @org.junit.jupiter.api.Nested
+    @DisplayName("deleteAfterCommit: DB 변경이 커밋된 뒤에만 파일 삭제")
+    class DeleteAfterCommit {
+
+        @org.junit.jupiter.api.AfterEach
+        void clearSynchronization() {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("트랜잭션이 커밋되면 지운다")
+        void deletesOnCommit() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+
+            fileStorageService.deleteAfterCommit("pill.png");
+            assertThat(file).exists();
+
+            org.springframework.transaction.support.TransactionSynchronizationUtils.triggerAfterCommit();
+            assertThat(file).doesNotExist();
+        }
+
+        @Test
+        @DisplayName("트랜잭션이 롤백되면 지우지 않는다 (DB 가 여전히 이 파일을 가리킴)")
+        void keepsOnRollback() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+
+            fileStorageService.deleteAfterCommit("pill.png");
+            org.springframework.transaction.support.TransactionSynchronizationUtils.invokeAfterCompletion(
+                    org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations(),
+                    org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+
+            assertThat(file).exists();
+        }
+
+        @Test
+        @DisplayName("트랜잭션 밖이면 바로 지우고, 이름이 없으면 아무것도 안 한다")
+        void deletesImmediatelyWithoutTransaction() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+
+            fileStorageService.deleteAfterCommit("pill.png");
+            fileStorageService.deleteAfterCommit(null);
+            fileStorageService.deleteAfterCommit(" ");
+
+            assertThat(file).doesNotExist();
+        }
+    }
+
+    @Test
+    @DisplayName("저장된 파일이 없으면 404 FILE_NOT_FOUND (예전 FILE_SAVE_FAIL)")
+    void getFile_Missing_NotFound() {
+        assertThatThrownBy(() -> fileStorageService.getFile("missing.png"))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FILE_NOT_FOUND);
+        assertThatThrownBy(() -> fileStorageService.copy("../etc/passwd"))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FILE_NOT_FOUND);
+    }
+
     @Test
     @DisplayName("Should validate file at maximum allowed size")
     void save_FileAtMaxSize_Success() throws IOException {

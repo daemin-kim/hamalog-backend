@@ -35,6 +35,11 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
     @Query("SELECT ms.medicationScheduleId FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
     List<Long> findIdsByMemberId(@Param("memberId") Long memberId);
 
+    // 회원 최종 삭제용: 지울 약 사진 파일 이름 (스케줄을 지우기 전에 모아 커밋 후 파일 삭제)
+    @Query("SELECT ms.imagePath FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId "
+            + "AND ms.imagePath IS NOT NULL AND ms.imagePath <> ''")
+    List<String> findImagePathsByMemberId(@Param("memberId") Long memberId);
+
     // Efficient batch delete for member deletion
     @Modifying
     @Query("DELETE FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")

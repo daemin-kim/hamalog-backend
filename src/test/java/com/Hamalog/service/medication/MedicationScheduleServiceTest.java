@@ -43,6 +43,9 @@ class MedicationScheduleServiceTest {
     @Mock
     private com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
+    @Mock
+    private FileStorageService fileStorageService;
+
     @InjectMocks
     private MedicationScheduleService medicationScheduleService;
 
@@ -252,6 +255,51 @@ class MedicationScheduleServiceTest {
         // then
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository).delete(mockSchedule);
+    }
+
+    @Test
+    @DisplayName("스케줄을 지우면 약 사진 파일도 커밋 후 지운다 (개인정보, 예전에는 디스크에 남음)")
+    void deleteMedicationSchedule_DeletesImageAfterCommit() {
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+        when(mockSchedule.getImagePath()).thenReturn("pill.png");
+
+        medicationScheduleService.deleteMedicationSchedule(1L);
+
+        org.mockito.InOrder order = inOrder(medicationScheduleRepository, fileStorageService);
+        order.verify(medicationScheduleRepository).delete(mockSchedule);
+        order.verify(fileStorageService).deleteAfterCommit("pill.png");
+        verify(fileStorageService, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("사진 교체: DB 를 새 경로로 바꾸고 이전 파일은 커밋 후 지운다 (바로 지우지 않음)")
+    void updateScheduleImage_DeletesOldFileAfterCommit() {
+        MedicationSchedule schedule = new MedicationSchedule(mockMember, "혈압약", null, null, null,
+                java.time.LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
+        schedule.updateImagePath("old.png");
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+        when(medicationScheduleRepository.save(schedule)).thenReturn(schedule);
+
+        MedicationSchedule updated = medicationScheduleService.updateScheduleImage(1L, "new.png");
+
+        assertThat(updated.getImagePath()).isEqualTo("new.png");
+        verify(fileStorageService).deleteAfterCommit("old.png");
+        verify(fileStorageService, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("사진 삭제: DB 에서 빼고 파일은 커밋 후 지운다")
+    void removeScheduleImage_DeletesFileAfterCommit() {
+        MedicationSchedule schedule = new MedicationSchedule(mockMember, "혈압약", null, null, null,
+                java.time.LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
+        schedule.updateImagePath("old.png");
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+        when(medicationScheduleRepository.save(schedule)).thenReturn(schedule);
+
+        medicationScheduleService.removeScheduleImage(1L);
+
+        assertThat(schedule.hasImage()).isFalse();
+        verify(fileStorageService).deleteAfterCommit("old.png");
     }
 
     @Test

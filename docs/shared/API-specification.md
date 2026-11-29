@@ -524,6 +524,11 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 이미지 조회 | `/medication-schedule/{id}/image` | `GET` | 없으면 404 |
 | 이미지 수정 | `/medication-schedule/{id}/image` | `PUT` | 이미지 교체 |
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
+
+- **사진 파일 정리**: 스케줄 삭제·사진 삭제·회원 최종 삭제 때 서버의 사진 파일도 지운다 (DB 변경이 커밋된 뒤).
+- **사진 교체**(`PUT .../image`)는 새 파일을 먼저 검증·저장하고 DB 를 바꾼 뒤 이전 파일을 지운다. 새 파일이 거절되면
+  (`400 INVALID_FILE_TYPE`·`413 FILE_SIZE_EXCEEDED`) 이전 사진이 그대로 남는다 (예전에는 이전 파일부터 지워 사진이 사라졌다).
+- 사진 조회에서 파일이 없으면 `404` (`FILE_NOT_FOUND`).
 | 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 |
 | 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
 | 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |

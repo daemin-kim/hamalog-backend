@@ -56,6 +56,7 @@ class MemberDataPurgeServiceTest {
     @Mock private MedicationRecordRepository medicationRecordRepository;
     @Mock private MedicationTimeRepository medicationTimeRepository;
     @Mock private MedicationScheduleRepository medicationScheduleRepository;
+    @Mock private com.Hamalog.service.medication.FileStorageService fileStorageService;
 
     @InjectMocks
     private MemberDataPurgeService service;
@@ -91,6 +92,24 @@ class MemberDataPurgeServiceTest {
         verify(hamaMemberDataService).deleteAllByMemberId(1L);
         verify(sleepRecordRepository).deleteByMemberId(1L);
         verify(moodDiaryRepository).deleteByMember_MemberId(1L);
+    }
+
+    @Test
+    @DisplayName("약 사진 파일은 스케줄을 지우기 전에 경로를 모아 두고, 스케줄을 지운 뒤 커밋 후 삭제로 등록한다")
+    void purgeDeletesImageFilesAfterCommit() {
+        Member member = Member.builder().memberId(4L).loginId("photo@example.com").build();
+        when(memberRepository.findById(4L)).thenReturn(Optional.of(member));
+        when(medicationScheduleRepository.findIdsByMemberId(4L)).thenReturn(List.of(40L, 41L));
+        when(medicationScheduleRepository.findImagePathsByMemberId(4L)).thenReturn(List.of("a.png", "b.jpg"));
+
+        service.purge(4L);
+
+        InOrder order = inOrder(medicationScheduleRepository, fileStorageService);
+        order.verify(medicationScheduleRepository).findImagePathsByMemberId(4L);
+        order.verify(medicationScheduleRepository).deleteByMemberId(4L);
+        order.verify(fileStorageService).deleteAfterCommit("a.png");
+        order.verify(fileStorageService).deleteAfterCommit("b.jpg");
+        verify(fileStorageService, never()).delete(any());
     }
 
     @Test

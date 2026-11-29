@@ -12,6 +12,8 @@ import java.util.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -309,6 +311,32 @@ public class FileStorageService {
             log.error("Failed to copy file: {}", sourceFileName, e);
             throw new FileSaveFailException(e);
         }
+    }
+
+    /**
+     * DB 변경이 커밋된 뒤에 파일을 지운다 (스케줄 삭제·사진 교체·사진 삭제·회원 최종 삭제).
+     *
+     * <p>먼저 지우고 DB 변경이 롤백되면 DB 가 없는 파일을 가리키게 되므로, 트랜잭션 안이면 커밋 후로 미룬다.
+     * 롤백되면 지우지 않는다. 트랜잭션 밖에서 부르면 바로 지운다. 지우기 실패는 로그만 남긴다 (고아 파일, 데이터는 정상).
+     */
+    public void deleteAfterCommit(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            delete(fileName);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    delete(fileName);
+                } catch (RuntimeException e) {
+                    log.warn("Failed to delete file after commit: {}", fileName, e);
+                }
+            }
+        });
     }
 
     public boolean delete(String fileName) {

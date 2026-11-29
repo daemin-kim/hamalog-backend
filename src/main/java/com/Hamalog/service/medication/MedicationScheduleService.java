@@ -34,6 +34,7 @@ public class MedicationScheduleService {
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final java.time.Clock clock;
     private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
+    private final FileStorageService fileStorageService;
 
     @Transactional(readOnly = true)
     public List<MedicationSchedule> getMedicationSchedules(Long memberId) {
@@ -201,9 +202,13 @@ public class MedicationScheduleService {
 
         MedicationSchedule medicationSchedule = getMedicationSchedule(medicationScheduleId);
 
+        String imagePath = medicationSchedule.getImagePath();
+
         // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
         scheduleGroupLinkRepository.deleteByScheduleId(medicationSchedule.getMedicationScheduleId());
         medicationScheduleRepository.delete(medicationSchedule);
+        // 약 사진(개인 건강 정보)도 지운다. 삭제가 커밋된 뒤에 (롤백되면 사진은 그대로)
+        fileStorageService.deleteAfterCommit(imagePath);
     }
 
     // ========== Private Validation Methods ==========
@@ -330,23 +335,33 @@ public class MedicationScheduleService {
     }
 
     /**
-     * 복약 스케줄 이미지 업데이트
+     * 복약 스케줄 사진 교체. 새 파일은 호출 전에 검증·저장돼 있어야 한다 (FileStorageService.save).
+     * 이전 사진 파일은 DB 변경이 커밋된 뒤에 지운다 - 실패하면 DB 는 이전 사진을 그대로 가리키고 파일도 남는다.
+     * (예전에는 이전 파일을 먼저 지우고 새 파일을 저장해, 새 파일 검증·저장이 실패하면 DB 가 지워진 파일을 가리켰다)
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule updateScheduleImage(Long scheduleId, String imagePath) {
         MedicationSchedule schedule = getMedicationSchedule(scheduleId);
+        String oldImagePath = schedule.getImagePath();
         schedule.updateImagePath(imagePath);
-        return medicationScheduleRepository.save(schedule);
+        MedicationSchedule saved = medicationScheduleRepository.save(schedule);
+        if (oldImagePath != null && !oldImagePath.equals(imagePath)) {
+            fileStorageService.deleteAfterCommit(oldImagePath);
+        }
+        return saved;
     }
 
     /**
-     * 복약 스케줄 이미지 삭제
+     * 복약 스케줄 사진 삭제. 파일은 DB 변경이 커밋된 뒤에 지운다.
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule removeScheduleImage(Long scheduleId) {
         MedicationSchedule schedule = getMedicationSchedule(scheduleId);
+        String oldImagePath = schedule.getImagePath();
         schedule.removeImage();
-        return medicationScheduleRepository.save(schedule);
+        MedicationSchedule saved = medicationScheduleRepository.save(schedule);
+        fileStorageService.deleteAfterCommit(oldImagePath);
+        return saved;
     }
 
     /**

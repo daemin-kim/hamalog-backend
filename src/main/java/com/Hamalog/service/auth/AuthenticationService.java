@@ -51,14 +51,28 @@ public class AuthenticationService {
         Member member = memberRepository.findByLoginId(loginId)
             .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
 
-        // AccessToken 생성
-        String accessToken = jwtTokenProvider.createToken(authentication.getName(), member.getMemberId(), null);
+        // JWT subject 는 인증된 주체 이름(= 저장된 loginId)을 쓴다
+        return issueLoginTokens(member, authentication.getName());
+    }
 
-        // RefreshToken 생성
+    /**
+     * 인증을 마친 회원에게 AccessToken·RefreshToken 을 발급합니다.
+     * 이메일 로그인과 카카오 앱 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
+     *
+     * @param member 인증된 회원
+     * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간, 회원 ID)
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public LoginResponse issueLoginTokens(Member member) {
+        return issueLoginTokens(member, member.getLoginId());
+    }
+
+    private LoginResponse issueLoginTokens(Member member, String subject) {
+        String accessToken = jwtTokenProvider.createToken(subject, member.getMemberId(), null);
         var refreshToken = refreshTokenService.createRefreshToken(member.getMemberId());
 
         log.info("[AUTH] User logged in - loginId: {}, memberId: {}",
-            SensitiveDataMasker.maskEmail(loginId),
+            SensitiveDataMasker.maskEmail(member.getLoginId()),
             SensitiveDataMasker.maskUserId(member.getMemberId()));
 
         return new LoginResponse(

@@ -70,6 +70,12 @@ public enum ErrorCode {
     OAUTH2_STATE_VALIDATION_FAILED("CSRF_VALIDATION_FAILED", "CSRF 검증에 실패했습니다."),
     OAUTH2_AUTHORIZATION_FAILED("AUTHORIZATION_FAILED", "OAuth2 인증에 실패했습니다."),
 
+    // ===== 계정·약관 동의·카카오 앱 로그인 (2026-11 추가, HTTP 상태는 GlobalExceptionHandler 에서 함께 지정) =====
+    KAKAO_TOKEN_INVALID("KAKAO_TOKEN_INVALID", "카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
+    KAKAO_API_ERROR("KAKAO_API_ERROR", "카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    KAKAO_LOGIN_NOT_CONFIGURED("KAKAO_LOGIN_NOT_CONFIGURED", "카카오 로그인 설정이 완료되지 않았습니다."),
+    // ===== (계정·약관 동의·카카오 앱 로그인 끝) =====
+
     // Validation Errors
     BAD_REQUEST("BAD_REQUEST", "잘못된 요청입니다."),
     INVALID_INPUT("INVALID_INPUT", "입력값이 유효하지 않습니다."),

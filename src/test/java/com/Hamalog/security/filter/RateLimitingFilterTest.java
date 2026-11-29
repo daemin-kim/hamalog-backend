@@ -103,6 +103,26 @@ class RateLimitingFilterTest {
         verify(filterChain, never()).doFilter(request, response);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/oauth2/kakao/token"})
+    @DisplayName("로그인 계열 엔드포인트는 /auth/login 과 같은 인증 한도로 제한된다")
+    void doFilterInternal_LoginLikeEndpoints_UseAuthLimit(String uri) throws ServletException, IOException {
+        // given
+        when(request.getRequestURI()).thenReturn(uri);
+        when(response.getWriter()).thenReturn(printWriter);
+        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        // when
+        rateLimitingFilter.doFilterInternal(request, response, filterChain);
+
+        // then
+        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
+        verify(rateLimitingService, never()).tryConsumeApiRequest(anyString());
+        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+        verify(filterChain, never()).doFilter(request, response);
+    }
+
     @Test
     @DisplayName("보호된 엔드포인트 요청 허용 시 필터 통과")
     void doFilterInternal_ProtectedEndpointAllowed_PassesFilter() throws ServletException, IOException {

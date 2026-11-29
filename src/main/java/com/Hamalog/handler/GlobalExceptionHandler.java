@@ -402,6 +402,10 @@ public class GlobalExceptionHandler {
                  DIARY_ALREADY_EXISTS, DUPLICATE_MEDICATION_RECORD -> HttpStatus.CONFLICT;
             case EXTERNAL_API_TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
             case FILE_SIZE_EXCEEDED -> HttpStatus.PAYLOAD_TOO_LARGE;
+            // 계정·약관 동의·카카오 앱 로그인
+            case KAKAO_TOKEN_INVALID -> HttpStatus.UNAUTHORIZED;
+            case KAKAO_API_ERROR -> HttpStatus.BAD_GATEWAY;
+            case KAKAO_LOGIN_NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
             default -> HttpStatus.BAD_REQUEST;
         };
     }

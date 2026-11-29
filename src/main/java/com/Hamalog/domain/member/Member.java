@@ -19,6 +19,11 @@ import lombok.*;
 @EqualsAndHashCode(of = "memberId")
 @ToString(exclude = "password")
 public class Member {
+
+    /** 2026-11 이전 카카오 가입자에게 넣던 가짜 값 ({@link #normalizeKakaoAccount()} 에서 정리) */
+    private static final String LEGACY_KAKAO_PLACEHOLDER_PHONE = "01012345678";
+    private static final LocalDate LEGACY_KAKAO_PLACEHOLDER_BIRTH = LocalDate.of(2000, 1, 1);
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "member_id")
@@ -31,11 +36,17 @@ public class Member {
     @Column(nullable = false, length = 60)
     private String password;
 
-    @Column(length = 15, nullable = false)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_type", nullable = false, length = 10)
+    @Builder.Default
+    private AccountType accountType = AccountType.EMAIL;
+
+    // 이름·휴대폰·생년월일은 이메일 가입에서만 필수 (SignupRequest 에서 검증). 카카오 가입자는 받지 않으므로 null.
+    @Column(length = 15)
     @Size(max = 15, message = "{member.name.size}")
     private String name;
 
-    @Column(name = "phone_number", length = 255, nullable = false)
+    @Column(name = "phone_number", length = 255)
     @Pattern(regexp = "^010\\d{8}$", message = "{member.phoneNumber.pattern}")
     @Convert(converter = EncryptedStringConverter.class)
     private String phoneNumber;
@@ -45,7 +56,7 @@ public class Member {
     @Size(max = 10, message = "{member.nickname.size}")
     private String nickName;
 
-    @Column(name = "birthday", nullable = false, length = 255)
+    @Column(name = "birthday", length = 255)
     @Convert(converter = EncryptedLocalDateConverter.class)
     private LocalDate birth;
 
@@ -88,6 +99,22 @@ public class Member {
      */
     public void changePassword(String encodedPassword) {
         this.password = encodedPassword;
+    }
+
+    /**
+     * 카카오 계정 정보 정리 (카카오 로그인 때마다 호출, 여러 번 불러도 결과가 같다)
+     *
+     * <p>2026-11 이전에 만들어진 카카오 회원에는 계정 종류 컬럼이 없었고, 필수값을 채우려고
+     * 가짜 전화번호(01012345678)·생년월일(2000-01-01)과 닉네임을 복사한 이름이 들어 있다.
+     * 가짜 값이 그대로 남아 있으면 셋 다 지운다 (실제 값으로 바꾼 회원은 건드리지 않는다).
+     */
+    public void normalizeKakaoAccount() {
+        this.accountType = AccountType.KAKAO;
+        if (LEGACY_KAKAO_PLACEHOLDER_PHONE.equals(phoneNumber) && LEGACY_KAKAO_PLACEHOLDER_BIRTH.equals(birth)) {
+            this.name = null;
+            this.phoneNumber = null;
+            this.birth = null;
+        }
     }
 
     public boolean isDeletionScheduled() {

@@ -66,15 +66,20 @@ class MemberControllerTest {
         objectMapper = new ObjectMapper();
         objectMapper.findAndRegisterModules();
 
-        mockProfileResponse = new MemberProfileResponse(
-                1L,
-                "test@example.com",
-                "테스트 사용자",
-                "테스트닉네임",
-                "01012345678",
-                LocalDate.of(1990, 1, 1),
-                LocalDateTime.now()
-        );
+        mockProfileResponse = profileResponse("테스트 사용자", "테스트닉네임", "01012345678");
+    }
+
+    private static MemberProfileResponse profileResponse(String name, String nickName, String phoneNumber) {
+        Member member = Member.builder()
+                .memberId(1L)
+                .loginId("test@example.com")
+                .name(name)
+                .nickName(nickName)
+                .phoneNumber(phoneNumber)
+                .birth(LocalDate.of(1990, 1, 1))
+                .createdAt(LocalDateTime.now())
+                .build();
+        return MemberProfileResponse.from(member);
     }
 
     private static class MockCustomUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
@@ -111,7 +116,8 @@ class MemberControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.memberId").value(1))
                     .andExpect(jsonPath("$.loginId").value("test@example.com"))
-                    .andExpect(jsonPath("$.name").value("테스트 사용자"));
+                    .andExpect(jsonPath("$.name").value("테스트 사용자"))
+                    .andExpect(jsonPath("$.accountType").value("EMAIL"));
 
             verify(memberProfileService).getProfile(1L);
         }
@@ -131,15 +137,7 @@ class MemberControllerTest {
                     null
             );
 
-            MemberProfileResponse updatedResponse = new MemberProfileResponse(
-                    1L,
-                    "test@example.com",
-                    "수정된 사용자",
-                    "수정닉네임",
-                    "01098765432",
-                    LocalDate.of(1990, 1, 1),
-                    LocalDateTime.now()
-            );
+            MemberProfileResponse updatedResponse = profileResponse("수정된 사용자", "수정닉네임", "01098765432");
 
             when(memberProfileService.updateProfile(eq(1L), any(ProfileUpdateRequest.class)))
                     .thenReturn(updatedResponse);

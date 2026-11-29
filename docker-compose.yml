@@ -69,6 +69,7 @@ services:
       - KAKAO_CLIENT_ID=${KAKAO_CLIENT_ID}
       - KAKAO_CLIENT_SECRET=${KAKAO_CLIENT_SECRET}
       - KAKAO_REDIRECT_URI=${KAKAO_REDIRECT_URI}
+      - KAKAO_APP_ID=${KAKAO_APP_ID:-}
       - FRONTEND_URL=${FRONTEND_URL:-https://api.hamalog.shop}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://api.hamalog.shop,http://localhost:3000}
       # JVM options can be overridden here if needed

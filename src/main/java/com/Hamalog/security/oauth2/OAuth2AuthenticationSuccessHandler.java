@@ -5,6 +5,7 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.jwt.JwtTokenProvider;
+import com.Hamalog.service.oauth2.KakaoMemberService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -117,7 +118,7 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
                 loginId = authentication.getName();
             } else {
                 long kakaoId = ((Number) idObj).longValue();
-                loginId = "kakao_" + kakaoId + "@oauth2.internal";
+                loginId = KakaoMemberService.toLoginId(kakaoId);
             }
         } else {
             loginId = authentication.getName();
@@ -132,7 +133,8 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
         tokenCookie.setHttpOnly(true);
         tokenCookie.setSecure(true);
         tokenCookie.setPath("/");
-        tokenCookie.setMaxAge(3600);
+        // 쿠키 수명은 JWT 수명과 같게 둔다 (예전엔 3600초 고정이라 만료된 토큰이 30분 더 남았다)
+        tokenCookie.setMaxAge((int) jwtTokenProvider.getAccessTokenValiditySeconds());
         tokenCookie.setAttribute("SameSite", "Strict");
         response.addCookie(tokenCookie);
 

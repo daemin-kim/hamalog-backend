@@ -132,11 +132,12 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(oAuth2User.getAttributes()).thenReturn(attributes);
         when(memberRepository.findByLoginId(loginId)).thenReturn(java.util.Optional.of(member));
         when(jwtTokenProvider.createToken(loginId, member.getMemberId(), null)).thenReturn(testToken);
+        when(jwtTokenProvider.getAccessTokenValiditySeconds()).thenReturn(1800L);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
 
-        // then
+        // then: 쿠키 수명 = JWT 수명 (예전 3600초 고정 → 만료된 토큰이 쿠키에 30분 더 남던 문제)
         verify(jwtTokenProvider).createToken(loginId, member.getMemberId(), null);
         verify(response).addCookie(argThat(cookie ->
             cookie.getName().equals("auth_token") &&
@@ -144,7 +145,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
             cookie.isHttpOnly() &&
             cookie.getSecure() &&
             cookie.getPath().equals("/") &&
-            cookie.getMaxAge() == 3600
+            cookie.getMaxAge() == 1800
         ));
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
@@ -266,6 +267,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(oAuth2User.getAttributes()).thenReturn(Map.of("id", 12345L));
         when(memberRepository.findByLoginId(loginId)).thenReturn(java.util.Optional.of(member));
         when(jwtTokenProvider.createToken(loginId, member.getMemberId(), null)).thenReturn(testToken);
+        when(jwtTokenProvider.getAccessTokenValiditySeconds()).thenReturn(1800L);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
@@ -277,7 +279,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
             assertTrue(cookie.isHttpOnly());
             assertTrue(cookie.getSecure());
             assertEquals("/", cookie.getPath());
-            assertEquals(3600, cookie.getMaxAge());
+            assertEquals(1800, cookie.getMaxAge());
             return true;
         }));
     }

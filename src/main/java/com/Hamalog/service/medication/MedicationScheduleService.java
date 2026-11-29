@@ -74,6 +74,20 @@ public class MedicationScheduleService {
                 .orElse(false);
     }
 
+    /**
+     * 스케줄이 이 회원 것인지 (없는 스케줄이면 false). 컨트롤러가 회원 ID(@CurrentMemberId)로 직접 확인할 때 쓴다
+     * (예: '기존 약에서 가져오기' 사진 복사 원본). {@link RequireResourceOwnership} 이 붙지 않아야 한다 (위와 같은 까닭).
+     */
+    @Transactional(readOnly = true)
+    public boolean isOwnedByMember(Long medicationScheduleId, Long memberId) {
+        if (medicationScheduleId == null || memberId == null) {
+            return false;
+        }
+        return medicationScheduleRepository.findById(medicationScheduleId)
+                .map(schedule -> memberId.equals(schedule.getMember().getMemberId()))
+                .orElse(false);
+    }
+
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
             paramName = "medicationScheduleId",
@@ -88,25 +102,21 @@ public class MedicationScheduleService {
                 .orElseThrow(MedicationScheduleNotFoundException::new);
     }
 
-    @Transactional(rollbackFor = {Exception.class})
-    public MedicationSchedule createMedicationSchedule(
-            MedicationScheduleCreateRequest medicationScheduleCreateRequest
-    ) {
-        return createMedicationSchedule(medicationScheduleCreateRequest, null);
-    }
-
     /**
-     * 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
+     * 회원의 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
+     *
+     * @param memberId 스케줄을 가질 회원 (요청이면 인증 주체 — 요청 본문의 옛 memberId 는 쓰지 않는다)
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule createMedicationSchedule(
+            Long memberId,
             MedicationScheduleCreateRequest medicationScheduleCreateRequest,
             String imagePath
     ) {
         // 입력값 검증
         validateMedicationScheduleRequest(medicationScheduleCreateRequest);
 
-        Member member = memberRepository.findById(medicationScheduleCreateRequest.memberId())
+        Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
 
         // 비즈니스 로직 검증
@@ -229,10 +239,6 @@ public class MedicationScheduleService {
     private void validateMedicationScheduleRequest(MedicationScheduleCreateRequest request) {
         if (request == null) {
             throw new InvalidInputException(ErrorCode.BAD_REQUEST);
-        }
-
-        if (request.memberId() == null || request.memberId() <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
         }
 
         if (request.name() == null || request.name().trim().isEmpty()) {

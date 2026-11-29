@@ -61,8 +61,8 @@ class MedicationScheduleCreateRequestTest {
 
     // MemberId validation tests
     @Test
-    @DisplayName("Should fail validation when memberId is null")
-    void validation_WithNullMemberId_ShouldFailValidation() {
+    @DisplayName("memberId 는 생략할 수 있다 (회원은 토큰으로 정함, 옛 앱 호환용 필드)")
+    void validation_WithNullMemberId_ShouldPass() {
         // given
         MedicationScheduleCreateRequest request = createValidRequestBuilder()
                 .memberId(null)
@@ -72,8 +72,7 @@ class MedicationScheduleCreateRequestTest {
         Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
 
         // then
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
-        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("memberId"));
+        assertThat(violations).isEmpty();
     }
 
     // Name validation tests

@@ -10,7 +10,8 @@ import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.RequestedMemberIds;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.sideEffect.RecentSideEffectService;
 import com.Hamalog.service.sideEffect.SideEffectCatalogService;
@@ -31,7 +32,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Side Effect API", description = "증상(부작용) 목록·직접 입력·최근 증상·기록 API")
@@ -55,10 +55,8 @@ public class SideEffectController {
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content)
     })
     @GetMapping("/catalog")
-    public ResponseEntity<SideEffectCatalogResponse> getCatalog(
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+    public ResponseEntity<SideEffectCatalogResponse> getCatalog(@CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(sideEffectCatalogService.getCatalog(memberId));
     }
 
@@ -78,9 +76,8 @@ public class SideEffectController {
     @PostMapping("/custom")
     public ResponseEntity<CustomSideEffectResponse> createCustomSideEffect(
             @Valid @RequestBody CustomSideEffectCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         CustomSideEffectResponse response = sideEffectCatalogService.createCustomSideEffect(memberId, request);
         HttpStatus status = response.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(response);
@@ -92,18 +89,17 @@ public class SideEffectController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "조회 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "userId 를 보냈는데 토큰 회원과 다름", content = @Content)
+            @ApiResponse(responseCode = "403", description = "옛 userId 를 보냈는데 토큰 회원과 다름", content = @Content)
     })
     @GetMapping("/recent")
     public ResponseEntity<List<RecentSideEffectResponse>> getRecentSideEffects(
-            @Parameter(in = ParameterIn.QUERY, description = "(호환용, 생략 권장) 토큰 회원 ID 와 같아야 함", example = "1")
+            @Parameter(in = ParameterIn.QUERY, deprecated = true,
+                    description = "(옛 앱 호환, 보내지 마세요) 보내면 토큰 회원 ID 와 같아야 함 (다르면 403). 앱이 뺀 뒤 없앱니다.",
+                    example = "1")
             @RequestParam(required = false) Long userId,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
-        if (userId != null && !userId.equals(memberId)) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
-        }
+        RequestedMemberIds.requireSelfOrAbsent(userId, memberId);
         return ResponseEntity.ok(recentSideEffectService.getRecentSideEffects(memberId));
     }
 
@@ -118,9 +114,8 @@ public class SideEffectController {
     public ResponseEntity<Void> hideRecentSideEffect(
             @Parameter(description = "숨길 증상 ID", required = true, example = "9", in = ParameterIn.PATH)
             @PathVariable("side-effect-id") Long sideEffectId,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         recentSideEffectService.hideFromRecent(memberId, sideEffectId);
         return ResponseEntity.noContent().build();
     }
@@ -139,16 +134,45 @@ public class SideEffectController {
     @PostMapping("/record")
     public ResponseEntity<SideEffectRecordResponse> createSideEffectRecord(
             @Valid @RequestBody SideEffectRecordRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         SideEffectRecordResponse response = sideEffectService.createSideEffectRecord(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @Operation(summary = "부작용 기록 목록 조회",
-            description = "회원의 부작용 기록 목록을 최신순으로 페이징하여 조회합니다. "
+    @Operation(summary = "내 증상 기록 목록 조회",
+            description = "로그인한 회원의 증상(부작용) 기록 목록을 최신순으로 페이징하여 조회합니다 (회원은 토큰으로 정함, "
+                    + "POST /side-effect/record 와 같은 컬렉션). "
                     + "date(하루) 또는 from·to(기간, 최대 366일)를 주면 그 기간(04:00 ~ 다음날 04:00 기준) 기록만 돌려줍니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "증상 기록 목록 조회 성공",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = SideEffectRecordListResponse.class))),
+            @ApiResponse(responseCode = "400",
+                    description = "date 와 from·to 를 함께 보냄, from·to 중 하나만 보냄, from > to, 366일 초과 (INVALID_QUERY_RANGE)"),
+            @ApiResponse(responseCode = "401", description = "인증 실패")
+    })
+    @GetMapping("/record")
+    public ResponseEntity<SideEffectRecordListResponse> getMySideEffectRecords(
+            @CurrentMemberId Long memberId,
+            @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
+            @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "페이지 크기 (최대 100)", example = "20")
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "(선택) 이 날짜(04:00 기준) 기록만 (yyyy-MM-dd)", example = "2026-11-29")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Parameter(description = "(선택) 기간 시작 날짜, to 와 함께 (yyyy-MM-dd)", example = "2026-11-23")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @Parameter(description = "(선택) 기간 끝 날짜, from 과 함께 (yyyy-MM-dd)", example = "2026-11-29")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+
+        return ResponseEntity.ok(sideEffectService.getSideEffectRecords(
+                memberId, page, size, SideEffectService.listRangeOf(date, from, to)));
+    }
+
+    @Operation(summary = "[옛 경로] 부작용 기록 목록 조회", deprecated = true,
+            description = "GET /side-effect/record 로 옮겨 주세요 (회원 ID 없이 토큰으로, 쿼리는 같음). "
+                    + "응답·소유권 검사는 그대로이며 앱이 옮긴 뒤 없앱니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "부작용 기록 목록 조회 성공",
                     content = @Content(mediaType = "application/json",
@@ -156,17 +180,18 @@ public class SideEffectController {
             @ApiResponse(responseCode = "400",
                     description = "date 와 from·to 를 함께 보냄, from·to 중 하나만 보냄, from > to, 366일 초과 (INVALID_QUERY_RANGE)"),
             @ApiResponse(responseCode = "401", description = "인증 실패"),
-            @ApiResponse(responseCode = "403", description = "권한 없음"),
+            @ApiResponse(responseCode = "403", description = "다른 회원의 ID"),
             @ApiResponse(responseCode = "404", description = "사용자를 찾을 수 없음")
     })
+    @Deprecated(since = "2026-11", forRemoval = true)
     @GetMapping("/list/{member-id}")
     @RequireResourceOwnership(
         resourceType = RequireResourceOwnership.ResourceType.MEMBER,
         paramName = "member-id",
         strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
     )
-    public ResponseEntity<SideEffectRecordListResponse> getSideEffectRecords(
-            @Parameter(description = "회원 ID", required = true, example = "1", in = ParameterIn.PATH)
+    public ResponseEntity<SideEffectRecordListResponse> getSideEffectRecordsByMemberPath(
+            @Parameter(description = "회원 ID (로그인한 회원과 같아야 함)", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("member-id") Long memberId,
             @Parameter(description = "페이지 번호 (0부터 시작)", example = "0")
             @RequestParam(defaultValue = "0") int page,
@@ -177,13 +202,10 @@ public class SideEffectController {
             @Parameter(description = "(선택) 기간 시작 날짜, to 와 함께 (yyyy-MM-dd)", example = "2026-11-23")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @Parameter(description = "(선택) 기간 끝 날짜, from 과 함께 (yyyy-MM-dd)", example = "2026-11-29")
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
 
-        validateMemberAccess(memberId, userDetails);
-        SideEffectRecordListResponse response = sideEffectService.getSideEffectRecords(
-                memberId, page, size, SideEffectService.listRangeOf(date, from, to));
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(sideEffectService.getSideEffectRecords(
+                memberId, page, size, SideEffectService.listRangeOf(date, from, to)));
     }
 
     @Operation(summary = "부작용 기록 상세 조회",
@@ -200,11 +222,13 @@ public class SideEffectController {
     public ResponseEntity<SideEffectRecordResponse> getSideEffectRecord(
             @Parameter(description = "부작용 기록 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("record-id") Long recordId,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
         SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(recordId);
-        // 소유권 검증
-        validateMemberAccess(response.memberId(), userDetails);
+        // 소유권 검증 - 남의 기록이면 403
+        if (!memberId.equals(response.memberId())) {
+            throw new CustomException(ErrorCode.FORBIDDEN);
+        }
         return ResponseEntity.ok(response);
     }
 
@@ -220,26 +244,10 @@ public class SideEffectController {
     public ResponseEntity<Void> deleteSideEffectRecord(
             @Parameter(description = "부작용 기록 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("record-id") Long recordId,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         sideEffectService.deleteSideEffectRecord(recordId, memberId);
         return ResponseEntity.noContent().build();
     }
 
-    private void validateMemberAccess(Long memberId, CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        if (!userDetails.getMember().getMemberId().equals(memberId)) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
-        }
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
-    }
 }

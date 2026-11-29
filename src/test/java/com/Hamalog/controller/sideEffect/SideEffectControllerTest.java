@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffectCategory;
 import com.Hamalog.dto.sideEffect.request.CustomSideEffectCreateRequest;
 import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest;
@@ -20,19 +19,21 @@ import com.Hamalog.dto.sideEffect.response.CustomSideEffectResponse;
 import com.Hamalog.dto.sideEffect.response.RecentSideEffectResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectCatalogResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectItemResponse;
+import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.sideEffect.SideEffectNotFoundException;
-import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.service.sideEffect.RecentSideEffectService;
 import com.Hamalog.service.sideEffect.SideEffectCatalogService;
 import com.Hamalog.service.sideEffect.SideEffectService;
+import com.Hamalog.support.TestPrincipals;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -41,16 +42,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.support.WebDataBinderFactory;
-import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.method.support.HandlerMethodArgumentResolver;
-import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
 
@@ -74,31 +68,18 @@ class SideEffectControllerTest {
     @InjectMocks
     private SideEffectController sideEffectController;
 
+    @AfterEach
+    void signOut() {
+        TestPrincipals.signOut();
+    }
+
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(sideEffectController)
-                .setCustomArgumentResolvers(new PrincipalResolver())
+                .setCustomArgumentResolvers(TestPrincipals.resolver())
                 .setHandlerExceptionResolvers(new SimpleExceptionResolver())
                 .build();
-    }
-
-    /** @AuthenticationPrincipal CustomUserDetails 에 회원 1 을 넣는다 */
-    private static class PrincipalResolver implements HandlerMethodArgumentResolver {
-        @Override
-        public boolean supportsParameter(MethodParameter parameter) {
-            return parameter.hasParameterAnnotation(AuthenticationPrincipal.class);
-        }
-
-        @Override
-        public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-                                      NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-            Member member = Member.builder()
-                    .loginId("me@hamalog.com").password("pw").name("나").nickName("나")
-                    .phoneNumber("01000000000").birth(LocalDate.of(1990, 1, 1)).createdAt(LocalDateTime.now())
-                    .build();
-            ReflectionTestUtils.setField(member, "memberId", MEMBER_ID);
-            return new CustomUserDetails(member);
-        }
+        TestPrincipals.signIn(TestPrincipals.principal(MEMBER_ID, "me@hamalog.com", null));
     }
 
     /** 운영 GlobalExceptionHandler 와 같은 상태 코드만 흉내 낸다 */
@@ -311,6 +292,58 @@ class SideEffectControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"sideEffects\":[{\"sideEffectId\":9,\"degree\":1},{\"sideEffectId\":9,\"degree\":2}]}"))
                     .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Nested
+    @DisplayName("GET /side-effect/record (새 목록 경로) · /side-effect/list/{member-id} (옛 경로)")
+    class ListRecords {
+
+        private final SideEffectRecordListResponse empty = new SideEffectRecordListResponse(List.of(), 0, 0, 20, false, false);
+
+        @Test
+        @DisplayName("성공: 토큰 회원의 목록, date 를 하루 구간으로 넘긴다")
+        void principalPath() throws Exception {
+            when(sideEffectService.getSideEffectRecords(MEMBER_ID, 0, 20,
+                    com.Hamalog.domain.activity.LogicalDateRange.single(LocalDate.of(2026, 11, 29)))).thenReturn(empty);
+
+            mockMvc.perform(get("/side-effect/record").param("date", "2026-11-29"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.records").isArray());
+        }
+
+        @Test
+        @DisplayName("실패: date 와 from·to 를 섞으면 400 (새 경로도 같은 규칙)")
+        void principalPath_InvalidRange() throws Exception {
+            mockMvc.perform(get("/side-effect/record")
+                            .param("date", "2026-11-29").param("from", "2026-11-01").param("to", "2026-11-29"))
+                    .andExpect(status().isBadRequest());
+            verifyNoInteractions(sideEffectService);
+        }
+
+        @Test
+        @DisplayName("옛 경로도 같은 서비스를 같은 인자로 부른다 (별칭)")
+        void legacyAlias() throws Exception {
+            when(sideEffectService.getSideEffectRecords(MEMBER_ID, 1, 10, null)).thenReturn(empty);
+
+            mockMvc.perform(get("/side-effect/list/{member-id}", MEMBER_ID).param("page", "1").param("size", "10"))
+                    .andExpect(status().isOk());
+            verify(sideEffectService).getSideEffectRecords(MEMBER_ID, 1, 10, null);
+        }
+    }
+
+    @Nested
+    @DisplayName("GET /side-effect/{record-id}")
+    class GetRecord {
+
+        @Test
+        @DisplayName("실패: 남의 기록이면 403")
+        void otherMembersRecord() throws Exception {
+            when(sideEffectService.getSideEffectRecord(5L))
+                    .thenReturn(new SideEffectRecordResponse(5L, 2L, LocalDateTime.of(2026, 11, 29, 9, 0), List.of()));
+
+            mockMvc.perform(get("/side-effect/{record-id}", 5L))
+                    .andExpect(status().isForbidden());
         }
     }
 }

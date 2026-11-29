@@ -184,29 +184,46 @@ class MedicationScheduleServiceTest {
     @DisplayName("Should create medication schedule successfully")
     void createMedicationSchedule_WithValidRequest_ShouldCreate() {
         // given
-        when(memberRepository.findById(createRequest.memberId())).thenReturn(Optional.of(mockMember));
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
         when(medicationScheduleRepository.save(any(MedicationSchedule.class))).thenReturn(mockSchedule);
 
         // when
-        MedicationSchedule result = medicationScheduleService.createMedicationSchedule(createRequest);
+        MedicationSchedule result = medicationScheduleService.createMedicationSchedule(1L, createRequest, null);
 
         // then
         assertThat(result).isEqualTo(mockSchedule);
-        verify(memberRepository).findById(createRequest.memberId());
+        verify(memberRepository).findById(1L);
         verify(medicationScheduleRepository).save(any(MedicationSchedule.class));
+    }
+
+    @Test
+    @DisplayName("등록: 요청 본문의 옛 memberId 는 쓰지 않고 인자로 받은 회원(토큰)으로 만든다")
+    void createMedicationSchedule_IgnoresRequestMemberId() {
+        // given - 본문 memberId 는 비어 있다 (새 앱)
+        MedicationScheduleCreateRequest withoutMemberId = new MedicationScheduleCreateRequest(
+                null, "Test Medicine", null, null, null, createRequest.startOfAd(), 30, 3, AlarmType.SOUND);
+        when(memberRepository.findById(5L)).thenReturn(Optional.of(mockMember));
+        when(medicationScheduleRepository.save(any(MedicationSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // when
+        MedicationSchedule result = medicationScheduleService.createMedicationSchedule(5L, withoutMemberId, null);
+
+        // then
+        assertThat(result.getMember()).isSameAs(mockMember);
+        verify(memberRepository).findById(5L);
     }
 
     @Test
     @DisplayName("Should throw exception when member not found during creation")
     void createMedicationSchedule_WithInvalidMemberId_ShouldThrowException() {
         // given
-        when(memberRepository.findById(createRequest.memberId())).thenReturn(Optional.empty());
+        when(memberRepository.findById(1L)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationScheduleService.createMedicationSchedule(createRequest))
+        assertThatThrownBy(() -> medicationScheduleService.createMedicationSchedule(1L, createRequest, null))
                 .isInstanceOf(MemberNotFoundException.class);
-        
-        verify(memberRepository).findById(createRequest.memberId());
+
+        verify(memberRepository).findById(1L);
         verify(medicationScheduleRepository, never()).save(any());
     }
 

@@ -2,11 +2,19 @@ package com.Hamalog.dto.medication.request;
 
 import com.Hamalog.domain.medication.AlarmType;
 import com.Hamalog.validation.MaxGraphemes;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
 
+/**
+ * 복약 스케줄 등록 요청 (multipart 의 data 파트). 회원은 토큰으로 정한다.
+ *
+ * @param memberId (옛 앱 호환, 생략 권장) 보내면 로그인한 회원과 같아야 하고(다르면 403) 값은 쓰지 않는다
+ */
 public record MedicationScheduleCreateRequest(
-        @NotNull(message = "{medicationSchedule.memberId.notNull}") Long memberId,
+        @Schema(description = "(옛 앱 호환, 생략 권장) 회원은 토큰으로 정한다. 보내면 로그인한 회원 ID 와 같아야 함 (다르면 403)",
+                example = "1", nullable = true, deprecated = true)
+        Long memberId,
         @NotBlank(message = "{medicationSchedule.name.notBlank}") @MaxGraphemes(value = 20, message = "{medicationSchedule.name.size}") String name,
         @MaxGraphemes(value = 20, message = "{medicationSchedule.hospitalName.size}") String hospitalName,
         LocalDate prescriptionDate,

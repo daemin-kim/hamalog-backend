@@ -45,7 +45,7 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, name, hospitalName, prescriptionDate,
                 memo, startOfAd, prescriptionDays, perDay, alarmType
-        );
+        , true, false, null);
 
         // then
         assertThat(response.medicationScheduleId()).isEqualTo(medicationScheduleId);
@@ -79,7 +79,7 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, name, hospitalName, prescriptionDate,
                 memo, startOfAd, prescriptionDays, perDay, alarmType
-        );
+        , true, false, null);
 
         // then
         assertThat(response.medicationScheduleId()).isNull();
@@ -232,11 +232,11 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response1 = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, name, hospitalName, prescriptionDate,
                 memo, startOfAd, prescriptionDays, perDay, alarmType
-        );
+        , true, false, null);
         MedicationScheduleResponse response2 = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, name, hospitalName, prescriptionDate,
                 memo, startOfAd, prescriptionDays, perDay, alarmType
-        );
+        , true, false, null);
 
         // then
         assertThat(response1).isEqualTo(response2);
@@ -254,11 +254,11 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response1 = new MedicationScheduleResponse(
                 1L, 2L, "Test Med", "Hospital A", prescriptionDate,
                 "memo", startOfAd, 7, 3, AlarmType.SOUND
-        );
+        , true, false, null);
         MedicationScheduleResponse response2 = new MedicationScheduleResponse(
                 1L, 2L, "Test Med", "Hospital B", prescriptionDate,  // different hospital name
                 "memo", startOfAd, 7, 3, AlarmType.SOUND
-        );
+        , true, false, null);
 
         // then
         assertThat(response1).isNotEqualTo(response2);
@@ -283,7 +283,7 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, name, hospitalName, prescriptionDate,
                 memo, startOfAd, prescriptionDays, perDay, alarmType
-        );
+        , true, false, null);
 
         // when
         String toStringResult = response.toString();
@@ -321,7 +321,7 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, name, hospitalName, prescriptionDate,
                 memo, startOfAd, prescriptionDays, perDay, alarmType
-        );
+        , true, false, null);
 
         // then
         assertThat(response.medicationScheduleId()).isEqualTo(medicationScheduleId);
@@ -349,7 +349,7 @@ class MedicationScheduleResponseTest {
         MedicationScheduleResponse response = new MedicationScheduleResponse(
                 medicationScheduleId, memberId, "Test", "Hospital", LocalDate.now(),
                 "memo", LocalDate.now(), prescriptionDays, perDay, AlarmType.SOUND
-        );
+        , true, false, null);
 
         // then
         assertThat(response.medicationScheduleId()).isZero();

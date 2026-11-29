@@ -3,6 +3,7 @@ package com.Hamalog.controller.medication;
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
+import com.Hamalog.dto.medication.request.MedicationScheduleActiveRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationScheduleListResponse;
 import com.Hamalog.dto.medication.response.MedicationScheduleResponse;
@@ -164,6 +165,26 @@ public class MedicationScheduleController {
     ) {
         MedicationSchedule updatedMedicationSchedule = medicationScheduleService.updateMedicationSchedule(medicationScheduleId, medicationScheduleUpdateRequest);
         return ResponseEntity.ok(MedicationScheduleResponse.from(updatedMedicationSchedule));
+    }
+
+    @Operation(summary = "복용 중/복용 끝 전환",
+            description = "active=false 로 '복용 끝내기'(기록·통계 보존), true 로 다시 복용합니다. 삭제와 달리 복용 기록이 남습니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "전환 성공",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = MedicationScheduleResponse.class))),
+            @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄", content = @Content),
+            @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
+    })
+    @PatchMapping("/{medication-schedule-id}/active")
+    public ResponseEntity<MedicationScheduleResponse> changeActive(
+            @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @Valid @RequestBody MedicationScheduleActiveRequest request
+    ) {
+        // 소유권 검증은 서비스 메서드의 @RequireResourceOwnership 에서 처리
+        MedicationSchedule schedule = medicationScheduleService.changeActive(medicationScheduleId, request.active());
+        return ResponseEntity.ok(MedicationScheduleResponse.from(schedule));
     }
 
     @Operation(summary = "복약 스케줄 삭제",

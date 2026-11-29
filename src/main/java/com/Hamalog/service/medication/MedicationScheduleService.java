@@ -211,6 +211,26 @@ public class MedicationScheduleService {
         return updatedSchedule;
     }
 
+    /**
+     * 복용 중/복용 끝 상태 전환. '복용 끝내기'는 삭제가 아니라 비활성화라서 과거 기록과 통계가 보존된다.
+     */
+    @RequireResourceOwnership(
+            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
+            paramName = "medicationScheduleId",
+            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
+    )
+    @Transactional(rollbackFor = {Exception.class})
+    public MedicationSchedule changeActive(Long medicationScheduleId, boolean active) {
+        MedicationSchedule schedule = medicationScheduleRepository.findById(medicationScheduleId)
+                .orElseThrow(MedicationScheduleNotFoundException::new);
+        if (active) {
+            schedule.activate();
+        } else {
+            schedule.deactivate();
+        }
+        return schedule;
+    }
+
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
             paramName = "medicationScheduleId",

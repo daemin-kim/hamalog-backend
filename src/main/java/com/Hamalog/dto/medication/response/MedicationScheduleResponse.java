@@ -35,7 +35,13 @@ public record MedicationScheduleResponse(
         Integer perDay,
 
         @Schema(description = "알람 타입", example = "VIBE")
-        AlarmType alarmType
+        AlarmType alarmType,
+        @Schema(description = "복용 중 여부 (false = 복용을 끝낸 약, 기록은 보존)", example = "true")
+        Boolean isActive,
+        @Schema(description = "약 사진 등록 여부 (true 면 /medication-schedule/{id}/image 로 조회)", example = "true")
+        boolean hasImage,
+        @Schema(description = "복용 종료 예정일 (startOfAd + prescriptionDays - 1)", example = "2025-08-31")
+        LocalDate endDate
 ) {
     public static MedicationScheduleResponse from(MedicationSchedule medicationSchedule) {
         return new MedicationScheduleResponse(
@@ -48,7 +54,10 @@ public record MedicationScheduleResponse(
                 medicationSchedule.getStartOfAd(),
                 medicationSchedule.getPrescriptionDays(),
                 medicationSchedule.getPerDay(),
-                medicationSchedule.getAlarmType()
+                medicationSchedule.getAlarmType(),
+                medicationSchedule.getIsActive(),
+                medicationSchedule.hasImage(),
+                medicationSchedule.getEndDate()
         );
     }
 }

@@ -129,6 +129,48 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
+        @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+        @DisplayName("복용 끝내기(active=false) 후 다시 복용(true)으로 전환된다")
+        void finishAndResumeSchedule() throws Exception {
+            loginAsTestMember();
+            long scheduleId = createSchedule();
+
+            mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"active\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isActive").value(false))
+                .andExpect(jsonPath("$.hasImage").value(false))
+                .andExpect(jsonPath("$.endDate").value(LocalDate.now().plusDays(6).toString()));
+
+            mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"active\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isActive").value(true));
+        }
+
+        @Test
+        @DisplayName("다른 회원의 스케줄은 복용 끝내기 불가 (403)")
+        void otherMemberCannotFinish() throws Exception {
+            loginAsTestMember();
+            long scheduleId = createSchedule();
+
+            String otherLoginId = "other" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
+            createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
+            login(otherLoginId, TEST_PASSWORD);
+
+            mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"active\": false}"))
+                .andExpect(status().isForbidden());
+        }
+
+        @Test
         @DisplayName("다른 회원의 스케줄 상세 조회는 403")
         void otherMemberIsForbidden() throws Exception {
             loginAsTestMember();

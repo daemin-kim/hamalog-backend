@@ -204,8 +204,11 @@
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
 | 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 |
 | 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
+| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
 
 **복약 스케줄 데이터 구조**
+
+**스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1)
 
 **등록 요청 (multipart/form-data)**
 

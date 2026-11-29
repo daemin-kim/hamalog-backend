@@ -60,6 +60,20 @@ public class MedicationScheduleService {
         return medicationScheduleRepository.findByMember_MemberId(memberId, pageable);
     }
 
+    /**
+     * 소유권 검증 전용. {@link RequireResourceOwnership} 이 붙지 않아야 한다 —
+     * ResourceOwnershipAspect 가 이 메서드를 호출하므로, 어노테이션이 붙은 메서드를 부르면 무한 재귀가 된다.
+     */
+    @Transactional(readOnly = true)
+    public boolean isOwnerOfSchedule(Long medicationScheduleId, String loginId) {
+        if (medicationScheduleId == null || loginId == null) {
+            return false;
+        }
+        return medicationScheduleRepository.findById(medicationScheduleId)
+                .map(schedule -> schedule.getMember().getLoginId().equals(loginId))
+                .orElse(false);
+    }
+
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
             paramName = "medicationScheduleId",

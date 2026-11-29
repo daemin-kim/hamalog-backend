@@ -41,6 +41,13 @@ public class JwtTokenProvider {
         this.environment = environment;
     }
 
+    /**
+     * Access Token 유효 시간(초). 로그인/갱신 응답의 expires_in 으로 쓰인다.
+     */
+    public long getAccessTokenValiditySeconds() {
+        return validityInMilliseconds / 1000;
+    }
+
     @PostConstruct
     protected void init() {
         // Check if running in production profile

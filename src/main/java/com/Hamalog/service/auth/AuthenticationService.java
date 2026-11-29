@@ -28,12 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class AuthenticationService {
 
-    /**
-     * Access Token 만료 시간 (초 단위)
-     * 30분 = 1800초
-     */
-    private static final long ACCESS_TOKEN_EXPIRY_SECONDS = 1800L;
-
     private final MemberRepository memberRepository;
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenBlacklistService tokenBlacklistService;
@@ -70,7 +64,7 @@ public class AuthenticationService {
         return new LoginResponse(
             accessToken,
             refreshToken.getTokenValue(),
-            ACCESS_TOKEN_EXPIRY_SECONDS,
+            jwtTokenProvider.getAccessTokenValiditySeconds(),
             member.getMemberId()
         );
     }
@@ -110,7 +104,7 @@ public class AuthenticationService {
         return new TokenRefreshResponse(
             newAccessToken,
             refreshToken.getTokenValue(),
-            ACCESS_TOKEN_EXPIRY_SECONDS
+            jwtTokenProvider.getAccessTokenValiditySeconds()
         );
     }
 

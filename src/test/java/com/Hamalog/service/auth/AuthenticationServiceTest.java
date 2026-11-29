@@ -97,6 +97,7 @@ class AuthenticationServiceTest {
             given(authentication.getName()).willReturn(loginId);
             given(memberRepository.findByLoginId(loginId))
                 .willReturn(Optional.of(testMember));
+            given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
             given(jwtTokenProvider.createToken(loginId, testMember.getMemberId(), null))
                 .willReturn(expectedToken);
             given(refreshTokenService.createRefreshToken(testMember.getMemberId()))
@@ -108,7 +109,7 @@ class AuthenticationServiceTest {
             // then
             assertThat(response.token()).isEqualTo(expectedToken);
             assertThat(response.refreshToken()).isEqualTo(testRefreshToken.getTokenValue());
-            assertThat(response.expiresIn()).isEqualTo(900L);
+            assertThat(response.expiresIn()).isEqualTo(1800L);
 
             verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
             verify(jwtTokenProvider).createToken(loginId, testMember.getMemberId(), null);
@@ -238,6 +239,7 @@ class AuthenticationServiceTest {
                 .willReturn(Optional.of(testMember));
             given(jwtTokenProvider.createToken(testMember.getLoginId(), testMember.getMemberId(), null))
                 .willReturn(newAccessToken);
+            given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
 
             // when
             TokenRefreshResponse response = authenticationService.refreshAccessToken(oldRefreshTokenValue);
@@ -245,7 +247,7 @@ class AuthenticationServiceTest {
             // then
             assertThat(response.accessToken()).isEqualTo(newAccessToken);
             assertThat(response.refreshToken()).isEqualTo("new-refresh-token");
-            assertThat(response.expiresIn()).isEqualTo(900L);
+            assertThat(response.expiresIn()).isEqualTo(1800L);
 
             verify(refreshTokenService).rotateToken(oldRefreshTokenValue);
             verify(memberRepository).findById(1L);

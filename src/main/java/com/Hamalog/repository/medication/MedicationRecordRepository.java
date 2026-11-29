@@ -1,7 +1,6 @@
 package com.Hamalog.repository.medication;
 
 import com.Hamalog.domain.medication.MedicationRecord;
-import com.Hamalog.dto.medication.projection.MedicationRecordProjection;
 import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
@@ -24,30 +23,6 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
     // N+1 문제 해결: 단일 조회 시에도 연관된 엔티티들을 함께 조회
     @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
     Optional<MedicationRecord> findById(Long id);
-    
-    // N+1 문제 해결: JOIN FETCH를 사용한 대안 메서드 (권한 확인용)
-    @Query("SELECT mr FROM MedicationRecord mr " +
-           "JOIN FETCH mr.medicationSchedule ms " +
-           "JOIN FETCH ms.member " +
-           "WHERE mr.medicationRecordId = :recordId")
-    Optional<MedicationRecord> findByIdWithMemberForOwnershipCheck(@Param("recordId") Long recordId);
-    
-    // N+1 문제 해결: 스케줄별 레코드 조회 시 JOIN FETCH 사용
-    @Query("SELECT mr FROM MedicationRecord mr " +
-           "JOIN FETCH mr.medicationSchedule ms " +
-           "JOIN FETCH mr.medicationTime mt " +
-           "WHERE ms.medicationScheduleId = :scheduleId")
-    List<MedicationRecord> findAllByScheduleIdWithJoinFetch(@Param("scheduleId") Long scheduleId);
-    
-    // DTO Projection: 엔티티 전체가 아닌 필요한 필드만 조회하여 성능 최적화
-    @Query("SELECT new com.Hamalog.dto.medication.projection.MedicationRecordProjection(" +
-           "mr.medicationRecordId, ms.medicationScheduleId, ms.name, " +
-           "mt.medicationTimeId, mr.isTakeMedication, mr.realTakeTime) " +
-           "FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "JOIN mr.medicationTime mt " +
-           "WHERE ms.medicationScheduleId = :scheduleId")
-    List<MedicationRecordProjection> findProjectionsByScheduleId(@Param("scheduleId") Long scheduleId);
 
     // 배치 조회: 여러 스케줄의 복약 기록을 한 번에 조회 (ExportService 등에서 사용)
     @Query("SELECT mr FROM MedicationRecord mr " +
@@ -56,22 +31,8 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "WHERE ms.medicationScheduleId IN :scheduleIds")
     List<MedicationRecord> findAllByScheduleIds(@Param("scheduleIds") List<Long> scheduleIds);
 
-    // 배치 조회 with DTO Projection
-    @Query("SELECT new com.Hamalog.dto.medication.projection.MedicationRecordProjection(" +
-           "mr.medicationRecordId, ms.medicationScheduleId, ms.name, " +
-           "mt.medicationTimeId, mr.isTakeMedication, mr.realTakeTime) " +
-           "FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "JOIN mr.medicationTime mt " +
-           "WHERE ms.medicationScheduleId IN :scheduleIds")
-    List<MedicationRecordProjection> findProjectionsByScheduleIds(@Param("scheduleIds") List<Long> scheduleIds);
-
     // 복용 회차(복약 시간 + 날짜) 기록 존재 여부 (중복 생성 방지)
     boolean existsByMedicationTime_MedicationTimeIdAndScheduledDate(Long medicationTimeId, LocalDate scheduledDate);
-
-    // 복용 회차(복약 시간 + 날짜) 기록 조회 (회차 기준 upsert)
-    Optional<MedicationRecord> findByMedicationTime_MedicationTimeIdAndScheduledDate(
-            Long medicationTimeId, LocalDate scheduledDate);
 
     // 복용 회차 기록 잠금 조회 (SELECT … FOR UPDATE) - 같은 회차 동시 덮어쓰기·취소를 줄 세워 낙관적 락 충돌을 막는다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -105,18 +66,6 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
     @Modifying
     @Query("DELETE FROM MedicationRecord mr WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds")
     void deleteByScheduleIds(@Param("scheduleIds") List<Long> scheduleIds);
-
-    // 회원별 전체 복약 기록 수 조회
-    @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "WHERE ms.member.memberId = :memberId")
-    long countByMemberId(@Param("memberId") Long memberId);
-
-    // 회원별 복용 완료 기록 수 조회
-    @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "WHERE ms.member.memberId = :memberId AND mr.isTakeMedication = true")
-    long countTakenByMemberId(@Param("memberId") Long memberId);
 
     // 기간 내 복약 기록(먹음·안 먹음)이 있는 회차 날짜 (홈 캘린더·연속 기록일)
     @Query("SELECT DISTINCT mr.scheduledDate FROM MedicationRecord mr " +

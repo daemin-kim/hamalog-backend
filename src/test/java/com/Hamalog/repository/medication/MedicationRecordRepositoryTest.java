@@ -154,81 +154,6 @@ class MedicationRecordRepositoryTest {
     }
 
     @Test
-    @DisplayName("Should find record by ID with member for ownership check using JOIN FETCH")
-    void findByIdWithMemberForOwnershipCheck_ExistingRecord_ReturnsRecordWithMember() {
-        // given
-        MedicationRecord record = new MedicationRecord(
-                testSchedule, 
-                morningTime,
-                LocalDate.now().minusDays(6), 
-                true, 
-                LocalDateTime.now()
-        );
-        MedicationRecord savedRecord = entityManager.persistAndFlush(record);
-
-        // when
-        Optional<MedicationRecord> foundRecord = medicationRecordRepository
-                .findByIdWithMemberForOwnershipCheck(savedRecord.getMedicationRecordId());
-
-        // then
-        assertThat(foundRecord).isPresent();
-        assertThat(foundRecord.get().getMedicationRecordId()).isEqualTo(savedRecord.getMedicationRecordId());
-        
-        // Verify JOIN FETCH loaded related entities for ownership check
-        assertThat(foundRecord.get().getMedicationSchedule()).isNotNull();
-        assertThat(foundRecord.get().getMedicationSchedule().getMember()).isNotNull();
-        assertThat(foundRecord.get().getMedicationSchedule().getMember().getLoginId()).isEqualTo("test@example.com");
-    }
-
-    @Test
-    @DisplayName("Should return empty when record not found for ownership check")
-    void findByIdWithMemberForOwnershipCheck_NonExistentRecord_ReturnsEmpty() {
-        // given
-        Long nonExistentId = 999L;
-
-        // when
-        Optional<MedicationRecord> foundRecord = medicationRecordRepository
-                .findByIdWithMemberForOwnershipCheck(nonExistentId);
-
-        // then
-        assertThat(foundRecord).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Should find all records by schedule ID with JOIN FETCH")
-    void findAllByScheduleIdWithJoinFetch_ExistingSchedule_ReturnsRecordsWithJoinFetch() {
-        // given
-        MedicationRecord record1 = new MedicationRecord(testSchedule, morningTime, LocalDate.now().minusDays(7), true, LocalDateTime.now());
-        MedicationRecord record2 = new MedicationRecord(testSchedule, eveningTime, LocalDate.now().minusDays(8), false, null);
-        
-        entityManager.persistAndFlush(record1);
-        entityManager.persistAndFlush(record2);
-
-        // when
-        List<MedicationRecord> records = medicationRecordRepository
-                .findAllByScheduleIdWithJoinFetch(testSchedule.getMedicationScheduleId());
-
-        // then
-        assertThat(records).hasSize(2);
-        
-        // Verify JOIN FETCH loaded related entities
-        assertThat(records).allMatch(record -> record.getMedicationSchedule() != null);
-        assertThat(records).allMatch(record -> record.getMedicationTime() != null);
-        assertThat(records).extracting("isTakeMedication").containsExactlyInAnyOrder(true, false);
-    }
-
-    @Test
-    @DisplayName("Should return empty list when no records exist for schedule")
-    void findAllByScheduleIdWithJoinFetch_NoRecords_ReturnsEmptyList() {
-        // when
-        List<MedicationRecord> records = medicationRecordRepository
-                .findAllByScheduleIdWithJoinFetch(testSchedule.getMedicationScheduleId());
-
-        // then
-        assertThat(records).isEmpty();
-    }
-
-    @Test
     @DisplayName("Should delete records by schedule IDs in batch")
     void deleteByScheduleIds_ExistingRecords_DeletesRecordsInBatch() {
         // given
@@ -431,7 +356,7 @@ class MedicationRecordRepositoryTest {
         entityManager.persistAndFlush(new MedicationRecord(testSchedule, eveningTime, null, true, null));
 
         // when & then
-        assertThat(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(
+        assertThat(medicationRecordRepository.findDoseRecordForUpdate(
                 morningTime.getMedicationTimeId(), date))
                 .get().extracting(MedicationRecord::getMedicationRecordId).isEqualTo(dose.getMedicationRecordId());
         assertThat(medicationRecordRepository.countTakenByScheduleIds(List.of(

@@ -104,25 +104,6 @@ public class NPlusOneSolutionTest {
     }
 
     @Test
-    void testNPlusOneSolutionWithJoinFetch() {
-        System.out.println("[DEBUG_LOG] === N+1 문제 해결 검증 테스트 (JOIN FETCH 사용) ===");
-        
-        // JOIN FETCH를 사용한 대안 메서드 테스트
-        System.out.println("[DEBUG_LOG] Step 1: Using JOIN FETCH query method...");
-        List<MedicationSchedule> schedules = medicationScheduleRepository.findAllByMemberIdWithMember(1L);
-        System.out.println("[DEBUG_LOG] Found " + schedules.size() + " schedules with JOIN FETCH");
-        
-        // Member 정보 접근 시 추가 쿼리 없어야 함
-        schedules.forEach(schedule -> {
-            System.out.println("[DEBUG_LOG] Schedule: " + schedule.getName() + 
-                             ", Member: " + schedule.getMember().getName() +
-                             " (no additional query needed)");
-        });
-        
-        System.out.println("[DEBUG_LOG] === JOIN FETCH 해결방안 검증 완료 ===");
-    }
-
-    @Test
     void testOwnershipCheckWithoutNPlusOne() {
         System.out.println("[DEBUG_LOG] === 권한 확인 N+1 문제 해결 검증 ===");
         

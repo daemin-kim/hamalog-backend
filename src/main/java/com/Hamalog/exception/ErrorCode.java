@@ -53,9 +53,6 @@ public enum ErrorCode {
     MOOD_DIARY_NOT_FOUND("MOOD_DIARY_NOT_FOUND", "마음 일기를 찾을 수 없습니다."),
     DIARY_ALREADY_EXISTS("DIARY_ALREADY_EXISTS", "해당 날짜에 이미 일기가 작성되어 있습니다."),
     INVALID_DIARY_TYPE("INVALID_DIARY_TYPE", "유효하지 않은 일기 형식입니다."),
-    INVALID_MOOD_TYPE("INVALID_MOOD_TYPE", "유효하지 않은 기분 타입입니다."),
-    TEMPLATE_ANSWER_REQUIRED("TEMPLATE_ANSWER_REQUIRED", "템플릿 형식에서는 모든 질문에 답변이 필요합니다."),
-    FREE_CONTENT_REQUIRED("FREE_CONTENT_REQUIRED", "자유 형식에서는 내용이 필요합니다."),
 
     // Business Logic Errors - Notification
     NOTIFICATION_SETTINGS_NOT_FOUND("NOTIFICATION_SETTINGS_NOT_FOUND", "알림 설정을 찾을 수 없습니다."),
@@ -71,12 +68,6 @@ public enum ErrorCode {
     REFRESH_TOKEN_REVOKED("REFRESH_TOKEN_REVOKED", "폐기된 Refresh Token입니다."),
 
     // OAuth2 Errors
-    OAUTH2_CONFIG_ERROR("OAUTH2_CONFIG_ERROR", "OAuth2 설정 오류가 발생했습니다."),
-    OAUTH2_INIT_ERROR("OAUTH2_INIT_ERROR", "OAuth2 초기화 중 오류가 발생했습니다."),
-    OAUTH2_TOKEN_EXCHANGE_FAILED("TOKEN_EXCHANGE_FAILED", "토큰 교환에 실패했습니다."),
-    OAUTH2_USER_INFO_FAILED("USER_INFO_FAILED", "사용자 정보 조회에 실패했습니다."),
-    OAUTH2_INVALID_CODE("INVALID_AUTH_CODE", "유효하지 않은 인증 코드입니다."),
-    OAUTH2_STATE_VALIDATION_FAILED("CSRF_VALIDATION_FAILED", "CSRF 검증에 실패했습니다."),
     OAUTH2_AUTHORIZATION_FAILED("AUTHORIZATION_FAILED", "OAuth2 인증에 실패했습니다."),
 
     // ===== 계정·약관 동의·카카오 앱 로그인 (2026-11 추가, HTTP 상태는 GlobalExceptionHandler 에서 함께 지정) =====
@@ -118,7 +109,6 @@ public enum ErrorCode {
     RESOURCE_CONFLICT("RESOURCE_CONFLICT", "리소스 충돌이 발생했습니다."),
 
     // External API Errors
-    EXTERNAL_API_ERROR("EXTERNAL_API_ERROR", "외부 API 호출 중 오류가 발생했습니다."),
     EXTERNAL_API_TIMEOUT("EXTERNAL_API_TIMEOUT", "외부 API 응답 시간이 초과되었습니다."),
 
     // System Errors

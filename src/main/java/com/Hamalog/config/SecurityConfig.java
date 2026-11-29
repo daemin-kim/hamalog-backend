@@ -17,7 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
@@ -118,7 +117,6 @@ public class SecurityConfig {
                             "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
                             "/error",
                             "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
-                            "/api/auth/kakao/callback",
                             "/actuator/health"
                     ).permitAll();
 
@@ -133,7 +131,6 @@ public class SecurityConfig {
                     }
 
                     auth.requestMatchers("/auth/csrf-token", "/auth/csrf-status").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/test").permitAll()
                         .anyRequest().authenticated();
                 })
                 .oauth2Login(oauth2 -> oauth2

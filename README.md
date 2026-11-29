@@ -15,7 +15,7 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 ## 🚀 주요 기능
 
 ### 1. 인증 및 보안 (Security First)
-- **JWT + CSRF 더블 가드**: JWT 기반 인증과 더불어 SPA 환경에 최적화된 CSRF 검증 필터 적용.
+- **JWT + CSRF 정책**: Authorization 헤더 기반 JWT 인증, 쿠키 자격 증명 요청에만 CSRF 검증 (모바일 앱·Bearer 요청은 면제, ADR-0002).
 - **Refresh Token Rotation**: 보안 강화를 위한 리프레시 토큰 로테이션 및 블랙리스트 관리.
 - **리소스 소유권 검증**: AOP(`@RequireResourceOwnership`)를 활용한 선언적 데이터 접근 제어.
 - **Rate Limiting**: Redis 기반의 엔드포인트별 요청 제한 (Auth/API 분리).

@@ -1,7 +1,7 @@
 # ADR-0002: JWT + CSRF 이중 보호 채택
 
 ## 상태
-Accepted
+Amended (2026-11-29) — Bearer 헤더 요청은 CSRF 검증 면제. 아래 "개정" 절 참고.
 
 ## 컨텍스트
 
@@ -179,3 +179,32 @@ Hamalog는 **HttpOnly Cookie에 JWT를 저장**하여 XSS 방어를 우선시했
 
 > 작성일: 2025-12-23
 
+
+
+---
+
+## 개정 (2026-11-29): Bearer 요청은 CSRF 검증 면제
+
+### 배경
+클라이언트가 SPA 가정에서 모바일 앱(Expo/React Native)으로 바뀌었다. 기존 필터는 `Authorization: Bearer`
+요청에도 POST/PUT/PATCH/DELETE 마다 `X-CSRF-TOKEN` 을 요구했고, 그 결과
+- 앱이 로그인 후 CSRF 토큰을 발급받아 60분마다 갱신·첨부해야 했고,
+- CSRF 필터가 JWT 필터보다 먼저 돌아, 만료된 access token 의 변경 요청이 401 이 아닌 403 으로 나가
+  클라이언트가 토큰 갱신 시점을 잘못 판단했다.
+
+### 판단
+CSRF 는 브라우저가 자격 증명을 **자동으로** 붙일 때(쿠키) 성립한다. 이 API 의 인증은
+`JwtAuthenticationFilter` 가 `Authorization` 헤더에서만 JWT 를 읽고, 이 헤더는 다른 출처의 페이지가
+브라우저에게 붙이게 할 수 없다. 따라서 Bearer 요청에 대한 CSRF 검증은 방어 효과 없이 비용만 만든다
+(OWASP CSRF Cheat Sheet 의 "token in custom header" 항목과 같은 결론).
+
+### 변경
+- `CsrfValidationFilter`: Bearer 헤더가 있는 요청은 검증하지 않는다. 쿠키 자격 증명(`auth_token`,
+  OAuth2 웹 로그인 시 발급)이 실린 요청만 `X-CSRF-TOKEN` 을 검증한다. 자격 증명이 없으면 통과시켜
+  Spring Security 가 401 을 낸다.
+- 필터·엔트리포인트 에러를 표준 `ErrorResponse` 형식(code, message, path, violations, timestamp, traceId)으로 통일.
+- `/auth/csrf-token` 발급 API 는 쿠키 기반 웹 클라이언트를 위해 유지한다.
+
+### 남은 위험
+쿠키로 JWT 를 읽는 인증 경로를 새로 추가하면 그 요청은 이 필터가 검증해야 한다. 이때 쿠키 이름을
+`CsrfValidationFilter.AUTH_COOKIE_NAME` 과 맞추고, 이 ADR 을 다시 개정한다.

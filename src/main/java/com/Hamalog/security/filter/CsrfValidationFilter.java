@@ -1,9 +1,11 @@
 package com.Hamalog.security.filter;
 
+import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.csrf.CsrfTokenProvider;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -12,24 +14,32 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * CSRF 토큰 검증 필터
- * SPA 환경에서 상태 변경 작업에 대한 CSRF 보호 제공
+ * CSRF 토큰 검증 필터.
+ *
+ * <p>CSRF 는 브라우저가 자격 증명(쿠키)을 자동으로 붙일 때만 성립한다. 이 API 의 인증은
+ * {@code Authorization: Bearer} 헤더로만 이뤄지고, 이 헤더는 브라우저가 자동으로 붙이지 않으므로
+ * Bearer 요청은 검증하지 않는다(모바일 앱·SPA 공통). 쿠키 자격 증명({@value #AUTH_COOKIE_NAME})이
+ * 실린 요청만 X-CSRF-TOKEN 을 검증한다. 자격 증명이 전혀 없는 요청은 그대로 통과시켜
+ * Spring Security 가 401 을 내도록 한다. 결정 배경: docs/internal/adr/0002-jwt-csrf-dual-protection.md
  */
 @Component
 @ConditionalOnProperty(name = "app.security.csrf.enabled", havingValue = "true", matchIfMissing = true)
 public class CsrfValidationFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(CsrfValidationFilter.class);
-    
+
     private static final String CSRF_TOKEN_HEADER = "X-CSRF-TOKEN";
     private static final String JWT_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
-    
+    /** OAuth2 로그인 성공 시 웹 클라이언트에 내려주는 쿠키 (OAuth2AuthenticationSuccessHandler) */
+    static final String AUTH_COOKIE_NAME = "auth_token";
+
     // CSRF 검증을 건너뛸 경로들
     private static final List<String> EXCLUDED_PATHS = Arrays.asList(
         "/auth/login",
@@ -43,7 +53,7 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
         "/error",
         "/actuator"
     );
-    
+
     // CSRF 검증이 필요한 HTTP 메소드
     private static final List<String> CSRF_REQUIRED_METHODS = Arrays.asList(
         "POST", "PUT", "PATCH", "DELETE"
@@ -58,92 +68,76 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, 
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                   FilterChain filterChain) throws ServletException, IOException {
-        
-        String method = request.getMethod();
         String requestUri = request.getRequestURI();
 
-        // CSRF 검증이 필요하지 않은 경우 건너뛰기
-        if (!isCsrfValidationRequired(method, requestUri)) {
+        if (!isCsrfValidationRequired(request.getMethod(), requestUri) || hasBearerToken(request)) {
             filterChain.doFilter(request, response);
             return;
         }
-        
-        // JWT 토큰에서 사용자 ID 추출
-        String userId = extractUserIdFromJwt(request);
-        if (userId == null) {
-            log.warn("CSRF 검증 실패: JWT 토큰이 없거나 유효하지 않음. URI: {}", requestUri);
-            sendCsrfError(response, "인증이 필요합니다");
+
+        String cookieToken = findAuthCookie(request);
+        if (cookieToken == null) {
+            // 자격 증명이 없으면 CSRF 대상이 아니다. 인증 필요 여부는 Spring Security 가 판단한다.
+            filterChain.doFilter(request, response);
             return;
         }
-        
-        // CSRF 토큰 검증
+
+        String userId = extractUserId(cookieToken);
         String csrfToken = request.getHeader(CSRF_TOKEN_HEADER);
-        if (!csrfTokenProvider.validateToken(userId, csrfToken)) {
-            log.warn("CSRF 검증 실패: 토큰이 유효하지 않음. User: {}, URI: {}", userId, requestUri);
-            sendCsrfError(response, "CSRF 토큰이 유효하지 않습니다");
+        if (userId == null || !csrfTokenProvider.validateToken(userId, csrfToken)) {
+            log.warn("CSRF 검증 실패 (쿠키 인증 요청). User: {}, URI: {}", userId, requestUri);
+            SecurityErrorResponseWriter.write(request, response, HttpStatus.FORBIDDEN,
+                "CSRF_TOKEN_INVALID", "CSRF 토큰이 유효하지 않습니다.");
             return;
         }
-        
+
         log.debug("CSRF 검증 성공. User: {}, URI: {}", userId, requestUri);
         filterChain.doFilter(request, response);
     }
 
     /**
-     * CSRF 검증이 필요한지 확인
+     * CSRF 검증이 필요한 메서드·경로인지 확인
      */
     private boolean isCsrfValidationRequired(String method, String requestUri) {
-        // GET, HEAD, OPTIONS 등은 검증하지 않음
         if (!CSRF_REQUIRED_METHODS.contains(method)) {
             return false;
         }
-        
-        // 제외 경로 확인
         for (String excludedPath : EXCLUDED_PATHS) {
             if (requestUri.startsWith(excludedPath)) {
                 return false;
             }
         }
-        
         return true;
     }
 
-    /**
-     * JWT 토큰에서 사용자 ID 추출
-     */
-    private String extractUserIdFromJwt(HttpServletRequest request) {
+    private boolean hasBearerToken(HttpServletRequest request) {
         String authHeader = request.getHeader(JWT_HEADER);
-        if (!StringUtils.hasText(authHeader) || !authHeader.startsWith(BEARER_PREFIX)) {
+        return StringUtils.hasText(authHeader) && authHeader.startsWith(BEARER_PREFIX);
+    }
+
+    private String findAuthCookie(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
             return null;
         }
-        
-        String token = authHeader.substring(BEARER_PREFIX.length());
+        for (Cookie cookie : cookies) {
+            if (AUTH_COOKIE_NAME.equals(cookie.getName()) && StringUtils.hasText(cookie.getValue())) {
+                return cookie.getValue();
+            }
+        }
+        return null;
+    }
+
+    private String extractUserId(String token) {
         try {
             if (jwtTokenProvider.validateToken(token)) {
                 return jwtTokenProvider.getLoginIdFromToken(token);
             }
         } catch (Exception e) {
-            log.debug("JWT 토큰 추출 실패: {}", e.getMessage());
+            log.debug("쿠키 JWT 검증 실패: {}", e.getMessage());
         }
-        
         return null;
-    }
-
-    /**
-     * CSRF 에러 응답 전송
-     */
-    private void sendCsrfError(HttpServletResponse response, String message) throws IOException {
-        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-        response.setContentType("application/json;charset=UTF-8");
-        
-        String jsonResponse = String.format(
-            "{\"error\":\"CSRF_TOKEN_INVALID\",\"message\":\"%s\",\"timestamp\":\"%s\"}", 
-            message, 
-            java.time.Instant.now().toString()
-        );
-        
-        response.getWriter().write(jsonResponse);
-        response.getWriter().flush();
     }
 }

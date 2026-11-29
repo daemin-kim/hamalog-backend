@@ -107,8 +107,11 @@ public class GlobalExceptionHandler {
         securityLog.warn("인증 실패: IP={}, Path={}, Error={}",
                         clientIp, sanitizedPath, ex.getMessage());
 
+        String message = ex instanceof org.springframework.security.authentication.BadCredentialsException
+                ? "아이디 또는 비밀번호가 올바르지 않습니다."
+                : "인증에 실패했습니다.";
         return handleSimpleException(ex, request, HttpStatus.UNAUTHORIZED,
-                "UNAUTHORIZED", "Authentication failed", "AUTHENTICATION_ERROR");
+                "UNAUTHORIZED", message, "AUTHENTICATION_ERROR");
     }
 
     @ExceptionHandler(AccessDeniedException.class)

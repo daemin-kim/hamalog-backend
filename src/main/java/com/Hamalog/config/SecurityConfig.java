@@ -1,5 +1,6 @@
 package com.Hamalog.config;
 
+import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.CustomUserDetailsService;
 import com.Hamalog.security.filter.BotProtectionFilter;
 import com.Hamalog.security.filter.CsrfValidationFilter;
@@ -10,7 +11,6 @@ import com.Hamalog.security.jwt.JwtAuthenticationFilter;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.Hamalog.service.oauth2.KakaoOAuth2UserService;
-import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -143,11 +144,17 @@ public class SecurityConfig {
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, authException) -> {
-                            // API 요청에 대해 401 JSON 응답 반환 (OAuth2 리다이렉트 방지)
-                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setContentType("application/json;charset=UTF-8");
-                            response.getWriter().write("{\"error\":\"Unauthorized\",\"message\":\"JWT 토큰이 필요합니다.\"}");
+                            // API 요청에 대해 401 JSON 응답 반환 (OAuth2 리다이렉트 방지).
+                            // 토큰이 왔는데 인증이 안 됐다면 만료·위조 → 앱은 refresh 후 재시도한다.
+                            String authHeader = request.getHeader("Authorization");
+                            boolean hasToken = authHeader != null && authHeader.startsWith("Bearer ");
+                            SecurityErrorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED,
+                                    hasToken ? "INVALID_TOKEN" : "UNAUTHORIZED",
+                                    hasToken ? "유효하지 않거나 만료된 토큰입니다." : "인증이 필요합니다.");
                         })
+                        .accessDeniedHandler((request, response, deniedException) ->
+                                SecurityErrorResponseWriter.write(request, response, HttpStatus.FORBIDDEN,
+                                        "FORBIDDEN", "접근 권한이 없습니다."))
                 )
                 // BotProtectionFilter를 가장 먼저 실행하여 악성 봇 요청을 조기에 차단
                 .addFilterBefore(botProtectionFilter, UsernamePasswordAuthenticationFilter.class)

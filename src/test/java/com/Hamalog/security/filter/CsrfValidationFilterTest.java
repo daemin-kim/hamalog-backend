@@ -1,510 +1,205 @@
 package com.Hamalog.security.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.Hamalog.security.csrf.CsrfTokenProvider;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("CsrfValidationFilter Tests")
+@DisplayName("CsrfValidationFilter - 쿠키 인증 요청만 CSRF 검증")
 class CsrfValidationFilterTest {
 
     @Mock
     private CsrfTokenProvider csrfTokenProvider;
-    
+
     @Mock
     private JwtTokenProvider jwtTokenProvider;
-    
-    @Mock
-    private HttpServletRequest request;
-    
-    @Mock
-    private HttpServletResponse response;
-    
+
     @Mock
     private FilterChain filterChain;
-    
-    @Mock
-    private PrintWriter printWriter;
 
     private CsrfValidationFilter filter;
-    private StringWriter stringWriter;
+    private MockHttpServletResponse response;
 
     @BeforeEach
-    void setUp() throws IOException {
+    void setUp() {
         filter = new CsrfValidationFilter(csrfTokenProvider, jwtTokenProvider);
-        stringWriter = new StringWriter();
-        
-        // Use lenient stubbing to avoid unnecessary stubbing exceptions
-        lenient().when(response.getWriter()).thenReturn(printWriter);
-        lenient().doAnswer(invocation -> {
-            String text = invocation.getArgument(0);
-            stringWriter.write(text);
-            return null;
-        }).when(printWriter).write(anyString());
+        response = new MockHttpServletResponse();
     }
 
-    @Test
-    @DisplayName("GET 요청은 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_GetRequest_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("GET");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-        verify(response, never()).setStatus(anyInt());
+    private MockHttpServletRequest request(String method, String uri) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
+        request.setRequestURI(uri);
+        return request;
     }
 
-    @Test
-    @DisplayName("HEAD 요청은 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_HeadRequest_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("HEAD");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
+    @Nested
+    @DisplayName("검증하지 않는 요청")
+    class Skipped {
 
-        // when
-        filter.doFilterInternal(request, response, filterChain);
+        @ParameterizedTest
+        @ValueSource(strings = {"GET", "HEAD", "OPTIONS"})
+        @DisplayName("안전한 메서드는 쿠키가 있어도 통과")
+        void safeMethods(String method) throws Exception {
+            MockHttpServletRequest request = request(method, "/mood-diary/1");
+            request.setCookies(new Cookie(CsrfValidationFilter.AUTH_COOKIE_NAME, "cookie-jwt"));
 
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+            verifyNoInteractions(csrfTokenProvider, jwtTokenProvider);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+        @DisplayName("Bearer 헤더 요청은 CSRF 토큰 없이 통과 (브라우저가 자동으로 붙이지 않는 자격 증명)")
+        void bearerRequests(String method) throws Exception {
+            MockHttpServletRequest request = request(method, "/mood-diary/1");
+            request.addHeader("Authorization", "Bearer any-token");
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+            verifyNoInteractions(csrfTokenProvider, jwtTokenProvider);
+        }
+
+        @Test
+        @DisplayName("Bearer 와 쿠키가 함께 와도 Bearer 기준으로 통과")
+        void bearerWinsOverCookie() throws Exception {
+            MockHttpServletRequest request = request("POST", "/mood-diary");
+            request.addHeader("Authorization", "Bearer any-token");
+            request.setCookies(new Cookie(CsrfValidationFilter.AUTH_COOKIE_NAME, "cookie-jwt"));
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+            verifyNoInteractions(csrfTokenProvider);
+        }
+
+        @Test
+        @DisplayName("자격 증명이 없는 요청은 통과시켜 Spring Security 가 401 을 내게 한다")
+        void noCredentials() throws Exception {
+            MockHttpServletRequest request = request("POST", "/mood-diary");
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+
+        @Test
+        @DisplayName("Bearer 접두사가 없는 Authorization 헤더만 있으면 자격 증명 없음으로 취급")
+        void nonBearerAuthorization() throws Exception {
+            MockHttpServletRequest request = request("POST", "/mood-diary");
+            request.addHeader("Authorization", "Basic abc");
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+            verifyNoInteractions(csrfTokenProvider);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/auth/login", "/auth/signup", "/auth/refresh", "/auth/csrf-token",
+            "/oauth2/auth/kakao", "/swagger-ui/index.html", "/v3/api-docs", "/actuator/health", "/error"})
+        @DisplayName("제외 경로는 쿠키가 있어도 통과")
+        void excludedPaths(String uri) throws Exception {
+            MockHttpServletRequest request = request("POST", uri);
+            request.setCookies(new Cookie(CsrfValidationFilter.AUTH_COOKIE_NAME, "cookie-jwt"));
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+            verifyNoInteractions(csrfTokenProvider);
+        }
     }
 
-    @Test
-    @DisplayName("OPTIONS 요청은 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_OptionsRequest_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("OPTIONS");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("로그인 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_LoginPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/auth/login");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("회원가입 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_SignupPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/auth/signup");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("CSRF 토큰 발급 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_CsrfTokenPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/auth/csrf-token");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("OAuth2 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_OAuth2Path_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/oauth2/authorization/kakao");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("Swagger 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_SwaggerPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/v3/api-docs");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("Actuator 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_ActuatorPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/actuator/health");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("JWT 토큰이 없는 POST 요청은 403 에러를 반환해야 함")
-    void doFilterInternal_PostWithoutJwt_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn(null);
-        
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(response).setContentType("application/json;charset=UTF-8");
-        verify(filterChain, never()).doFilter(request, response);
-        
-        ArgumentCaptor<String> responseCaptor = ArgumentCaptor.forClass(String.class);
-        verify(printWriter).write(responseCaptor.capture());
-        
-        String responseJson = responseCaptor.getValue();
-        assertThat(responseJson).contains("\"error\":\"CSRF_TOKEN_INVALID\"");
-        assertThat(responseJson).contains("\"message\":\"인증이 필요합니다\"");
-    }
-
-    @Test
-    @DisplayName("유효하지 않은 JWT 토큰이 있는 POST 요청은 403 에러를 반환해야 함")
-    void doFilterInternal_PostWithInvalidJwt_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Bearer invalid-token");
-        given(jwtTokenProvider.validateToken("invalid-token")).willReturn(false);
-        
-        // Setup response writer for error response
-        given(response.getWriter()).willReturn(printWriter);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(response).setContentType("application/json;charset=UTF-8");
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("Bearer 접두사가 없는 Authorization 헤더는 무효해야 함")
-    void doFilterInternal_AuthHeaderWithoutBearer_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Token some-token");
-        
-        // Setup response writer for error response
-        given(response.getWriter()).willReturn(printWriter);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("JWT 토큰 추출 중 예외가 발생하면 403 에러를 반환해야 함")
-    void doFilterInternal_JwtExtractionException_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-token");
-        given(jwtTokenProvider.validateToken("valid-token")).willThrow(new RuntimeException("JWT parsing error"));
-        
-        // Setup response writer for error response
-        given(response.getWriter()).willReturn(printWriter);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("유효한 JWT가 있지만 CSRF 토큰이 없는 경우 403 에러를 반환해야 함")
-    void doFilterInternal_ValidJwtButNoCsrfToken_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(request.getHeader("X-CSRF-TOKEN")).willReturn(null);
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn("user123");
-        given(csrfTokenProvider.validateToken("user123", null)).willReturn(false);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-        
-        ArgumentCaptor<String> responseCaptor = ArgumentCaptor.forClass(String.class);
-        verify(printWriter).write(responseCaptor.capture());
-        
-        String responseJson = responseCaptor.getValue();
-        assertThat(responseJson).contains("\"message\":\"CSRF 토큰이 유효하지 않습니다\"");
-    }
-
-    @Test
-    @DisplayName("유효하지 않은 CSRF 토큰이 있는 경우 403 에러를 반환해야 함")
-    void doFilterInternal_InvalidCsrfToken_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(request.getHeader("X-CSRF-TOKEN")).willReturn("invalid-csrf-token");
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn("user123");
-        given(csrfTokenProvider.validateToken("user123", "invalid-csrf-token")).willReturn(false);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("유효한 JWT와 CSRF 토큰이 있는 POST 요청은 성공해야 함")
-    void doFilterInternal_ValidJwtAndCsrfToken_ShouldSucceed() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(request.getHeader("X-CSRF-TOKEN")).willReturn("valid-csrf-token");
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn("user123");
-        given(csrfTokenProvider.validateToken("user123", "valid-csrf-token")).willReturn(true);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(response, never()).setStatus(HttpServletResponse.SC_FORBIDDEN);
-    }
-
-    @Test
-    @DisplayName("PUT 요청도 CSRF 검증이 적용되어야 함")
-    void doFilterInternal_PutRequest_ShouldRequireCsrfValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("PUT");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules/1");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(request.getHeader("X-CSRF-TOKEN")).willReturn("valid-csrf-token");
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn("user123");
-        given(csrfTokenProvider.validateToken("user123", "valid-csrf-token")).willReturn(true);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider).validateToken("user123", "valid-csrf-token");
-    }
-
-    @Test
-    @DisplayName("PATCH 요청도 CSRF 검증이 적용되어야 함")
-    void doFilterInternal_PatchRequest_ShouldRequireCsrfValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("PATCH");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules/1");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(request.getHeader("X-CSRF-TOKEN")).willReturn("valid-csrf-token");
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn("user123");
-        given(csrfTokenProvider.validateToken("user123", "valid-csrf-token")).willReturn(true);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider).validateToken("user123", "valid-csrf-token");
-    }
-
-    @Test
-    @DisplayName("DELETE 요청도 CSRF 검증이 적용되어야 함")
-    void doFilterInternal_DeleteRequest_ShouldRequireCsrfValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("DELETE");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules/1");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(request.getHeader("X-CSRF-TOKEN")).willReturn("valid-csrf-token");
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn("user123");
-        given(csrfTokenProvider.validateToken("user123", "valid-csrf-token")).willReturn(true);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider).validateToken("user123", "valid-csrf-token");
-    }
-
-    @Test
-    @DisplayName("에러 응답에 타임스탬프가 포함되어야 함")
-    void doFilterInternal_ErrorResponse_ShouldIncludeTimestamp() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn(null);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        ArgumentCaptor<String> responseCaptor = ArgumentCaptor.forClass(String.class);
-        verify(printWriter).write(responseCaptor.capture());
-        
-        String responseJson = responseCaptor.getValue();
-        assertThat(responseJson).contains("\"timestamp\":");
-        assertThat(responseJson).contains("\"error\":\"CSRF_TOKEN_INVALID\"");
-    }
-
-    @Test
-    @DisplayName("빈 Authorization 헤더는 무효해야 함")
-    void doFilterInternal_EmptyAuthHeader_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("공백만 있는 Authorization 헤더는 무효해야 함")
-    void doFilterInternal_WhitespaceAuthHeader_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("   ");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("JWT 토큰은 있지만 사용자 ID를 추출할 수 없는 경우 403 에러를 반환해야 함")
-    void doFilterInternal_JwtValidButNoUserId_ShouldReturn403() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/api/medication/schedules");
-        given(request.getHeader("Authorization")).willReturn("Bearer valid-jwt-token");
-        given(jwtTokenProvider.validateToken("valid-jwt-token")).willReturn(true);
-        given(jwtTokenProvider.getLoginIdFromToken("valid-jwt-token")).willReturn(null);
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("에러 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_ErrorPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/error");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
-    }
-
-    @Test
-    @DisplayName("Swagger UI 경로는 CSRF 검증을 건너뛰어야 함")
-    void doFilterInternal_SwaggerUiPath_ShouldSkipValidation() throws ServletException, IOException {
-        // given
-        given(request.getMethod()).willReturn("POST");
-        given(request.getRequestURI()).willReturn("/swagger-ui/index.html");
-
-        // when
-        filter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(filterChain).doFilter(request, response);
-        verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
+    @Nested
+    @DisplayName("쿠키 인증 요청")
+    class CookieAuthenticated {
+
+        private MockHttpServletRequest cookieRequest(String method) {
+            MockHttpServletRequest request = request(method, "/mood-diary/1");
+            request.setCookies(new Cookie(CsrfValidationFilter.AUTH_COOKIE_NAME, "cookie-jwt"));
+            return request;
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+        @DisplayName("유효한 CSRF 토큰이면 통과")
+        void validToken(String method) throws Exception {
+            MockHttpServletRequest request = cookieRequest(method);
+            request.addHeader("X-CSRF-TOKEN", "csrf");
+            given(jwtTokenProvider.validateToken("cookie-jwt")).willReturn(true);
+            given(jwtTokenProvider.getLoginIdFromToken("cookie-jwt")).willReturn("user@hamalog.com");
+            given(csrfTokenProvider.validateToken("user@hamalog.com", "csrf")).willReturn(true);
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain).doFilter(request, response);
+        }
+
+        @Test
+        @DisplayName("CSRF 토큰이 없거나 틀리면 표준 에러 형식의 403")
+        void missingToken() throws Exception {
+            MockHttpServletRequest request = cookieRequest("POST");
+            given(jwtTokenProvider.validateToken("cookie-jwt")).willReturn(true);
+            given(jwtTokenProvider.getLoginIdFromToken("cookie-jwt")).willReturn("user@hamalog.com");
+            given(csrfTokenProvider.validateToken("user@hamalog.com", null)).willReturn(false);
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain, never()).doFilter(any(), any());
+            assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(response.getContentAsString())
+                .contains("\"code\":\"CSRF_TOKEN_INVALID\"")
+                .contains("\"path\":\"/mood-diary/1\"")
+                .contains("\"timestamp\"");
+        }
+
+        @Test
+        @DisplayName("쿠키의 JWT 가 유효하지 않으면 403")
+        void invalidCookieJwt() throws Exception {
+            MockHttpServletRequest request = cookieRequest("DELETE");
+            request.addHeader("X-CSRF-TOKEN", "csrf");
+            given(jwtTokenProvider.validateToken("cookie-jwt")).willReturn(false);
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain, never()).doFilter(any(), any());
+            assertThat(response.getStatus()).isEqualTo(403);
+            verify(csrfTokenProvider, never()).validateToken(anyString(), anyString());
+        }
+
+        @Test
+        @DisplayName("쿠키 JWT 검증 중 예외가 나도 403 으로 막는다")
+        void jwtException() throws Exception {
+            MockHttpServletRequest request = cookieRequest("PUT");
+            given(jwtTokenProvider.validateToken("cookie-jwt")).willThrow(new RuntimeException("boom"));
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(filterChain, never()).doFilter(any(), any());
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
     }
 }

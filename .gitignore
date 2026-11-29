@@ -57,11 +57,8 @@ logs/
 !.env.example
 
 ### Sensitive Configuration ###
+# application-prod.properties 는 비밀값 없이 환경변수만 참조하므로 저장소에 둔다 (값은 서버 .env)
 application-secret.properties
-application-prod.properties
-application-local.properties
-src/main/resources/application-prod.properties
-src/main/resources/application-local.properties
 
 ### Docker Secrets ###
 secrets/

@@ -135,24 +135,33 @@ public class MedicationSchedule {
     }
 
     /**
-     * 처방 기간 전체의 복용 회차 수 (복용 시각 수 × 처방 일수)
-     * 삭제된 복용 시각은 삭제 전에 예정됐던 회차만 센다.
-     * @return 전체 회차 수
+     * 처방 전체 회차 수 = 처방 일수 × 현재 복용 시각 수 (홈 '(n/전체)' 표시용, D22)
      */
-    public int countPlannedDoses() {
-        int total = 0;
-        for (MedicationTime time : this.medicationTimes) {
-            if (!time.isDeleted()) {
-                total += this.prescriptionDays;
-                continue;
-            }
-            for (LocalDate date = this.startOfAd; !date.isAfter(getEndDate()); date = date.plusDays(1)) {
-                if (!time.isDeletedAt(DosePolicy.plannedAt(date, time.getTakeTime()))) {
-                    total++;
-                }
-            }
-        }
-        return total;
+    public int getTotalDoseCount() {
+        return this.prescriptionDays * currentTimesInDayOrder().size();
+    }
+
+    /**
+     * 이 스케줄에서 몇 번째 예정 회차인지 (1부터). 기록 여부와 무관한 순번이며
+     * 복용 시작일과 하루 안 복용 순서(04:00 이전 시각은 하루의 마지막)로 센다.
+     * 복용 시각이 바뀌면 현재 시각 목록 기준으로 다시 계산된다 (D22).
+     */
+    public int doseIndexOf(LocalDate logicalDate, MedicationTime time) {
+        List<MedicationTime> times = currentTimesInDayOrder();
+        LocalDateTime target = DosePolicy.plannedAt(LocalDate.EPOCH, time.getTakeTime());
+        int position = (int) times.stream()
+                .filter(t -> DosePolicy.plannedAt(LocalDate.EPOCH, t.getTakeTime()).isBefore(target))
+                .count() + 1;
+        long dayIndex = ChronoUnit.DAYS.between(this.startOfAd, logicalDate);
+        return (int) (dayIndex * times.size()) + position;
+    }
+
+    private List<MedicationTime> currentTimesInDayOrder() {
+        return this.medicationTimes.stream()
+                .filter(t -> !t.isDeleted())
+                .sorted(java.util.Comparator.comparing(
+                        (MedicationTime t) -> DosePolicy.plannedAt(LocalDate.EPOCH, t.getTakeTime())))
+                .toList();
     }
 
     /**

@@ -29,23 +29,22 @@ class MedicationScheduleDoseTest {
 
     @Test
     @DisplayName("전체 회차 수 = 처방일수 × 복용 시각 수")
-    void countPlannedDoses() {
+    void totalDoseCount() {
         MedicationSchedule schedule = schedule(14);
         schedule.addMedicationTime(LocalTime.of(9, 0));
         schedule.addMedicationTime(LocalTime.of(21, 0));
 
-        assertThat(schedule.countPlannedDoses()).isEqualTo(28);
+        assertThat(schedule.getTotalDoseCount()).isEqualTo(28);
     }
 
     @Test
-    @DisplayName("삭제된 복용 시각은 삭제 전에 예정됐던 회차만 센다")
-    void countPlannedDosesWithDeletedTime() {
+    @DisplayName("전체 회차 수는 현재 복용 시각 기준 (D22: 시각이 바뀌면 다시 계산)")
+    void totalDoseCountWithDeletedTime() {
         MedicationSchedule schedule = schedule(7);
         schedule.addMedicationTime(LocalTime.of(9, 0));
         MedicationTime evening = schedule.addMedicationTime(LocalTime.of(21, 0));
-        // 11-27 15:00 삭제 → 21:00 회차는 11-25, 11-26 만 존재
         evening.delete(LocalDate.of(2026, 11, 27).atTime(15, 0));
 
-        assertThat(schedule.countPlannedDoses()).isEqualTo(7 + 2);
+        assertThat(schedule.getTotalDoseCount()).isEqualTo(7);
     }
 }

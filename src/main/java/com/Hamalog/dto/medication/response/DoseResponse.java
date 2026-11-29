@@ -39,7 +39,10 @@ public record DoseResponse(
         @Schema(description = "이 스케줄의 누적 복용 횟수", example = "12")
         long takenCount,
 
-        @Schema(description = "처방 전체 회차 수 (처방 일수 × 복용 시각 수, 삭제된 시각은 삭제 전 회차만)", example = "28")
+        @Schema(description = "이 회차의 순번 (1부터, 기록과 무관 — 홈 '(doseIndex/totalCount)')", example = "13")
+        int doseIndex,
+
+        @Schema(description = "처방 전체 회차 수 (처방 일수 × 현재 복용 시각 수)", example = "28")
         int totalCount
 ) {
     public static DoseResponse from(MedicationDose dose, long takenCount) {
@@ -56,7 +59,8 @@ public record DoseResponse(
                 record != null ? record.getMedicationRecordId() : null,
                 record != null && dose.status().isTaken() ? record.getRealTakeTime() : null,
                 takenCount,
-                schedule.countPlannedDoses()
+                schedule.doseIndexOf(dose.date(), dose.time()),
+                schedule.getTotalDoseCount()
         );
     }
 }

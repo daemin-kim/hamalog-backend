@@ -428,12 +428,13 @@ formData.append('image', imageFile); // 선택
         {
           "scheduleId": 102, "timeId": 21, "name": "비타민", "memo": null, "hasImage": false,
           "plannedAt": "2026-11-29T09:00:00", "status": "MISSED",
-          "recordId": null, "takenAt": null, "takenCount": 9, "totalCount": 90
+          "recordId": null, "takenAt": null, "takenCount": 9, "doseIndex": 10, "totalCount": 90
         },
         {
           "scheduleId": 101, "timeId": 2, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
           "plannedAt": "2026-11-29T09:00:00", "status": "TAKEN",
-          "recordId": 503, "takenAt": "2026-11-29T09:10:00", "takenCount": 12, "totalCount": 28
+          "recordId": 503, "takenAt": "2026-11-29T09:10:00", "takenCount": 12,
+      "doseIndex": 13, "totalCount": 28
         }
       ]
     },
@@ -444,12 +445,13 @@ formData.append('image', imageFile); // 선택
         {
           "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
           "plannedAt": "2026-11-29T21:00:00", "status": "UPCOMING",
-          "recordId": null, "takenAt": null, "takenCount": 12, "totalCount": 28
+          "recordId": null, "takenAt": null, "takenCount": 12,
+      "doseIndex": 13, "totalCount": 28
         },
         {
           "scheduleId": 103, "timeId": 7, "name": "수면제", "memo": null, "hasImage": false,
           "plannedAt": "2026-11-30T01:00:00", "status": "UPCOMING",
-          "recordId": null, "takenAt": null, "takenCount": 0, "totalCount": 14
+          "recordId": null, "takenAt": null, "takenCount": 0, "doseIndex": 1, "totalCount": 14
         }
       ]
     }
@@ -466,7 +468,8 @@ formData.append('image', imageFile); // 선택
 | `plannedAt` | 예정 일시 (04:00 이전 시각은 다음 날짜) |
 | `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
 | `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지) |
-| `totalCount` | 처방 전체 회차 수 = 처방 일수 × 복용 시각 수 (삭제된 시각은 삭제 전 회차만) |
+| `doseIndex` | 이 회차의 순번 (1부터, 기록과 무관). 시작일·하루 안 복용 순서(04:00 전 시각은 하루의 마지막)로 셈. 홈 `(doseIndex/totalCount)` |
+| `totalCount` | 처방 전체 회차 수 = 처방 일수 × 현재 복용 시각 수 (시각이 바뀌면 다시 계산) |
 
 **회차 기록 요청** (`PUT /medication-doses/101/2/2026-11-29`)
 

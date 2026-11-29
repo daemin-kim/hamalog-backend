@@ -41,6 +41,10 @@ class MemberDeletionSchedulerServiceTest {
     @Mock
     private MoodDiaryRepository moodDiaryRepository;
 
+    // 수면 기록 정리용 (G13)
+    @Mock
+    private com.Hamalog.repository.sleep.SleepRecordRepository sleepRecordRepository;
+
     @InjectMocks
     private MemberDeletionSchedulerService memberDeletionSchedulerService;
 
@@ -79,6 +83,7 @@ class MemberDeletionSchedulerServiceTest {
 
             // then
             verify(sideEffectRecordRepository).deleteByMemberId(1L);
+            verify(sleepRecordRepository).deleteByMemberId(1L);
             verify(moodDiaryRepository).deleteByMember_MemberId(1L);
             verify(medicationScheduleRepository).findAllByMember_MemberId(1L);
             verify(medicationScheduleRepository).deleteByMemberId(1L);

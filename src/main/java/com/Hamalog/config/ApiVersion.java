@@ -40,6 +40,11 @@ public final class ApiVersion {
     public static final String SIDE_EFFECT = "/side-effect";
 
     /**
+     * 수면 기록 API 경로
+     */
+    public static final String SLEEP_RECORD = "/sleep-record";
+
+    /**
      * OAuth2 API 경로
      */
     public static final String OAUTH2 = "/oauth2";

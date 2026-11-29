@@ -28,6 +28,12 @@ public enum ErrorCode {
     INVALID_SIDE_EFFECT_DEGREE("INVALID_DEGREE", "부작용 정도는 1-5 사이여야 합니다."),
     EMPTY_SIDE_EFFECT_LIST("EMPTY_SIDE_EFFECT_LIST", "부작용 목록이 비어있습니다."),
 
+    // Business Logic Errors - 수면 기록 (G13)
+    SLEEP_RECORD_NOT_FOUND("SLEEP_RECORD_NOT_FOUND", "수면 기록을 찾을 수 없습니다."),
+    SLEEP_RECORD_ALREADY_EXISTS("SLEEP_RECORD_ALREADY_EXISTS", "해당 날짜에 이미 수면 기록이 있습니다."),
+    INVALID_SLEEP_PERIOD("INVALID_SLEEP_PERIOD", "기상 시각은 취침 시각보다 늦어야 하고 수면 시간은 24시간 이하여야 합니다."),
+    INVALID_SLEEP_QUERY_RANGE("INVALID_SLEEP_QUERY_RANGE", "조회 시작일은 종료일보다 늦을 수 없고 최대 366일까지 조회할 수 있습니다."),
+
     // Business Logic Errors - Mood Diary
     MOOD_DIARY_NOT_FOUND("MOOD_DIARY_NOT_FOUND", "마음 일기를 찾을 수 없습니다."),
     DIARY_ALREADY_EXISTS("DIARY_ALREADY_EXISTS", "해당 날짜에 이미 일기가 작성되어 있습니다."),

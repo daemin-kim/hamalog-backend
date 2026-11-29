@@ -39,6 +39,10 @@ class MemberDeletionSchedulerTest {
     @Mock
     private MoodDiaryRepository moodDiaryRepository;
 
+    // 수면 기록 정리용 (G13)
+    @Mock
+    private com.Hamalog.repository.sleep.SleepRecordRepository sleepRecordRepository;
+
     @InjectMocks
     private MemberDeletionSchedulerService memberDeletionScheduler;
 

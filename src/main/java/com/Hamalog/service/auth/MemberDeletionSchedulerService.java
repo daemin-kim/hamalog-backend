@@ -7,6 +7,7 @@ import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
+import com.Hamalog.repository.sleep.SleepRecordRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,7 @@ public class MemberDeletionSchedulerService {
     private final MedicationRecordRepository medicationRecordRepository;
     private final SideEffectRecordRepository sideEffectRecordRepository;
     private final MoodDiaryRepository moodDiaryRepository;
+    private final SleepRecordRepository sleepRecordRepository;
 
     @Scheduled(cron = "0 0 3 * * *") // 매일 03:00 실행
     @Transactional(rollbackFor = {Exception.class})
@@ -56,6 +58,7 @@ public class MemberDeletionSchedulerService {
 
     private void deleteMemberRelatedData(Long memberId) {
         sideEffectRecordRepository.deleteByMemberId(memberId);
+        sleepRecordRepository.deleteByMemberId(memberId);
         moodDiaryRepository.deleteByMember_MemberId(memberId);
 
         var medicationScheduleIds = medicationScheduleRepository.findAllByMember_MemberId(memberId)

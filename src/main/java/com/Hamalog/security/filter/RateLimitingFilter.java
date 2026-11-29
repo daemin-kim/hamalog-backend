@@ -134,7 +134,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                requestURI.startsWith("/js/") || 
                requestURI.startsWith("/images/") ||
                requestURI.startsWith("/favicon.ico") ||
-               requestURI.startsWith("/actuator/health") ||
-               requestURI.startsWith("/api/v1/benchmark");
+               requestURI.startsWith("/actuator/health");
     }
 }

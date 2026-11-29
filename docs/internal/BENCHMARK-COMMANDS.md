@@ -1,3 +1,5 @@
+> ⚠️ 2026-11-29: 벤치마크 API·Gatling 시뮬레이션·전용 보안 필터는 운영 코드에서 제거됐습니다 (커밋 기록에 남아 있음). 이 문서는 당시 측정 기록으로만 보존합니다.
+
 # 1. 데이터 로드
 docker exec -i hamalog-benchmark-mysql mysql -uroot -pbenchmark hamalog_benchmark < scripts/benchmark/init-benchmark-data.sql
 

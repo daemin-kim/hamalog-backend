@@ -38,8 +38,7 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
     @Query("SELECT ms FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
     List<MedicationSchedule> findAllByMemberIdNaive(@Param("memberId") Long memberId);
 
-    // ⚠️ 벤치마크용: 최적화된 쿼리 (Member fetch 없이 - 암호화 필드 문제 우회)
-    // MedicationTime만 fetch하여 N+1 해결
+    // MedicationTime 을 함께 fetch (Member 는 암호화 필드가 있어 fetch 하지 않음)
     @Query("SELECT DISTINCT ms FROM MedicationSchedule ms LEFT JOIN FETCH ms.medicationTimes WHERE ms.member.memberId = :memberId")
     List<MedicationSchedule> findAllByMemberIdOptimizedForBenchmark(@Param("memberId") Long memberId);
 

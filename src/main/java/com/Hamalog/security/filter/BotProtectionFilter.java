@@ -240,23 +240,11 @@ public class BotProtectionFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String requestUri = request.getRequestURI();
-        String userAgent = request.getHeader("User-Agent");
 
         // 헬스체크와 정적 리소스는 필터 제외
-        // 벤치마크 API는 별도 보안 필터(BenchmarkApiSecurityFilter)에서 처리
-        if (requestUri.equals("/actuator/health") ||
+        return requestUri.equals("/actuator/health") ||
             requestUri.startsWith("/static/") ||
-            requestUri.equals("/favicon.ico") ||
-            requestUri.startsWith("/api/v1/benchmark")) {
-            return true;
-        }
-
-        // Gatling 벤치마크 User-Agent는 필터 제외
-        if (userAgent != null && userAgent.contains("Gatling")) {
-            return true;
-        }
-
-        return false;
+            requestUri.equals("/favicon.ico");
     }
 
     /**

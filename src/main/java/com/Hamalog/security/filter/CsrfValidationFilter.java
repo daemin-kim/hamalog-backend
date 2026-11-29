@@ -46,7 +46,6 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
         "/auth/signup",
         "/auth/csrf-token",
         "/auth/refresh",
-        "/api/v1/benchmark",
         "/oauth2/",
         "/v3/api-docs",
         "/swagger-ui",

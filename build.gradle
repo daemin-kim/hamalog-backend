@@ -8,8 +8,6 @@ plugins {
 	// Kotlin 플러그인
 	id 'org.jetbrains.kotlin.jvm' version '2.0.21'
 	id 'org.jetbrains.kotlin.plugin.spring' version '2.0.21'
-	// Gatling 성능 테스트
-	id 'io.gatling.gradle' version '3.11.5'
 }
 
 spotless {
@@ -187,11 +185,6 @@ sourceSets {
 	// Kotlin 소스 디렉토리 설정
 	main.kotlin.srcDirs += ['src/main/kotlin']
 	test.kotlin.srcDirs += ['src/test/kotlin']
-	// Gatling Kotlin 소스 디렉토리 설정
-	gatling {
-		kotlin.srcDirs = ['src/gatling/kotlin']
-		resources.srcDirs = ['src/gatling/resources']
-	}
 }
 
 

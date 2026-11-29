@@ -1,41 +1,57 @@
 package com.Hamalog.service.sideEffect;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static com.Hamalog.service.sideEffect.SideEffectTestFixtures.custom;
+import static com.Hamalog.service.sideEffect.SideEffectTestFixtures.member;
+import static com.Hamalog.service.sideEffect.SideEffectTestFixtures.system;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.events.DomainEventPublisher;
+import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
+import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffect;
 import com.Hamalog.domain.sideEffect.SideEffectRecord;
 import com.Hamalog.domain.sideEffect.SideEffectSideEffectRecord;
+import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest;
-import com.Hamalog.dto.sideEffect.response.RecentSideEffectResponse;
+import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest.SideEffectItem;
+import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
+import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.exception.sideEffect.SideEffectNotFoundException;
-import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import java.time.LocalDateTime;
-import java.util.Arrays;
-import java.util.Collections;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("SideEffectService Tests")
+@DisplayName("증상 기록 서비스 테스트")
 class SideEffectServiceTest {
 
     @Mock
@@ -56,353 +72,285 @@ class SideEffectServiceTest {
     @Mock
     private DomainEventPublisher domainEventPublisher;
 
-    @Mock
-    private RecentSideEffectCacheService cacheService;
-
     @InjectMocks
     private SideEffectService sideEffectService;
 
-    private Member mockMember;
-    private SideEffect mockSideEffect1;
-    private SideEffect mockSideEffect2;
-    private SideEffectRecord mockRecord;
-    private SideEffectRecordRequest.SideEffectItem sideEffectItem1;
-    private SideEffectRecordRequest.SideEffectItem sideEffectItem2;
-    private SideEffectRecordRequest createRequest;
+    private static final long MEMBER_ID = 1L;
+    private static final long OTHER_MEMBER_ID = 2L;
+
+    private Member me;
+    private Member other;
+    private SideEffect headache;
+    private SideEffect nausea;
 
     @BeforeEach
     void setUp() {
-        // Create mock objects without stubbing - set up behavior in individual tests as needed
-        mockMember = mock(Member.class);
-        mockSideEffect1 = mock(SideEffect.class);
-        mockSideEffect2 = mock(SideEffect.class);
-        mockRecord = mock(SideEffectRecord.class);
-
-        // Create request items
-        sideEffectItem1 = new SideEffectRecordRequest.SideEffectItem(1L, 1); // degree as Integer
-        sideEffectItem2 = new SideEffectRecordRequest.SideEffectItem(2L, 2); // degree as Integer
-
-        createRequest = new SideEffectRecordRequest(
-                1L, // memberId
-                LocalDateTime.now(), // createdAt
-                null, // linkedMedicationScheduleId
-                Arrays.asList(sideEffectItem1, sideEffectItem2) // sideEffects
-        );
+        me = member(MEMBER_ID);
+        other = member(OTHER_MEMBER_ID);
+        headache = system(SystemSideEffect.HEADACHE, 9L);
+        nausea = system(SystemSideEffect.NAUSEA, 7L);
     }
 
-    @Test
-    @DisplayName("Should get recent side effects with cache enabled - cache hit")
-    void getRecentSideEffects_WithCacheEnabled_CacheHit() {
-        // given
-        Long memberId = 1L;
-        List<String> cachedNames = Arrays.asList("Headache", "Nausea");
-        SideEffectService serviceWithCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, cacheService
-        );
-        when(memberRepository.existsById(memberId)).thenReturn(true);
-        when(cacheService.getRecentSideEffects(memberId)).thenReturn(cachedNames);
-
-        // when
-        RecentSideEffectResponse result = serviceWithCache.getRecentSideEffects(memberId);
-
-        // then
-        assertThat(result.recentSideEffect()).isEqualTo(cachedNames);
-        verify(memberRepository).existsById(memberId);
-        verify(cacheService).getRecentSideEffects(memberId);
-        verify(sideEffectRepository, never()).findRecentSideEffectNames(any());
-        verify(cacheService, never()).refreshRecentSideEffects(any(), any());
+    private static SideEffectRecordRequest requestOf(SideEffectItem... items) {
+        return new SideEffectRecordRequest(null, List.of(items));
     }
 
-    @Test
-    @DisplayName("Should get recent side effects with cache enabled - cache miss")
-    void getRecentSideEffects_WithCacheEnabled_CacheMiss() {
-        // given
-        Long memberId = 1L;
-        List<String> dbNames = Arrays.asList("Headache", "Nausea");
-        SideEffectService serviceWithCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, cacheService
-        );
-        when(memberRepository.existsById(memberId)).thenReturn(true);
-        when(cacheService.getRecentSideEffects(memberId)).thenReturn(Collections.emptyList());
-        when(sideEffectRepository.findRecentSideEffectNames(memberId)).thenReturn(dbNames);
-
-        // when
-        RecentSideEffectResponse result = serviceWithCache.getRecentSideEffects(memberId);
-
-        // then
-        assertThat(result.recentSideEffect()).isEqualTo(dbNames);
-        verify(memberRepository).existsById(memberId);
-        verify(cacheService).getRecentSideEffects(memberId);
-        verify(sideEffectRepository).findRecentSideEffectNames(memberId);
-        verify(cacheService).refreshRecentSideEffects(memberId, dbNames);
+    private void givenRecordSaveAssignsId(long recordId) {
+        when(sideEffectRecordRepository.save(any(SideEffectRecord.class))).thenAnswer(invocation -> {
+            SideEffectRecord record = invocation.getArgument(0);
+            ReflectionTestUtils.setField(record, "sideEffectRecordId", recordId);
+            return record;
+        });
     }
 
-    @Test
-    @DisplayName("Should get recent side effects with cache enabled - empty database result")
-    void getRecentSideEffects_WithCacheEnabled_EmptyDbResult() {
-        // given
-        Long memberId = 1L;
-        List<String> emptyNames = Collections.emptyList();
-        SideEffectService serviceWithCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, cacheService
-        );
-        when(memberRepository.existsById(memberId)).thenReturn(true);
-        when(cacheService.getRecentSideEffects(memberId)).thenReturn(Collections.emptyList());
-        when(sideEffectRepository.findRecentSideEffectNames(memberId)).thenReturn(emptyNames);
+    @Nested
+    @DisplayName("증상 기록 생성")
+    class CreateRecord {
 
-        // when
-        RecentSideEffectResponse result = serviceWithCache.getRecentSideEffects(memberId);
+        @Test
+        @DisplayName("성공: 토큰 회원·서버 시각으로 기록하고 항목·이벤트를 저장한다")
+        void success_withSystemSideEffects() {
+            // given
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            when(sideEffectRepository.findAllById(List.of(9L, 7L))).thenReturn(List.of(headache, nausea));
+            givenRecordSaveAssignsId(100L);
 
-        // then
-        assertThat(result.recentSideEffect()).isEmpty();
-        verify(memberRepository).existsById(memberId);
-        verify(cacheService).getRecentSideEffects(memberId);
-        verify(sideEffectRepository).findRecentSideEffectNames(memberId);
-        verify(cacheService, never()).refreshRecentSideEffects(any(), any());
+            // when
+            SideEffectRecordResponse response = sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(9L, 3), new SideEffectItem(7L, 1)));
+
+            // then
+            ArgumentCaptor<SideEffectRecord> recordCaptor = ArgumentCaptor.forClass(SideEffectRecord.class);
+            verify(sideEffectRecordRepository).save(recordCaptor.capture());
+            assertThat(recordCaptor.getValue().getMember()).isSameAs(me);
+            assertThat(recordCaptor.getValue().getCreatedAt()).isCloseTo(LocalDateTime.now(), within(5, ChronoUnit.SECONDS));
+            verify(sideEffectSideEffectRecordRepository, times(2)).save(any(SideEffectSideEffectRecord.class));
+
+            assertThat(response.sideEffectRecordId()).isEqualTo(100L);
+            assertThat(response.memberId()).isEqualTo(MEMBER_ID);
+            assertThat(response.sideEffects()).extracting(SideEffectRecordResponse.SideEffectDetailResponse::code)
+                    .containsExactly("HEADACHE", "NAUSEA");
+            assertThat(response.sideEffects()).extracting(SideEffectRecordResponse.SideEffectDetailResponse::degree)
+                    .containsExactly(3, 1);
+
+            ArgumentCaptor<SideEffectRecordCreated> eventCaptor = ArgumentCaptor.forClass(SideEffectRecordCreated.class);
+            verify(domainEventPublisher).publish(eventCaptor.capture());
+            assertThat(eventCaptor.getValue().getMemberId()).isEqualTo(MEMBER_ID);
+            assertThat(eventCaptor.getValue().getMaxDegree()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("성공: 본인의 사용자 정의 증상은 기록할 수 있다")
+        void success_withOwnCustomSideEffect() {
+            // given
+            SideEffect mine = custom(me, "충동 조절 안됨", 41L);
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            when(sideEffectRepository.findAllById(List.of(41L))).thenReturn(List.of(mine));
+            givenRecordSaveAssignsId(101L);
+
+            // when
+            SideEffectRecordResponse response = sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(41L, 2)));
+
+            // then
+            assertThat(response.sideEffects()).singleElement()
+                    .satisfies(detail -> {
+                        assertThat(detail.isCustom()).isTrue();
+                        assertThat(detail.code()).isNull();
+                        assertThat(detail.name()).isEqualTo("충동 조절 안됨");
+                    });
+        }
+
+        @Test
+        @DisplayName("실패: 다른 회원의 사용자 정의 증상은 없는 증상으로 취급한다")
+        void fail_otherMembersCustomSideEffect() {
+            // given
+            SideEffect othersCustom = custom(other, "남의 증상", 42L);
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            when(sideEffectRepository.findAllById(List.of(42L))).thenReturn(List.of(othersCustom));
+
+            // when & then
+            assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(42L, 1))))
+                    .isInstanceOf(SideEffectNotFoundException.class);
+            verify(sideEffectRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("실패: 존재하지 않는 증상 ID")
+        void fail_sideEffectNotFound() {
+            // given
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            when(sideEffectRepository.findAllById(List.of(9L, 999L))).thenReturn(List.of(headache));
+
+            // when & then
+            assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(9L, 1), new SideEffectItem(999L, 1))))
+                    .isInstanceOf(SideEffectNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("실패: 같은 증상을 두 번 넣으면 400")
+        void fail_duplicateSideEffect() {
+            assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(9L, 1), new SideEffectItem(9L, 2))))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.DUPLICATE_SIDE_EFFECT_IN_RECORD);
+            verify(sideEffectRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("실패: 심각도는 1-3 만 허용")
+        void fail_degreeOutOfRange() {
+            assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(9L, 4))))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_SIDE_EFFECT_DEGREE);
+        }
+
+        @Test
+        @DisplayName("실패: 빈 목록")
+        void fail_emptyList() {
+            assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    new SideEffectRecordRequest(null, List.of())))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EMPTY_SIDE_EFFECT_LIST);
+        }
+
+        @Test
+        @DisplayName("실패: 회원 없음")
+        void fail_memberNotFound() {
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    requestOf(new SideEffectItem(9L, 1))))
+                    .isInstanceOf(MemberNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("성공: 다른 회원의 복약 스케줄은 연계하지 않는다")
+        void success_ignoresOthersSchedule() {
+            // given
+            MedicationSchedule othersSchedule = org.mockito.Mockito.mock(MedicationSchedule.class);
+            when(othersSchedule.getMember()).thenReturn(other);
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            when(sideEffectRepository.findAllById(List.of(9L))).thenReturn(List.of(headache));
+            when(medicationScheduleRepository.findById(55L)).thenReturn(Optional.of(othersSchedule));
+            givenRecordSaveAssignsId(102L);
+
+            // when
+            sideEffectService.createSideEffectRecord(MEMBER_ID,
+                    new SideEffectRecordRequest(55L, List.of(new SideEffectItem(9L, 1))));
+
+            // then
+            ArgumentCaptor<SideEffectRecord> recordCaptor = ArgumentCaptor.forClass(SideEffectRecord.class);
+            verify(sideEffectRecordRepository).save(recordCaptor.capture());
+            assertThat(recordCaptor.getValue().getLinkedMedicationSchedule()).isNull();
+        }
     }
 
-    @Test
-    @DisplayName("Should get recent side effects with cache disabled")
-    void getRecentSideEffects_WithCacheDisabled() {
-        // given
-        Long memberId = 1L;
-        List<String> dbNames = Arrays.asList("Headache", "Nausea");
-        SideEffectService serviceWithoutCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, null
-        );
-        when(memberRepository.existsById(memberId)).thenReturn(true);
-        when(sideEffectRepository.findRecentSideEffectNames(memberId)).thenReturn(dbNames);
+    @Nested
+    @DisplayName("증상 기록 조회·삭제")
+    class ReadAndDelete {
 
-        // when
-        RecentSideEffectResponse result = serviceWithoutCache.getRecentSideEffects(memberId);
+        private SideEffectRecord savedRecord(long recordId) {
+            SideEffectRecord record = SideEffectRecord.builder().member(me).createdAt(LocalDateTime.now()).build();
+            ReflectionTestUtils.setField(record, "sideEffectRecordId", recordId);
+            return record;
+        }
 
-        // then
-        assertThat(result.recentSideEffect()).isEqualTo(dbNames);
-        verify(memberRepository).existsById(memberId);
-        verify(sideEffectRepository).findRecentSideEffectNames(memberId);
-        verifyNoInteractions(cacheService);
-    }
+        private SideEffectSideEffectRecord item(SideEffectRecord record, SideEffect sideEffect, int degree) {
+            return SideEffectSideEffectRecord.builder()
+                    .sideEffectRecordId(record.getSideEffectRecordId())
+                    .sideEffectId(sideEffect.getSideEffectId())
+                    .sideEffectRecord(record)
+                    .sideEffect(sideEffect)
+                    .degree(degree)
+                    .build();
+        }
 
-    @Test
-    @DisplayName("Should create side effect record successfully")
-    void createSideEffectRecord_Success() {
-        // given
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
-        when(sideEffectRecordRepository.save(any(SideEffectRecord.class))).thenReturn(mockRecord);
-        
-        // Set up mock behaviors for SideEffects with different IDs
-        when(mockSideEffect1.getSideEffectId()).thenReturn(1L);
-        when(mockSideEffect1.getName()).thenReturn("Headache");
-        when(mockSideEffect2.getSideEffectId()).thenReturn(2L);
-        when(mockSideEffect2.getName()).thenReturn("Nausea");
-        when(mockRecord.getSideEffectRecordId()).thenReturn(10L);
-        
-        when(sideEffectRepository.findAllById(Arrays.asList(1L, 2L)))
-                .thenReturn(Arrays.asList(mockSideEffect1, mockSideEffect2));
-        when(sideEffectSideEffectRecordRepository.save(any(SideEffectSideEffectRecord.class)))
-                .thenReturn(mock(SideEffectSideEffectRecord.class));
+        @Test
+        @DisplayName("성공: 상세 조회는 항목의 code·isCustom 을 포함한다")
+        void success_getRecord() {
+            // given
+            SideEffectRecord record = savedRecord(100L);
+            when(sideEffectRecordRepository.findByIdWithMember(100L)).thenReturn(Optional.of(record));
+            when(sideEffectSideEffectRecordRepository.findBySideEffectRecordIdWithSideEffect(100L))
+                    .thenReturn(List.of(item(record, headache, 2)));
 
-        SideEffectService serviceWithCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, cacheService
-        );
+            // when
+            SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(100L);
 
-        // when
-        serviceWithCache.createSideEffectRecord(createRequest);
+            // then
+            assertThat(response.memberId()).isEqualTo(MEMBER_ID);
+            assertThat(response.sideEffects()).singleElement()
+                    .satisfies(detail -> {
+                        assertThat(detail.code()).isEqualTo("HEADACHE");
+                        assertThat(detail.isCustom()).isFalse();
+                        assertThat(detail.degree()).isEqualTo(2);
+                    });
+        }
 
-        // then
-        verify(memberRepository).findById(1L);
-        verify(sideEffectRecordRepository).save(any(SideEffectRecord.class));
-        verify(sideEffectRepository).findAllById(Arrays.asList(1L, 2L));
-        verify(sideEffectSideEffectRecordRepository, times(2)).save(any(SideEffectSideEffectRecord.class));
-        verify(cacheService, times(2)).addRecentSideEffect(eq(1L), anyString());
-        verify(domainEventPublisher).publish(any());
-    }
+        @Test
+        @DisplayName("실패: 없는 기록 상세 조회")
+        void fail_getRecordNotFound() {
+            when(sideEffectRecordRepository.findByIdWithMember(100L)).thenReturn(Optional.empty());
 
-    @Test
-    @DisplayName("Should throw exception when member not found")
-    void createSideEffectRecord_MemberNotFound() {
-        // given
-        when(memberRepository.findById(1L)).thenReturn(Optional.empty());
+            assertThatThrownBy(() -> sideEffectService.getSideEffectRecord(100L))
+                    .isInstanceOf(SideEffectNotFoundException.class);
+        }
 
-        // when & then
-        assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(createRequest))
-                .isInstanceOf(MemberNotFoundException.class);
+        @Test
+        @DisplayName("성공: 목록 조회는 페이지 크기를 100 으로 제한한다")
+        void success_listCapsPageSize() {
+            // given
+            SideEffectRecord record = savedRecord(100L);
+            when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
+            when(sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtDesc(MEMBER_ID, PageRequest.of(0, 100)))
+                    .thenReturn(new PageImpl<>(List.of(record), PageRequest.of(0, 100), 1));
+            when(sideEffectSideEffectRecordRepository.findBySideEffectRecordIdWithSideEffect(100L))
+                    .thenReturn(List.of(item(record, nausea, 1)));
 
-        verify(memberRepository).findById(1L);
-        verify(sideEffectRecordRepository, never()).save(any());
-    }
+            // when
+            SideEffectRecordListResponse response = sideEffectService.getSideEffectRecords(MEMBER_ID, 0, 500);
 
-    @Test
-    @DisplayName("Should throw exception when side effect not found")
-    void createSideEffectRecord_SideEffectNotFound() {
-        // given
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
-        when(sideEffectRecordRepository.save(any(SideEffectRecord.class))).thenReturn(mockRecord);
-        when(sideEffectRepository.findAllById(Arrays.asList(1L, 2L)))
-                .thenReturn(Arrays.asList(mockSideEffect2)); // Only return side effect with ID 2, missing ID 1
-        when(mockSideEffect2.getSideEffectId()).thenReturn(2L);
+            // then
+            assertThat(response.records()).hasSize(1);
+            assertThat(response.pageSize()).isEqualTo(100);
+        }
 
-        // when & then
-        assertThatThrownBy(() -> sideEffectService.createSideEffectRecord(createRequest))
-                .isInstanceOf(SideEffectNotFoundException.class);
+        @Test
+        @DisplayName("성공: 본인 기록 삭제 시 항목도 함께 지운다")
+        void success_delete() {
+            // given
+            when(sideEffectRecordRepository.existsByIdAndMemberId(100L, MEMBER_ID)).thenReturn(true);
 
-        verify(memberRepository).findById(1L);
-        verify(sideEffectRecordRepository).save(any(SideEffectRecord.class));
-        verify(sideEffectRepository).findAllById(Arrays.asList(1L, 2L));
-    }
+            // when
+            sideEffectService.deleteSideEffectRecord(100L, MEMBER_ID);
 
-    @Test
-    @DisplayName("Should create side effect record without cache service")
-    void createSideEffectRecord_WithoutCache() {
-        // given
-        SideEffectService serviceWithoutCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, null
-        );
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
-        when(sideEffectRecordRepository.save(any(SideEffectRecord.class))).thenReturn(mockRecord);
-        
-        // Set up mock behaviors for SideEffects with different IDs
-        when(mockSideEffect1.getSideEffectId()).thenReturn(1L);
-        when(mockSideEffect1.getName()).thenReturn("Headache");
-        when(mockSideEffect2.getSideEffectId()).thenReturn(2L);
-        when(mockSideEffect2.getName()).thenReturn("Nausea");
-        when(mockRecord.getSideEffectRecordId()).thenReturn(10L);
-        
-        when(sideEffectRepository.findAllById(Arrays.asList(1L, 2L)))
-                .thenReturn(Arrays.asList(mockSideEffect1, mockSideEffect2));
+            // then
+            verify(sideEffectSideEffectRecordRepository).deleteBySideEffectRecordId(100L);
+            verify(sideEffectRecordRepository).deleteById(100L);
+        }
 
-        // when
-        serviceWithoutCache.createSideEffectRecord(createRequest);
+        @Test
+        @DisplayName("실패: 다른 회원 기록 삭제는 404")
+        void fail_deleteOthersRecord() {
+            when(sideEffectRecordRepository.existsByIdAndMemberId(100L, MEMBER_ID)).thenReturn(false);
 
-        // then
-        verify(memberRepository).findById(1L);
-        verify(sideEffectRecordRepository).save(any(SideEffectRecord.class));
-        verify(sideEffectRepository).findAllById(Arrays.asList(1L, 2L));
-        verify(sideEffectSideEffectRecordRepository, times(2)).save(any(SideEffectSideEffectRecord.class));
-        verifyNoInteractions(cacheService);
-    }
+            assertThatThrownBy(() -> sideEffectService.deleteSideEffectRecord(100L, MEMBER_ID))
+                    .isInstanceOf(SideEffectNotFoundException.class);
+            verify(sideEffectRecordRepository, never()).deleteById(any());
+        }
 
-    @Test
-    @DisplayName("Should handle empty side effects list in create request")
-    void createSideEffectRecord_EmptySideEffectsList() {
-        // given
-        SideEffectRecordRequest emptyRequest = new SideEffectRecordRequest(
-                1L,
-                LocalDateTime.now(),
-                null,
-                Collections.emptyList()
-        );
+        @Test
+        @DisplayName("isOwner: loginId 가 같으면 true")
+        void isOwner() {
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
 
-        SideEffectService serviceWithCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, cacheService
-        );
-
-        // when & then
-        assertThatThrownBy(() -> serviceWithCache.createSideEffectRecord(emptyRequest))
-                .isInstanceOf(InvalidInputException.class)
-                .hasMessageContaining(ErrorCode.EMPTY_SIDE_EFFECT_LIST.getMessage());
-
-        verify(memberRepository, never()).findById(any());
-        verify(sideEffectRecordRepository, never()).save(any(SideEffectRecord.class));
-        verify(sideEffectRepository, never()).findAllById(any());
-        verify(sideEffectSideEffectRecordRepository, never()).save(any());
-        verify(cacheService, never()).addRecentSideEffect(any(), any());
-    }
-
-    @Test
-    @DisplayName("Should return true when member is owner")
-    void isOwner_MemberIsOwner() {
-        // given
-        Long memberId = 1L;
-        String loginId = "testuser";
-        when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-        when(mockMember.getLoginId()).thenReturn("testuser");
-
-        // when
-        boolean result = sideEffectService.isOwner(memberId, loginId);
-
-        // then
-        assertThat(result).isTrue();
-        verify(memberRepository).findById(memberId);
-        verify(mockMember).getLoginId();
-    }
-
-    @Test
-    @DisplayName("Should return false when member is not owner")
-    void isOwner_MemberIsNotOwner() {
-        // given
-        Long memberId = 1L;
-        String loginId = "differentuser";
-        when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-        when(mockMember.getLoginId()).thenReturn("testuser");
-
-        // when
-        boolean result = sideEffectService.isOwner(memberId, loginId);
-
-        // then
-        assertThat(result).isFalse();
-        verify(memberRepository).findById(memberId);
-        verify(mockMember).getLoginId();
-    }
-
-    @Test
-    @DisplayName("Should return false when member not found")
-    void isOwner_MemberNotFound() {
-        // given
-        Long memberId = 999L;
-        String loginId = "testuser";
-        when(memberRepository.findById(memberId)).thenReturn(Optional.empty());
-
-        // when
-        boolean result = sideEffectService.isOwner(memberId, loginId);
-
-        // then
-        assertThat(result).isFalse();
-        verify(memberRepository).findById(memberId);
-    }
-
-    @Test
-    @DisplayName("Should use current time when createdAt is null")
-    void createSideEffectRecord_NullCreatedAt() {
-        // given
-        SideEffectRecordRequest requestWithNullDate = new SideEffectRecordRequest(
-                1L,
-                null, // createdAt is null
-                null, // linkedMedicationScheduleId
-                Arrays.asList(sideEffectItem1)
-        );
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
-        when(sideEffectRecordRepository.save(any(SideEffectRecord.class))).thenReturn(mockRecord);
-        
-        // Set up mock behavior for SideEffect
-        when(mockSideEffect1.getSideEffectId()).thenReturn(1L);
-        when(mockSideEffect1.getName()).thenReturn("Headache");
-        when(mockRecord.getSideEffectRecordId()).thenReturn(10L);
-        
-        when(sideEffectRepository.findAllById(Arrays.asList(1L))).thenReturn(Arrays.asList(mockSideEffect1));
-
-        SideEffectService serviceWithCache = new SideEffectService(
-                sideEffectRepository, sideEffectRecordRepository, sideEffectSideEffectRecordRepository,
-                memberRepository, medicationScheduleRepository, domainEventPublisher, cacheService
-        );
-
-        // when
-        serviceWithCache.createSideEffectRecord(requestWithNullDate);
-
-        // then
-        ArgumentCaptor<SideEffectRecord> recordCaptor = ArgumentCaptor.forClass(SideEffectRecord.class);
-        verify(sideEffectRecordRepository).save(recordCaptor.capture());
-        
-        // Verify that a record was saved (createdAt should be set automatically)
-        verify(memberRepository).findById(1L);
-        verify(sideEffectRepository).findAllById(Arrays.asList(1L));
-        verify(cacheService).addRecentSideEffect(eq(1L), eq("Headache"));
+            assertThat(sideEffectService.isOwner(MEMBER_ID, me.getLoginId())).isTrue();
+            assertThat(sideEffectService.isOwner(MEMBER_ID, "someone@else.com")).isFalse();
+            assertThat(sideEffectService.isOwner(null, me.getLoginId())).isFalse();
+        }
     }
 }

@@ -41,7 +41,13 @@ class MemberDeletionSchedulerServiceTest {
     @Mock
     private MoodDiaryRepository moodDiaryRepository;
 
-    // 수면 기록 정리용 (G13)
+    // 증상·수면 데이터 정리용 (G12 / G13)
+    @Mock
+    private com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
+    @Mock
+    private com.Hamalog.repository.sideEffect.SideEffectRecentHideRepository sideEffectRecentHideRepository;
+    @Mock
+    private com.Hamalog.repository.sideEffect.SideEffectRepository sideEffectRepository;
     @Mock
     private com.Hamalog.repository.sleep.SleepRecordRepository sleepRecordRepository;
 
@@ -81,13 +87,19 @@ class MemberDeletionSchedulerServiceTest {
             // when
             memberDeletionSchedulerService.purgeScheduledMembers();
 
-            // then
-            verify(sideEffectRecordRepository).deleteByMemberId(1L);
+            // then - 증상은 FK 순서(기록 항목 → 기록 → 최근 숨김 → my 증상)대로 지운다
+            org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(
+                    sideEffectSideEffectRecordRepository, sideEffectRecordRepository,
+                    sideEffectRecentHideRepository, sideEffectRepository, memberRepository);
+            inOrder.verify(sideEffectSideEffectRecordRepository).deleteByMemberId(1L);
+            inOrder.verify(sideEffectRecordRepository).deleteByMemberId(1L);
+            inOrder.verify(sideEffectRecentHideRepository).deleteByMemberId(1L);
+            inOrder.verify(sideEffectRepository).deleteByMemberId(1L);
+            inOrder.verify(memberRepository).delete(member);
             verify(sleepRecordRepository).deleteByMemberId(1L);
             verify(moodDiaryRepository).deleteByMember_MemberId(1L);
             verify(medicationScheduleRepository).findAllByMember_MemberId(1L);
             verify(medicationScheduleRepository).deleteByMemberId(1L);
-            verify(memberRepository).delete(member);
         }
 
         @Test

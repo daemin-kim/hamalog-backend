@@ -80,7 +80,7 @@ public class OpenApiConfig {
                 new Tag().name("Medication Record API").description("복약 기록 관련 CRUD API"),
                 new Tag().name("Medication Stats API").description("복약 통계 관련 API"),
                 new Tag().name("Medication Group API").description("복약 스케줄 그룹 관리 API"),
-                new Tag().name("Side Effect API").description("사용자 부작용 기록 관련 API"),
+                new Tag().name("Side Effect API").description("증상(부작용) 목록·직접 입력·최근 증상·기록 API"),
                 new Tag().name("Sleep Record API").description("수면 기록 API (기록 날짜 = 기상 날짜, 회원·날짜당 1건)"),
                 new Tag().name("Mood Diary API").description("마음 일기 관련 CRUD API"),
                 new Tag().name("Notification API").description("푸시 알림 설정 및 디바이스 토큰 관리 API"),

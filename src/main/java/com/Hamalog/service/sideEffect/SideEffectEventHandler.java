@@ -17,7 +17,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 부작용 기록 이벤트 핸들러
- * 캐시 갱신(동기)과 심각도 분석/알림(비동기)를 분리하여 처리
+ * 심각도 분석/알림을 비동기로 처리
+ * (최근 증상 Redis 캐시는 제거되어 캐시 무효화 리스너도 없앰 - RecentSideEffectService 참고)
  */
 @Component
 @RequiredArgsConstructor
@@ -27,30 +28,6 @@ public class SideEffectEventHandler {
     private final RedisTemplate<String, Object> redisTemplate;
     private final StructuredLogger structuredLogger;
     private final FcmPushService fcmPushService;
-
-    /**
-     * 부작용 기록 생성 시 캐시 갱신 (동기 처리)
-     */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handleCacheUpdate(SideEffectRecordCreated event) {
-        log.debug("Updating caches for SideEffectRecordCreated: {}", event.getSideEffectRecordId());
-
-        try {
-            // 최근 부작용 캐시 갱신
-            String recentKey = "recent_side_effects:" + event.getMemberId();
-            redisTemplate.delete(recentKey);
-
-            // 부작용 목록 캐시 무효화
-            String listKey = "side_effect_list:" + event.getMemberId();
-            redisTemplate.delete(listKey);
-
-            log.debug("Updated side effect caches for memberId: {}", event.getMemberId());
-
-        } catch (Exception e) {
-            log.error("Failed to update caches for SideEffectRecordCreated: {}",
-                    event.getSideEffectRecordId(), e);
-        }
-    }
 
     /**
      * 부작용 기록 생성 시 비즈니스 로깅 및 심각도 분석 (비동기)

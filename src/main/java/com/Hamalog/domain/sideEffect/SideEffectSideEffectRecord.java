@@ -38,22 +38,35 @@ public class SideEffectSideEffectRecord {
 
     // ========== 도메인 로직 ==========
 
+    /** 심각도 최솟값 (약함) */
+    public static final int MIN_DEGREE = 1;
+
+    /** 심각도 최댓값 (심각함). 약함=1 · 불편함=2 · 심각함=3 (UX 결정 D5) */
+    public static final int MAX_DEGREE = 3;
+
+    /**
+     * 심각도가 허용 범위(1-3)인지 확인
+     */
+    public static boolean isValidDegree(Integer degree) {
+        return degree != null && degree >= MIN_DEGREE && degree <= MAX_DEGREE;
+    }
+
     /**
      * 증상 정도 업데이트
-     * @param degree 새로운 증상 정도 (1-5)
+     * @param degree 새로운 증상 정도 (1-3)
      */
     public void updateDegree(Integer degree) {
-        if (degree == null || degree < 1 || degree > 5) {
-            throw new IllegalArgumentException("Degree must be between 1 and 5");
+        if (!isValidDegree(degree)) {
+            throw new IllegalArgumentException("Degree must be between " + MIN_DEGREE + " and " + MAX_DEGREE);
         }
         this.degree = degree;
     }
 
     /**
-     * 증상 정도가 심각한지 확인 (4 이상)
+     * 증상 정도가 심각한지 확인 (3 = 심각함)
      * @return 심각하면 true
      */
     public boolean isSevere() {
-        return this.degree != null && this.degree >= 4;
+        return this.degree != null && this.degree >= MAX_DEGREE;
     }
 }

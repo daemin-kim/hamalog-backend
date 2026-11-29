@@ -17,6 +17,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
+@Table(name = "side_effect_record",
+        indexes = @Index(name = "idx_side_effect_record_member_created", columnList = "member_id, created_at"))
 @Getter
 @Builder(toBuilder = true)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

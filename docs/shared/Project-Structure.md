@@ -166,8 +166,11 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `MedicationScheduleGroupService.java` | 복약 스케줄 그룹 관리 |
 | | `FileStorageService.java` | 파일 저장/조회/삭제 서비스 |
 | | `MedicationScheduleEventHandler.java` | 복약 스케줄 이벤트 처리 |
-| `service/sideEffect/` | `SideEffectService.java` | 부작용 비즈니스 로직 |
-| | `RecentSideEffectCacheService.java` | 최근 부작용 캐싱 서비스 |
+| `service/sideEffect/` | `SideEffectService.java` | 증상(부작용) 기록 생성·조회·삭제 |
+| | `SideEffectCatalogService.java` | 증상 목록(카탈로그)·직접 입력 증상 |
+| | `RecentSideEffectService.java` | 최근 & MY 증상 (14일), 최근에서 숨기기 |
+| | `SideEffectMasterDataService.java` | 시스템 증상 마스터 동기화 (시작 시 `SideEffectMasterDataInitializer`) |
+| `service/sleep/` | `SleepRecordService.java` | 수면 기록 CRUD (기상 날짜당 1건) |
 | `service/oauth2/` | `KakaoOAuth2UserService.java` | 카카오 OAuth2 사용자 서비스 |
 | | `StatePersistenceService.java` | OAuth2 State 관리 |
 | `service/security/` | `RateLimitingService.java` | 요청 제한 서비스 |

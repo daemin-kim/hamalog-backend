@@ -93,14 +93,13 @@ Hamalog/
 │   │   │   ├── 0004-domain-event-pattern.md
 │   │   │   ├── 0005-redis-cache-strategy.md
 │   │   │   ├── 0006-sensitive-data-encryption.md
-│   │   │   └── 0007-message-queue-redis-stream.md
+│   │   │   └── 0007-message-queue-redis-stream.md  (Superseded)
 │   │   └── patterns/                        # 선언적 패턴 가이드
 │   │       ├── ANNOTATION-GUIDE.md
 │   │       ├── ERROR-HANDLING.md
 │   │       ├── SECURITY-PATTERNS.md
 │   │       ├── CACHING-PATTERNS.md
-│   │       ├── JPA-PERFORMANCE.md
-│   │       └── MESSAGE-QUEUE-PATTERNS.md
+│   │       └── JPA-PERFORMANCE.md
 │   ├── portfolio/                           # 기술적 도전 심층 분석 (9개)
 │   │   ├── README.md
 │   │   └── 01~09-*.md
@@ -138,7 +137,7 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | `controller/oauth2/` | `OAuth2Controller.java` | 카카오 OAuth2 로그인 처리 |
 | `controller/sideEffect/` | `SideEffectController.java` | 부작용 기록 CRUD, 목록 조회 |
 | `controller/export/` | `ExportController.java` | 데이터 내보내기 (JSON/CSV) |
-| `controller/notification/` | `NotificationController.java` | 알림 설정 및 FCM 토큰 관리 |
+| `controller/notification/` | `NotificationController.java` | 알림 설정 조회·수정 (발송은 앱 기기 로컬 알림) |
 | `controller/benchmark/` | `BenchmarkController.java` | 성능 벤치마크 전용 (개발/테스트 환경만) |
 
 ---
@@ -187,15 +186,8 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | `service/i18n/` | `MessageService.java` | 다국어 메시지 서비스 |
 | `service/monitoring/` | `TransactionMetricsService.java` | 트랜잭션 메트릭 서비스 |
 | `service/export/` | `ExportService.java` | 데이터 내보내기 서비스 |
-| `service/notification/` | `NotificationSettingsService.java` | 알림 설정 및 FCM 토큰 관리 |
-| | `FcmPushService.java` | FCM 푸시 알림 발송 |
-| | `NotificationSchedulerService.java` | 알림 스케줄러 |
+| `service/notification/` | `NotificationSettingsService.java` | 알림 설정 조회·부분 수정 (기기 간 동기화용 저장) |
 | | `NotificationSettingsEventHandler.java` | 알림 설정 이벤트 핸들러 |
-| `service/queue/` | `MessageQueueService.java` | 메시지 발행 (Producer) |
-| | `NotificationConsumerService.java` | 메시지 소비 및 FCM 발송 |
-| | `QueuedNotificationService.java` | 큐 활성화 여부에 따른 Facade |
-| | `DiscordWebhookService.java` | DLQ 알림 발송 |
-| `service/queue/message/` | `NotificationMessage.java` | 알림 메시지 DTO |
 | | `NotificationType.java` | 알림 유형 상수 |
 | `service/alert/` | `DiscordAlertService.java` | Discord Webhook 알림 서비스 |
 | `service/benchmark/` | `BenchmarkService.java` | 성능 벤치마크 서비스 (개발/테스트 환경만) |
@@ -225,7 +217,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `domain/security/` | `RefreshToken.java` | 리프레시 토큰 엔티티 |
 | | `LoginHistory.java` | 로그인 이력 엔티티 **(신규)** |
 | `domain/notification/` | `NotificationSettings.java` | 알림 설정 엔티티 **(신규)** |
-| | `FcmDeviceToken.java` | FCM 디바이스 토큰 엔티티 **(신규)** |
 | | `DeviceType.java` | 디바이스 타입 Enum **(신규)** |
 | | `NotificationType.java` | 알림 타입 Enum **(신규)** |
 | `domain/events/` | `DomainEvent.java` | 도메인 이벤트 인터페이스 |
@@ -253,7 +244,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `repository/security/` | `RefreshTokenRepository.java` | 리프레시 토큰 데이터 접근 |
 | | `LoginHistoryRepository.java` | 로그인 이력 데이터 접근 **(신규)** |
 | `repository/notification/` | `NotificationSettingsRepository.java` | 알림 설정 데이터 접근 **(신규)** |
-| | `FcmDeviceTokenRepository.java` | FCM 토큰 데이터 접근 **(신규)** |
 
 ---
 
@@ -293,11 +283,8 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `dto/sideEffect/response/` | Response | `RecentSideEffectResponse.java` | 최근 부작용 응답 |
 | | | `SideEffectRecordResponse.java` | 부작용 기록 상세 응답 **(신규)** |
 | | | `SideEffectRecordListResponse.java` | 부작용 기록 목록 응답 **(신규)** |
-| `dto/notification/request/` | Request | `FcmTokenRegisterRequest.java` | FCM 토큰 등록 요청 **(신규)** |
-| | | `NotificationSettingsUpdateRequest.java` | 알림 설정 수정 요청 **(신규)** |
+| `dto/notification/request/` | Request | `NotificationSettingsUpdateRequest.java` | 알림 설정 부분 수정 요청 |
 | `dto/notification/response/` | Response | `NotificationSettingsResponse.java` | 알림 설정 응답 **(신규)** |
-| | | `FcmDeviceTokenResponse.java` | FCM 토큰 응답 **(신규)** |
-| | | `FcmDeviceTokenListResponse.java` | FCM 토큰 목록 응답 **(신규)** |
 
 ---
 
@@ -344,11 +331,8 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `OpenApiConfig.java` | Swagger/OpenAPI 설정 |
 | `AopConfiguration.java` | AOP 설정 |
 | `TextPlainJsonHttpMessageConverter.java` | 커스텀 HTTP 메시지 변환기 |
-| `MessageQueueConfig.java` | 메시지 큐 설정 **(신규)** |
-| `MessageQueueProperties.java` | 메시지 큐 프로퍼티 **(신규)** |
 | `AlertConfig.java` | Discord 알림 설정 **(신규)** |
 | `AlertProperties.java` | 알림 프로퍼티 **(신규)** |
-| `FirebaseConfig.java` | Firebase Admin SDK 설정 **(신규)** |
 | `AsyncConfig.java` | 비동기 처리 설정 |
 | `SchedulingConfig.java` | 스케줄링 설정 |
 | `QuerydslConfig.java` | QueryDSL 설정 |
@@ -864,10 +848,26 @@ src/test/java/com/Hamalog/
 | 1.3.0 | 2025-12-20 | - | 최종 명세 동기화 및 누락 클래스(MemberCacheService 등) 추가 |
 | 1.4.0 | 2026-01-03 | - | Redis Stream 메시지 큐 시스템 추가 |
 | 1.5.0 | 2026-01-12 | - | 프로젝트 구조 현행화 (Kotlin 소스, alert 패키지, 신규 Config 반영) |
+| 1.6.0 | 2026-11-29 | - | 서버 푸시(FCM)·Redis Stream 큐·알림 스케줄러 제거, 알림 설정을 기기 로컬 알림용으로 재구성 |
 
 ---
 
 ## 변경 이력 (Changelog)
+
+### v1.6.0 (2026-11-29) - 서버 푸시 제거, 기기 로컬 알림 전환
+
+알림은 앱이 기기 로컬 알림(expo-notifications)으로 예약·발송하고 서버는 알림 설정만 저장한다 (ADR-0007 Superseded).
+
+**제거**
+- `service/notification/FcmPushService`, `NotificationSchedulerService`, `service/medication/MedicationReminderService`
+- `service/queue/**` (Redis Stream Producer/Consumer/Facade, `NotificationMessage`), `config/MessageQueueConfig`·`MessageQueueProperties`, `config/FirebaseConfig`
+- `domain/notification/FcmDeviceToken`·`DeviceType`·`NotificationType`, `repository/notification/FcmDeviceTokenRepository`, FCM 토큰 DTO 3개
+- `/notification/token`, `/notification/devices` API, CORS `X-FCM-Token` 헤더, `fcm_device_token` 테이블 (Flyway V18)
+
+**변경**
+- `NotificationSettings`: 복용 시간 알림 전체·리마인드(30분 뒤)·약 이름 보이기·일기/증상/수면 기록 알림(켜기 + 시각) (Flyway V19)
+
+---
 
 ### v1.5.0 (2026-01-12) - 프로젝트 구조 현행화
 

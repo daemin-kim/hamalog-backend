@@ -67,42 +67,8 @@ Internet → Cloudflare Edge (DDoS/WAF) → Cloudflare Tunnel → Nginx → Spri
 | `cloudflare-tunnel` | `cloudflare/cloudflared:latest` | Cloudflare 터널 연결 | 내부 전용 | - |
 | `nginx-hamalog` | `nginx:alpine` | 리버스 프록시, 봇 차단, Rate Limiting | 내부 80 | `/actuator/health` |
 | `hamalog-app` | `ghcr.io/daemin-kim/hamalog-backend:latest` | Spring Boot 애플리케이션 | 내부 8080 | `/actuator/health` |
-| `hamalog-redis` | `redis:7-alpine` | 세션/캐시/메시지 큐 (CSRF 토큰, Rate Limit, Redis Stream) | 내부 6379 | `redis-cli ping` |
+| `hamalog-redis` | `redis:7-alpine` | 세션/캐시 (CSRF 토큰, Rate Limit, 토큰 블랙리스트) | 내부 6379 | `redis-cli ping` |
 | `mysql-hamalog` | `mysql:8.0` | 데이터베이스 | 내부 3306 | `mysqladmin ping` |
-
-### Redis Stream 메시지 큐
-
-푸시 알림은 Redis Stream 기반 비동기 메시지 큐를 통해 처리됩니다.
-
-#### 메시지 처리 흐름
-
-```
-API 요청 → Producer (발행) → Redis Stream → Consumer (소비) → FCM 발송
-                                  ↓ (실패 시)
-                              재시도 (최대 3회)
-                                  ↓ (실패 지속)
-                              Dead Letter Queue → Discord 알림
-```
-
-#### 설정 프로퍼티
-
-| 프로퍼티 | 기본값 | 설명 |
-|----------|--------|------|
-| `hamalog.queue.enabled` | `true` | 큐 활성화 여부 |
-| `hamalog.queue.notification-stream` | `hamalog:notifications` | Redis Stream 키 |
-| `hamalog.queue.dead-letter-stream` | `hamalog:notifications:dlq` | Dead Letter Queue 키 |
-| `hamalog.queue.max-retries` | `3` | 최대 재시도 횟수 |
-| `hamalog.queue.discord.enabled` | `false` | Discord DLQ 알림 활성화 |
-| `hamalog.queue.discord.webhook-url` | - | Discord Webhook URL |
-
-#### Prometheus 메트릭
-
-| 메트릭 | 설명 |
-|--------|------|
-| `hamalog_queue_messages_published_total` | 발행된 메시지 수 |
-| `hamalog_queue_messages_processed_total` | 처리 완료된 메시지 수 |
-| `hamalog_queue_messages_failed_total` | 처리 실패 메시지 수 |
-| `hamalog_queue_messages_dlq_total` | DLQ로 이동된 메시지 수 |
 
 ---
 
@@ -168,8 +134,7 @@ Hamalog 시스템은 총 16개의 테이블로 구성되어 있으며, 회원 �
 11. `refresh_tokens` - Refresh Token 저장
 12. `mood_diary` - 마음 일기
 13. `login_history` - 로그인 이력
-14. `notification_settings` - 알림 설정 **(확장)**
-15. `fcm_device_token` - FCM 디바이스 토큰 **(신규)**
+14. `notification_settings` - 알림 설정 (기기 로컬 알림 설정 동기화용, V19 재구성)
 
 ---
 
@@ -178,7 +143,7 @@ Hamalog 시스템은 총 16개의 테이블로 구성되어 있으며, 회원 �
 ```sql
 -- =====================================================
 -- Hamalog Database Schema
--- Version: 2026-01-12
+-- Version: 2026-11-29
 -- Description: 복약 관리 시스템 데이터베이스 스키마
 -- =====================================================
 
@@ -343,40 +308,25 @@ CREATE TABLE login_history (
     INDEX idx_login_time (login_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='로그인 이력';
 
--- 14. 알림 설정 테이블 (확장)
+-- 14. 알림 설정 테이블 (V19 재구성)
+-- 알림은 앱이 기기 로컬 알림으로 보낸다. 서버는 여러 기기가 같은 설정을 쓰도록 값만 저장한다.
 CREATE TABLE notification_settings (
     notification_settings_id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '알림 설정 고유 ID',
     member_id BIGINT NOT NULL UNIQUE COMMENT '회원 ID',
-    push_enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '전체 푸시 알림 활성화',
-    medication_reminder_enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '복약 알림 활성화',
-    medication_reminder_minutes_before INT DEFAULT 10 COMMENT '사전 알림 시간(분)',
-    diary_reminder_enabled BOOLEAN NOT NULL DEFAULT FALSE COMMENT '일기 작성 리마인더 활성화',
-    diary_reminder_time TIME DEFAULT '21:00:00' COMMENT '일기 리마인더 시간',
-    quiet_hours_enabled BOOLEAN NOT NULL DEFAULT FALSE COMMENT '방해 금지 모드 활성화',
-    quiet_hours_start TIME DEFAULT '23:00:00' COMMENT '방해 금지 시작 시간',
-    quiet_hours_end TIME DEFAULT '07:00:00' COMMENT '방해 금지 종료 시간',
+    dose_alarm_enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '복용 시간 알림 전체 켜기',
+    medication_reminder_enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '미기록 시 30분 뒤 재알림',
+    show_medication_name BOOLEAN NOT NULL DEFAULT FALSE COMMENT '알림에 약 이름 보이기',
+    diary_reminder_enabled BOOLEAN NOT NULL DEFAULT FALSE COMMENT '일기 작성 알림',
+    diary_reminder_time TIME NOT NULL DEFAULT '21:00:00' COMMENT '일기 작성 알림 시각',
+    symptom_reminder_enabled BOOLEAN NOT NULL DEFAULT FALSE COMMENT '증상 기록 알림',
+    symptom_reminder_time TIME NOT NULL DEFAULT '20:00:00' COMMENT '증상 기록 알림 시각',
+    sleep_reminder_enabled BOOLEAN NOT NULL DEFAULT FALSE COMMENT '수면 기록 알림',
+    sleep_reminder_time TIME NOT NULL DEFAULT '09:00:00' COMMENT '수면 기록 알림 시각',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성일시',
     updated_at DATETIME COMMENT '수정일시',
     version BIGINT DEFAULT 0 COMMENT '낙관적 락 버전',
     FOREIGN KEY (member_id) REFERENCES member(member_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='알림 설정';
-
--- 15. FCM 디바이스 토큰 테이블 (신규)
-CREATE TABLE fcm_device_token (
-    fcm_device_token_id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT 'FCM 토큰 고유 ID',
-    member_id BIGINT NOT NULL COMMENT '회원 ID',
-    token VARCHAR(500) NOT NULL COMMENT 'FCM 토큰 값',
-    device_type VARCHAR(20) NOT NULL COMMENT '디바이스 타입 (ANDROID, IOS, WEB)',
-    device_name VARCHAR(100) COMMENT '디바이스 이름',
-    is_active BOOLEAN NOT NULL DEFAULT TRUE COMMENT '토큰 활성화 상태',
-    last_used_at DATETIME COMMENT '마지막 사용 시간',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성일시',
-    updated_at DATETIME COMMENT '수정일시',
-    FOREIGN KEY (member_id) REFERENCES member(member_id) ON DELETE CASCADE,
-    INDEX idx_fcm_device_token_member (member_id),
-    INDEX idx_fcm_device_token_token (token),
-    INDEX idx_fcm_device_token_active (member_id, is_active)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='FCM 디바이스 토큰';
 
 -- =====================================================
 -- 초기 데이터 (부작용 목록)
@@ -680,3 +630,23 @@ INSERT INTO side_effect (type, name) VALUES
         - `BenchmarkApiSecurityFilter` - API Key 인증 (`@Profile("benchmark")`)
         - 공개 API 명세서에서 제외, 내부 문서에만 기록
     - **문서 정리**: 공개 명세서 현행화, 프로젝트 구조 문서 신규 표시 정리
+- **2026/11/29**: **서버 푸시(FCM)·Redis Stream 메시지 큐 제거, 알림 설정 재구성**
+    - **배경**: 알림을 앱의 기기 로컬 알림(expo-notifications)으로 바꿈. 서버는 푸시를 보내지 않고, 여러 기기가 같은 설정을 쓰도록 알림 설정만 저장
+    - **FCM 제거**:
+        - `POST/DELETE /notification/token`, `GET/DELETE /notification/devices` 삭제 → 404
+        - `fcm_device_token` 테이블 삭제 (Flyway V18)
+        - CORS 허용 헤더에서 `X-FCM-Token` 삭제
+        - 에러 코드 `FCM_TOKEN_NOT_FOUND`, `FCM_SEND_FAILED`, `INVALID_DEVICE_TYPE` 삭제
+        - firebase-admin 의존성, `FIREBASE_*` 시크릿 삭제
+    - **Redis Stream 메시지 큐 제거**:
+        - `MessageQueueService`, `NotificationConsumerService`, `QueuedNotificationService` 등 삭제
+        - `hamalog.queue.*` 프로퍼티, `hamalog_queue_*` 메트릭, Discord DLQ 알림 삭제 (서버 에러 Discord 알림은 유지)
+        - Redis는 CSRF 토큰, Rate Limit, 캐시, 토큰 블랙리스트에만 사용
+        - ADR-0007 Superseded
+    - **서버 발송 알림 제거**: 일기 리마인더 스케줄러, 미복용·부작용 리마인더, 연속 복용 달성 푸시 삭제. 이벤트 핸들러는 캐시 무효화와 로그만 남음
+    - **알림 설정 재구성 (Flyway V19)**:
+        - 추가: `dose_alarm_enabled`(복용 시간 알림 전체), `show_medication_name`(알림에 약 이름), `symptom_reminder_*`(20:00), `sleep_reminder_*`(09:00)
+        - 의미 변경: `medication_reminder_enabled` → 복용 시간에 기록하지 않으면 30분 뒤 한 번 더 알림
+        - 삭제: `push_enabled`, `medication_reminder_minutes_before`, `quiet_hours_enabled`, `quiet_hours_start`, `quiet_hours_end`
+        - API 필드(`doseAlarmEnabled` 등)는 [API 명세서](../shared/API-specification.md)의 알림 설정 API 참고
+    - **DDL 스키마 버전**: 2026-11-29로 갱신

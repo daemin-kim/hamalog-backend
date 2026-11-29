@@ -48,7 +48,6 @@
   - 하위에 작은 텍스트: Flyway Migration
 
 [6단계: 외부 서비스 (오른쪽 상단)]
-- Firebase 주황색 로고 (라벨: "FCM Push")
 - Kakao 노란색 로고 (라벨: "OAuth2")
 - Discord 보라색 로고 (라벨: "Alert Webhook")
 
@@ -115,7 +114,6 @@ Layer structure (left to right):
   - Small text: Flyway Migration
 
 [Layer 6: External Services (top right)]
-- Firebase orange logo (label: "FCM Push")
 - Kakao yellow logo (label: "OAuth2")
 - Discord purple logo (label: "Alert Webhook")
 
@@ -179,11 +177,11 @@ Style reference:
 │                                                                                          │
 │  ┌─────────────────────────────────────────────────────────────────────────────────────┐│
 │  │  EXTERNAL SERVICES                              CI/CD PIPELINE                       ││
-│  │  ┌──────────┐ ┌──────────┐ ┌──────────┐        ┌──────────┐     ┌──────────┐        ││
-│  │  │🔥        │ │💬        │ │🟣        │        │🐱        │────▶│🐳        │        ││
-│  │  │Firebase  │ │Kakao     │ │Discord   │        │GitHub    │     │GHCR      │        ││
-│  │  │FCM Push  │ │OAuth2    │ │Webhook   │        │Actions   │     │Registry  │        ││
-│  │  └──────────┘ └──────────┘ └──────────┘        └──────────┘     └──────────┘        ││
+│  │  ┌──────────┐ ┌──────────┐                     ┌──────────┐     ┌──────────┐        ││
+│  │  │💬        │ │🟣        │                     │🐱        │────▶│🐳        │        ││
+│  │  │Kakao     │ │Discord   │                     │GitHub    │     │GHCR      │        ││
+│  │  │OAuth2    │ │Webhook   │                     │Actions   │     │Registry  │        ││
+│  │  └──────────┘ └──────────┘                     └──────────┘     └──────────┘        ││
 │  └─────────────────────────────────────────────────────────────────────────────────────┘│
 │                                                                                          │
 └─────────────────────────────────────────────────────────────────────────────────────────┘
@@ -209,8 +207,7 @@ Style reference:
 | | 번개 | Cache | 노란색 |
 | **데이터** | Redis 다이아몬드 | Redis 7 | 빨간색 |
 | | MySQL 돌고래 | MySQL 8.0 | 파란색 |
-| **외부 서비스** | Firebase 로고 | FCM Push | 주황색 |
-| | Kakao 로고 | OAuth2 | 노란색 |
+| **외부 서비스** | Kakao 로고 | OAuth2 | 노란색 |
 | | Discord 로고 | Alert Webhook | 보라색 |
 | **CI/CD** | GitHub 고양이 | GitHub Actions | 검정색 |
 | | 컨테이너 레지스트리 | GHCR | 파란색 |

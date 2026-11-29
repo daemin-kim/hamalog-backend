@@ -12,10 +12,10 @@ Hamalog는 **Production Ready** 수준으로 구현되어 있습니다.
 ### ✅ 주요 완료 기능
 - 인증/인가 (JWT + Refresh Token, OAuth2 카카오)
 - 보안 (CSRF, Rate Limiting, 리소스 소유권 검증, **Brute Force IP 차단**)
-- 푸시 알림 시스템 (FCM + Redis Stream 메시지 큐)
+- 알림 설정 동기화 (발송은 앱의 기기 로컬 알림 — 서버 FCM·Redis Stream 큐는 2026-11-29 제거)
 - 복약 관리 (스케줄, 기록, 통계, 그룹, 이미지)
 - 마음 일기 (CRUD, 통계, 캘린더, 검색)
-- 부작용 기록 (CRUD, **복용 후 리마인더 알림**)
+- 부작용 기록 (CRUD)
 - 데이터 내보내기 (JSON/CSV)
 - 로그인 이력/세션 관리
 

@@ -49,13 +49,6 @@
 | Secret Name | 설명 | 예시 값 | 생성 방법 |
 |-------------|------|---------|----------|
 | `DISCORD_ERROR_WEBHOOK_URL` | 에러 알림 웹훅 URL | `https://discord.com/api/webhooks/...` | Discord 서버 설정 |
-| `DISCORD_DLQ_WEBHOOK_URL` | DLQ 알림 웹훅 URL | `https://discord.com/api/webhooks/...` | Discord 서버 설정 |
-
-### Firebase (Push 알림)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `FIREBASE_CREDENTIALS` | Firebase 서비스 계정 JSON | `{"type":"service_account",...}` | Firebase Console |
 
 ### 코드 커버리지 (Code Coverage)
 

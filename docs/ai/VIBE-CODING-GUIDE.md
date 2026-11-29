@@ -62,7 +62,7 @@
 | **AI 컨텍스트** | 95/100 | `.cursorrules`, `copilot-instructions.md` | ✅ 완료 |
 | **자동화** | 95/100 | CI/CD, Spotless, JaCoCo, git-cliff | ✅ 완료 |
 | **선언적 패턴** | 95/100 | AOP 기반 + 문서화 완료 | ✅ 완료 |
-| **비동기 처리** | 95/100 | Redis Stream 메시지 큐 | ✅ 완료 |
+| **비동기 처리** | 95/100 | `@Async` 이벤트 핸들러 (Redis Stream 메시지 큐는 2026-11-29 제거됨) | ✅ 완료 |
 | **도메인 로직** | 90/100 | Rich Domain Model 적용 | ✅ 완료 |
 
 ### 2.2 이미 갖춘 바이브 코딩 기반
@@ -102,7 +102,7 @@
         ├── 0004-domain-event-pattern.md
         ├── 0005-redis-cache-strategy.md
         ├── 0006-sensitive-data-encryption.md
-        └── 0007-message-queue-redis-stream.md
+        └── 0007-message-queue-redis-stream.md  ← Superseded (2026-11-29)
 ```
 
 ### ✅ Phase 2: 선언적 패턴 문서화 (완료)
@@ -407,7 +407,7 @@ docs: API 명세서 업데이트
 
 **프롬프트 예시:**
 
-> "알림 설정 API를 만들어줘. FCM 토큰 등록, 알림 설정 조회/수정이 필요해.
+> "알림 설정 API를 만들어줘. 알림은 앱이 기기 로컬 알림으로 보내고 서버는 설정 값만 저장해. 알림 설정 조회/수정이 필요해.
 > 기존 패턴대로 Entity, DTO, Repository, Service, Controller 만들어줘."
 
 **AI가 참조할 컨텍스트:**

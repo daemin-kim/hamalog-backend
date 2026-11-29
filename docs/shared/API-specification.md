@@ -1846,87 +1846,66 @@ formData.append('image', imageFile); // 선택
 
 **알림 설정 API (`/notification`)**
 
+알림은 앱이 **기기 로컬 알림(expo-notifications)** 으로 예약·발송한다. 서버는 푸시를 보내지 않고, 회원의 여러 기기가 같은 설정을 쓰도록 **설정 값만 저장**한다 (hamalog-app ux/decisions.md D3·D40, gaps.md G17).
+
+- 복용 시간 알림의 시각은 복약 스케줄의 복용 시간(`/medication-schedule/{id}/times`)을 그대로 쓴다. 여기엔 전체 켜기·끄기만 있다.
+- 항목 사이 의존(복용 시간 알림을 끄면 리마인드·약 이름 토글 비활성)은 앱이 처리한다. 서버는 각 값을 그대로 저장한다 (끈 쪽 값도 유지).
+- 야간(21시 이후) 알림 수신 동의는 알림 설정이 아니라 약관 동의(`GET /member/profile` 의 `optionalConsents.nightNotification`, `PUT /member/consents`)에 있다. 서버는 기록만 하고 시각을 막지 않는다.
+- FCM 토큰·기기 API(`/notification/token`, `/notification/devices`)는 제거됨 → 404.
+
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 알림 설정 조회 | `/notification/settings` | `GET` | 없으면 기본값 생성 |
-| 알림 설정 수정 | `/notification/settings` | `PUT` | 변경할 필드만 전송 |
-| FCM 토큰 등록 | `/notification/token` | `POST` | 디바이스 푸시 토큰 |
-| 등록 디바이스 목록 | `/notification/devices` | `GET` | 모든 등록 디바이스 |
-| 디바이스 토큰 삭제 | `/notification/devices/{tokenId}` | `DELETE` | 특정 디바이스 삭제 |
-| 현재 토큰 비활성화 | `/notification/token` | `DELETE` | 로그아웃 시 호출 |
+| 알림 설정 조회 | `/notification/settings` | `GET` | 없으면 기본값으로 만들어 저장 후 반환 |
+| 알림 설정 수정 | `/notification/settings` | `PUT` | 바꿀 항목만 전송 (생략·null = 그대로) |
 
-**알림 설정 데이터 구조**
+**알림 설정 항목**
 
-**알림 설정 응답**
+| **필드** | **타입** | **기본값** | **의미 (화면: 마이 > 알림 설정)** |
+| --- | --- | --- | --- |
+| `doseAlarmEnabled` | boolean | `true` | 복용 시간 알림 전체 켜기·끄기. 끄면 앱이 복용 시간 알림·리마인드를 모두 취소 |
+| `medicationReminderEnabled` | boolean | `true` | 리마인드: 복용 시간에 기록하지 않으면 30분 뒤 한 번 더 알림 |
+| `showMedicationName` | boolean | `false` | 알림(잠금화면 포함)에 약 이름 보이기. 끄면 시각과 약 개수만 |
+| `diaryReminderEnabled` / `diaryReminderTime` | boolean / time | `false` / `21:00:00` | 일기 작성 알림 |
+| `symptomReminderEnabled` / `symptomReminderTime` | boolean / time | `false` / `20:00:00` | 증상 기록 알림 |
+| `sleepReminderEnabled` / `sleepReminderTime` | boolean / time | `false` / `09:00:00` | 수면 시간 기록 알림 |
+
+- 시각: 응답은 `"HH:mm:ss"`, 요청은 `"HH:mm"` 또는 `"HH:mm:ss"`. 형식이 틀리면 400. 기록 알림 시각은 꺼져 있어도 항상 값이 있다(다시 켤 때 이전 시각으로 피커를 연다).
+- 두 기기에서 동시에 수정하면 한쪽이 409 `OPTIMISTIC_LOCK_FAILED` → 다시 조회 후 재시도.
+
+**알림 설정 응답** (`GET`·`PUT` 공통)
 
 ```json
 {
   "notificationSettingsId": 1,
   "memberId": 1,
-  "pushEnabled": true,
+  "doseAlarmEnabled": true,
   "medicationReminderEnabled": true,
-  "medicationReminderMinutesBefore": 10,
+  "showMedicationName": false,
   "diaryReminderEnabled": false,
   "diaryReminderTime": "21:00:00",
-  "quietHoursEnabled": false,
-  "quietHoursStart": "23:00:00",
-  "quietHoursEnd": "07:00:00",
-  "createdAt": "2025-12-25T10:00:00",
+  "symptomReminderEnabled": false,
+  "symptomReminderTime": "20:00:00",
+  "sleepReminderEnabled": false,
+  "sleepReminderTime": "09:00:00",
+  "createdAt": "2026-11-29T10:00:00",
   "updatedAt": null
 }
 ```
 
-**알림 설정 수정 요청**
+**알림 설정 수정 요청** — 예: 증상 기록 알림을 켜면서 시각 지정 (시간 피커 [확인] 한 번)
 
 ```json
 {
-  "pushEnabled": true,
-  "medicationReminderEnabled": true,
-  "medicationReminderMinutesBefore": 15,
-  "diaryReminderEnabled": true,
-  "diaryReminderTime": "20:00",
-  "quietHoursEnabled": true,
-  "quietHoursStart": "22:00",
-  "quietHoursEnd": "08:00"
+  "symptomReminderEnabled": true,
+  "symptomReminderTime": "19:30"
 }
 ```
 
-**FCM 토큰 등록 요청**
+예: 복용 시간 알림 전체 끄기 (리마인드·약 이름 값은 그대로 남음)
 
 ```json
 {
-  "token": "fcm-token-string...",
-  "deviceType": "ANDROID",
-  "deviceName": "Galaxy S24"
-}
-```
-
-**디바이스 타입 (DeviceType):**
-
-| **값** | **의미** |
-| --- | --- |
-| `ANDROID` | 안드로이드 기기 |
-| `IOS` | iOS 기기 |
-| `WEB` | 웹 브라우저 |
-
-**등록 디바이스 목록 응답**
-
-```json
-{
-  "memberId": 1,
-  "totalDevices": 2,
-  "activeDevices": 2,
-  "devices": [
-    {
-      "fcmDeviceTokenId": 1,
-      "tokenPrefix": "fcm-token-12345678...",
-      "deviceType": "ANDROID",
-      "deviceName": "Galaxy S24",
-      "isActive": true,
-      "lastUsedAt": "2025-12-25T09:00:00",
-      "createdAt": "2025-12-20T10:00:00"
-    }
-  ]
+  "doseAlarmEnabled": false
 }
 ```
 
@@ -2049,9 +2028,6 @@ formData.append('image', imageFile); // 선택
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
 | `NOTIFICATION_SETTINGS_NOT_FOUND` | 알림 설정을 찾을 수 없습니다. | 404 |
-| `FCM_TOKEN_NOT_FOUND` | FCM 토큰을 찾을 수 없습니다. | 404 |
-| `FCM_SEND_FAILED` | 푸시 알림 전송에 실패했습니다. | 500 |
-| `INVALID_DEVICE_TYPE` | 유효하지 않은 디바이스 타입입니다. | 400 |
 
 ---
 

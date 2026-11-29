@@ -13,7 +13,7 @@
 | 03 | [JPA N+1 문제 해결](./03-jpa-n-plus-one.md) | 쿼리 최적화, 성능 개선 | EntityGraph, DTO Projection |
 | 04 | [AES-256-GCM 민감정보 암호화](./04-sensitive-data-encryption.md) | 개인정보보호법 준수 | AES-GCM, JPA Converter |
 | 05 | [낙관적 락 동시성 제어](./05-optimistic-locking.md) | 동시 수정 충돌 해결 | @Version, Exception Handler |
-| 06 | [Redis Stream 비동기 메시지 큐](./06-redis-stream-queue.md) | 알림 발송 비동기화 | Redis Stream, Consumer Group |
+| 06 | [Redis Stream 비동기 메시지 큐](./06-redis-stream-queue.md) (제거됨) | 알림 발송 비동기화 | Redis Stream, Consumer Group |
 | 07 | [Redis 캐시 일관성 전략](./07-redis-cache-consistency.md) | 캐시-DB 정합성 보장 | Cache-Aside, @Cacheable |
 | 08 | [Redis Sorted Set Rate Limiting](./08-rate-limiting.md) | DDoS/Brute Force 방어 | Sliding Window, Fail-Open |
 | 09 | [ArchUnit 아키텍처 테스트](./09-archunit-architecture-test.md) | 레이어드 아키텍처 강제 | ArchUnit, JUnit 5 |
@@ -53,7 +53,7 @@
 
 ### 성능 (Performance)
 - **N+1 문제 해결**: EntityGraph, DTO Projection, 배치 조회
-- **비동기 처리**: Redis Stream으로 외부 API 호출 분리
+- **비동기 처리**: Redis Stream으로 외부 API 호출 분리 (2026-11-29 제거됨, 06 문서 상단 참고)
 - **캐싱 전략**: Cache-Aside 패턴으로 DB 부하 감소
 
 ### 데이터 정합성 (Data Integrity)

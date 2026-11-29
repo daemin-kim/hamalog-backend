@@ -123,7 +123,7 @@ nano /opt/hamalog/.env
 | `JWT_SECRET` | 위에서 만든 값 1 |
 | `HAMALOG_ENCRYPTION_KEY` | 위에서 만든 값 2 - **잃어버리면 저장된 개인정보(휴대폰·생년월일 등)를 영영 못 읽는다** |
 | `KAKAO_APP_ID` | Kakao Developers → 내 애플리케이션 → 앱 키의 **앱 ID**(숫자) |
-| `APPLE_CLIENT_ID` | iOS 앱 번들 ID |
+| `APPLE_CLIENT_ID` | iOS 앱 번들 ID `shop.hamalog.app` (앱 app.json ios.bundleIdentifier 와 같아야 함) |
 | `TERMS_VERSION` | `v2` (앱의 약관 상수와 같아야 함) |
 | `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD` | 부트스트랩이 이미 무작위로 채움 - 그대로 |
 | 나머지 | `deploy/.env.example` 의 설명대로. 기본값 그대로 써도 된다 |

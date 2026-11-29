@@ -4,7 +4,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
-import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -20,9 +19,9 @@ import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.validation.InputValidationUtil;
 import com.Hamalog.service.auth.AuthenticationService;
+import com.Hamalog.service.auth.LoginSessionService;
 import com.Hamalog.service.auth.MemberDeletionService;
 import com.Hamalog.service.auth.MemberRegistrationService;
-import com.Hamalog.service.i18n.MessageService;
 import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -61,7 +60,7 @@ class AuthControllerTest {
     private MemberDeletionService memberDeletionService;
 
     @Mock
-    private MessageService messageService;
+    private LoginSessionService loginSessionService;
 
     @Mock
     private JwtTokenProvider jwtTokenProvider;
@@ -107,14 +106,6 @@ class AuthControllerTest {
                 .defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
                 .build();
         
-        // MessageService 모킹 설정 (lenient를 사용하여 불필요한 stubbing 경고 방지)
-        lenient().when(messageService.getMessage("auth.signup.success")).thenReturn("회원가입 성공");
-        lenient().when(messageService.getMessage("auth.logout.success")).thenReturn("로그아웃 성공 - 토큰이 무효화되었습니다");
-        lenient().when(messageService.getMessage("auth.logout.success.simple")).thenReturn("로그아웃 성공");
-        lenient().when(messageService.getMessage("auth.authentication.required")).thenReturn("인증이 필요합니다");
-        lenient().when(messageService.getMessage("auth.account.deletion.success")).thenReturn("회원 탈퇴가 완료되었습니다");
-        lenient().when(messageService.getMessage("auth.account.deletion.scheduled")).thenReturn("회원 탈퇴가 예약되었습니다. 30일 후 최종 삭제됩니다.");
-
         signupRequest = new SignupRequest(
                 "test@example.com",
                 "Password123!",
@@ -129,7 +120,7 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("회원가입 성공")
+    @DisplayName("회원가입 성공 - 204 본문 없음")
     void signup_Success() throws Exception {
         // Given
         doNothing().when(memberRegistrationService).registerMember(any(SignupRequest.class));
@@ -138,8 +129,8 @@ class AuthControllerTest {
         mockMvc.perform(post("/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(signupRequest)))
-                .andExpect(status().isOk())
-                .andExpect(content().string("회원가입 성공"));
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
 
         verify(memberRegistrationService).registerMember(any(SignupRequest.class));
     }
@@ -225,7 +216,7 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("로그아웃 성공 - JWT 토큰 포함")
+    @DisplayName("로그아웃 성공 - JWT 토큰 포함, 204 본문 없음")
     void logout_WithJwtToken_Success() throws Exception {
         // Given
         String token = "jwt.token.here";
@@ -235,8 +226,8 @@ class AuthControllerTest {
         // When & Then
         mockMvc.perform(post("/auth/logout")
                         .header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk())
-                .andExpect(content().string("로그아웃 성공 - 토큰이 무효화되었습니다"));
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
 
         verify(jwtTokenProvider).validateToken(token);
         verify(authenticationService).logoutUser(token);
@@ -253,6 +244,35 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("로그아웃 실패 - 유효하지 않은 토큰이면 401 INVALID_TOKEN, 서비스는 부르지 않는다")
+    void logout_InvalidToken() throws Exception {
+        given(jwtTokenProvider.validateToken("bad.token")).willReturn(false);
+
+        mockMvc.perform(post("/auth/logout").header("Authorization", "Bearer bad.token"))
+                .andExpect(status().isUnauthorized());
+
+        verify(authenticationService, never()).logoutUser(anyString());
+    }
+
+    @Test
+    @DisplayName("세션 종료 - 하나·다른 기기 모두·전부 모두 204 본문 없음")
+    void terminateSessions_NoContent() throws Exception {
+        TestPrincipals.signIn(7L);
+
+        mockMvc.perform(delete("/auth/sessions/{id}", "sid-other"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        mockMvc.perform(delete("/auth/sessions").param("exceptCurrent", "true"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/auth/sessions"))
+                .andExpect(status().isNoContent());
+
+        verify(loginSessionService).endSession(7L, "sid-other");
+        verify(loginSessionService).endOtherSessions(7L, "sid-7");
+        verify(loginSessionService).endAllSessions(7L);
+    }
+
+    @Test
     @DisplayName("회원탈퇴 성공 - 인증 주체의 회원 ID 와 Bearer 토큰으로 예약")
     void deleteAccount_Success() throws Exception {
         // Given
@@ -261,8 +281,8 @@ class AuthControllerTest {
         // When & Then
         mockMvc.perform(delete("/auth/account")
                         .header("Authorization", "Bearer jwt.token.here"))
-                .andExpect(status().isOk())
-                .andExpect(content().string("회원 탈퇴가 예약되었습니다. 30일 후 최종 삭제됩니다."));
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
 
         verify(memberDeletionService).deleteMember(7L, "jwt.token.here");
     }

@@ -72,7 +72,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
             signup(email, "Hamalog123!", "하마2",
                     agreements(REQUIRED_ALL_TRUE,
                             "{\"nightNotification\":true,\"marketing\":false,\"marketingThirdParty\":false}", "v2"))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent());
 
             LoginResponse login = login(email, "Hamalog123!");
             assertThat(login.termsConsentRequired()).isFalse();

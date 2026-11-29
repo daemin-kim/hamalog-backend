@@ -15,7 +15,6 @@ import com.Hamalog.dto.auth.response.MemberConsentResponse;
 import com.Hamalog.dto.auth.response.MemberProfileResponse;
 import com.Hamalog.service.auth.MemberConsentService;
 import com.Hamalog.service.auth.MemberProfileService;
-import com.Hamalog.service.i18n.MessageService;
 import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
@@ -42,9 +41,6 @@ class MemberControllerTest {
 
     @Mock
     private MemberProfileService memberProfileService;
-
-    @Mock
-    private MessageService messageService;
 
     @Mock
     private MemberConsentService memberConsentService;
@@ -154,16 +150,16 @@ class MemberControllerTest {
             );
 
             doNothing().when(memberProfileService).changePassword(eq(1L), any(), any(PasswordChangeRequest.class));
-            when(messageService.getMessage("auth.password.change.success"))
-                    .thenReturn("Password changed successfully");
 
             mockMvc.perform(put("/member/password")
                             .contentType(MediaType.APPLICATION_JSON)
                             .characterEncoding("UTF-8")
                             .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent())
+                    .andExpect(content().string(""));
 
-            verify(memberProfileService).changePassword(eq(1L), any(), any(PasswordChangeRequest.class));
+            // 이 기기 세션(sid)은 남긴다
+            verify(memberProfileService).changePassword(eq(1L), eq("sid-1"), any(PasswordChangeRequest.class));
         }
     }
 

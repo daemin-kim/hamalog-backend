@@ -158,7 +158,7 @@ class MemberPurgeE2ETest extends BaseE2ETest {
         }
 
         // 탈퇴 접수 → 유예 기간이 지난 것으로 → 스케줄러
-        perform(delete("/auth/account").header("Authorization", bearerToken()), 200);
+        perform(delete("/auth/account").header("Authorization", bearerToken()), 204);
         jdbcTemplate.update("UPDATE member SET deletion_due_at = ? WHERE member_id = ?",
                 LocalDateTime.now().minusMinutes(1), memberId);
 

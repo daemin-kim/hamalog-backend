@@ -282,6 +282,44 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("같은 회원의 로그인과 다른 기기 refresh 가 겹쳐도 500(잠금 경합) 없이 모두 성공한다")
+        void concurrentLoginAndRefreshDoNotDeadlock() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Future<List<Integer>> refreshes = pool.submit(() -> {
+                    List<Integer> statuses = new ArrayList<>();
+                    String token = phone.refreshToken();
+                    for (int i = 0; i < 8; i++) {
+                        var response = refresh(token).andReturn().getResponse();
+                        statuses.add(response.getStatus());
+                        if (response.getStatus() == 200) {
+                            token = objectMapper.readTree(response.getContentAsString()).get("refresh_token").asText();
+                        }
+                    }
+                    return statuses;
+                });
+                Future<List<Integer>> logins = pool.submit(() -> {
+                    List<Integer> statuses = new ArrayList<>();
+                    for (int i = 0; i < 8; i++) {
+                        statuses.add(mockMvc.perform(post("/auth/login")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .header("User-Agent", MAC_CHROME_UA)
+                                        .content("{\"loginId\":\"" + testLoginId + "\",\"password\":\"" + TEST_PASSWORD + "\"}"))
+                                .andReturn().getResponse().getStatus());
+                    }
+                    return statuses;
+                });
+
+                assertThat(refreshes.get()).containsOnly(200);
+                assertThat(logins.get()).containsOnly(200);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         @DisplayName("오래전에 폐기된 refresh token 재사용(탈취 의심)은 그 세션만 끝내고 다른 기기는 살린다")
         void staleReuseEndsOnlyThatSession() throws Exception {
             Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);

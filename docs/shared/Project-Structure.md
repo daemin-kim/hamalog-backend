@@ -373,7 +373,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `exception/token/` | `TokenException.java` | 토큰 예외 |
 | | `TokenExpiredException.java` | 토큰 만료 예외 |
 | | `RefreshTokenException.java` | 리프레시 토큰 예외 |
-| `exception/oauth2/` | `OAuth2Exception.java` | OAuth2 예외 |
 | `exception/file/` | `FileSaveFailException.java` | 파일 저장 실패 예외 |
 | `exception/validation/` | `InvalidInputException.java` | 잘못된 입력 예외 |
 

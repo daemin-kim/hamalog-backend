@@ -215,6 +215,16 @@ class ExportServiceTest {
             assertThat(result).contains("meta");
             assertThat(result).contains("member");
         }
+
+        @Test
+        @DisplayName("회원이 없으면 MEMBER_NOT_FOUND 그대로 (예전에는 500 INTERNAL_ERROR 로 감쌌다)")
+        void memberNotFoundIsNotWrapped() {
+            when(memberRepository.findById(TEST_MEMBER_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> exportService.exportAsJson(TEST_MEMBER_ID))
+                    .isInstanceOf(CustomException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
+        }
     }
 
     @Nested

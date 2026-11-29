@@ -47,6 +47,10 @@
 
 - 일부 에러는 추가 정보 `details` 를 함께 보냅니다 (예: `INSUFFICIENT_COINS` 의 `details.shortfall`). 추가 정보가 없으면 `details` 필드 자체가 없습니다.
 - 동시 충돌은 409 입니다: 같은 리소스를 거의 동시에 고쳐 버전이 어긋나면 `OPTIMISTIC_LOCK_FAILED`, 유니크 제약에 걸리면 `RESOURCE_CONFLICT` (예: 기록이 없던 같은 복용 회차를 두 기기가 정확히 동시에 처음 기록). 다시 요청하면 됩니다.
+- **409 는 "이미 있음"(유니크 충돌)일 때만** 입니다. DB 의 다른 무결성 오류(값이 컬럼보다 김·FK 등)는 서버 버그라 `500 DATABASE_ERROR` 입니다 (예전에는 409 `RESOURCE_CONFLICT` 로 보였음).
+- HTTP 상태는 에러 코드마다 하나로 정해져 있습니다 (아래 **에러 코드 목록**). `5xx` 는 서버 문제(서버가 알림을 받음, 잠시 후 재시도), `4xx` 는 요청을 고쳐야 하는 오류입니다.
+- 입력값 검증 실패(`400 INVALID_INPUT`) 와 JSON 형식 오류(`400 MESSAGE_NOT_READABLE`) 는 `violations` 에 `{필드: 이유}` 를 담습니다. JSON 오류 메시지는 필드 이름만 알려 주고 내부 클래스 이름·허용 값 목록은 담지 않습니다.
+  예) `{"status":"EATEN"}` → `"message": "'status' 값의 형식이 올바르지 않습니다."`, `"violations": {"status": "형식이 올바르지 않습니다."}`
 
 **HTTP 상태 코드**
 
@@ -59,8 +63,12 @@
 | **401** | 인증 실패 | 유효하지 않은 토큰 또는 자격 증명 |
 | **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
-| **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌, 코인 부족, 미보유 아이템 착용 등 |
-| **500** | 서버 에러 | 서버 내부 문제 |
+| **405** | 메서드 없음 | 지원하지 않는 HTTP 메서드 (`METHOD_NOT_ALLOWED`) |
+| **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용 등 |
+| **413** | 너무 큼 | 업로드 파일 5MB 초과 (`FILE_SIZE_EXCEEDED`) |
+| **415** | 형식 없음 | 지원하지 않는 Content-Type (`UNSUPPORTED_MEDIA_TYPE`) |
+| **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
+| **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
 
 ---
 
@@ -2019,19 +2027,40 @@ formData.append('image', imageFile); // 선택
 | `OPTIMISTIC_LOCK_FAILED` | 다른 사용자가 데이터를 수정했습니다. 다시 시도해주세요. | 409 |
 | `RESOURCE_CONFLICT` | 리소스 충돌이 발생했습니다. | 409 |
 
-**파일 관련**
+**파일 관련** (약 사진 업로드·조회)
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `FILE_SAVE_FAIL` | 파일 저장에 실패했습니다. | 500 |
-| `FILE_SIZE_EXCEEDED` | 파일 크기가 제한을 초과했습니다. | 413 |
-| `INVALID_FILE_TYPE` | 지원하지 않는 파일 형식입니다. | 400 |
+| `INVALID_FILE_TYPE` | 지원하지 않는 파일 형식입니다. (이미지가 아님·확장자·Content-Type 과 파일 내용 불일치·빈 파일. 예전 400 `FILE_SAVE_FAIL`/500) | 400 |
+| `FILE_SIZE_EXCEEDED` | 파일 크기가 제한을 초과했습니다. (5MB) | 413 |
+| `FILE_NOT_FOUND` | 파일을 찾을 수 없습니다. (`GET .../image` 에서 사진 파일이 없음) | 404 |
+| `FILE_SAVE_FAIL` | 파일 저장에 실패했습니다. (서버 디스크 오류 - 서버 문제) | 500 |
+
+**요청 형식 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `INVALID_INPUT` | 입력값 검증 실패 (`violations` 에 필드별 이유) | 400 |
+| `MESSAGE_NOT_READABLE` | 요청 본문을 읽을 수 없음 (JSON 문법·필드 형식 오류, `violations` 에 필드) | 400 |
+| `MISSING_REQUEST_PART` | 필요한 multipart 파트가 없음 (예: `data`) | 400 |
+| `INVALID_MULTIPART` | multipart 요청 형식이 올바르지 않음 | 400 |
+| `BAD_REQUEST` | 잘못된 요청 (필수 헤더 누락 등 그 밖의 요청 오류) | 400 |
+| `UNSUPPORTED_MEDIA_TYPE` | 지원하지 않는 Content-Type | 415 |
+| `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 | 405 |
+| `RESOURCE_NOT_FOUND` | 없는 경로 (제거된 API 포함) | 404 |
+
+**서버 오류**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `INTERNAL_ERROR` | 서버 내부 오류가 발생했습니다. | 500 |
+| `DATABASE_ERROR` | 데이터베이스 오류가 발생했습니다. (유니크 충돌이 아닌 DB 무결성 오류) | 500 |
 
 **알림 관련**
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `NOTIFICATION_SETTINGS_NOT_FOUND` | 알림 설정을 찾을 수 없습니다. | 404 |
+| `NOTIFICATION_SETTINGS_NOT_FOUND` | 알림 설정을 찾을 수 없습니다. (예전에는 실수로 400) | 404 |
 
 ---
 

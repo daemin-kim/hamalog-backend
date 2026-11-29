@@ -1,5 +1,6 @@
 package com.Hamalog.validation;
 
+import com.Hamalog.exception.ErrorCode;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import java.io.IOException;
@@ -8,8 +9,23 @@ import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * 업로드 이미지 검증 ({@link ValidImage})
+ *
+ * <p>위반 시 GlobalExceptionHandler 가 {@link #errorCodeFor} 로 파일 오류 코드를 고른다:
+ * 크기 초과 413 FILE_SIZE_EXCEEDED, 파일 이름·형식·파일 내용(매직 넘버) 오류 400 INVALID_FILE_TYPE.
+ */
 @Slf4j
 public class ImageValidator implements ConstraintValidator<ValidImage, MultipartFile> {
+
+    /**
+     * 위반한 파일의 오류 코드: 크기가 한도를 넘으면 FILE_SIZE_EXCEEDED, 그 밖(이름·형식·내용)은 INVALID_FILE_TYPE
+     */
+    public static ErrorCode errorCodeFor(MultipartFile file, ValidImage annotation) {
+        return file != null && file.getSize() > annotation.maxSize()
+                ? ErrorCode.FILE_SIZE_EXCEEDED
+                : ErrorCode.INVALID_FILE_TYPE;
+    }
 
     private long maxSize;
     private List<String> allowedContentTypes;

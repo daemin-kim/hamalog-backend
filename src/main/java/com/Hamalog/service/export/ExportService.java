@@ -16,6 +16,7 @@ import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.LocalDate;
@@ -169,14 +170,15 @@ public class ExportService {
      * JSON 형식으로 변환
      */
     public String exportAsJson(Long memberId) {
+        // 회원 없음 등 CustomException 은 그대로 (예전에는 전부 500 INTERNAL_ERROR 로 감쌌다)
+        ExportDataResponse data = exportAllData(memberId);
         try {
-            ExportDataResponse data = exportAllData(memberId);
             ObjectMapper mapper = new ObjectMapper();
             mapper.registerModule(new JavaTimeModule());
             return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(data);
-        } catch (Exception e) {
+        } catch (JsonProcessingException e) {
             log.error("JSON 내보내기 실패 - memberId: {}", memberId, e);
-            throw new CustomException(ErrorCode.INTERNAL_SERVER_ERROR);
+            throw new CustomException(ErrorCode.INTERNAL_SERVER_ERROR, e);
         }
     }
 

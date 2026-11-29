@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,8 @@ class MedicationRecordResponseTest {
                 medicationScheduleId,
                 medicationTimeId,
                 isTakeMedication,
-                realTakeTime
+                realTakeTime,
+                null
         );
 
         // then
@@ -60,7 +62,8 @@ class MedicationRecordResponseTest {
     void constructor_NullValues_CreatesSuccessfully() {
         // when
         MedicationRecordResponse response = new MedicationRecordResponse(
-                null, null, null, null, null
+                null, null, null, null, null,
+                null
         );
 
         // then
@@ -89,6 +92,7 @@ class MedicationRecordResponseTest {
         when(medicationTime.getMedicationTimeId()).thenReturn(medicationTimeId);
         when(medicationRecord.getIsTakeMedication()).thenReturn(isTakeMedication);
         when(medicationRecord.getRealTakeTime()).thenReturn(realTakeTime);
+        when(medicationRecord.getScheduledDate()).thenReturn(LocalDate.of(2023, 10, 15));
 
         // when
         MedicationRecordResponse response = MedicationRecordResponse.from(medicationRecord);
@@ -100,6 +104,7 @@ class MedicationRecordResponseTest {
         assertThat(response.medicationTimeId()).isEqualTo(medicationTimeId);
         assertThat(response.isTakeMedication()).isEqualTo(isTakeMedication);
         assertThat(response.realTakeTime()).isEqualTo(realTakeTime);
+        assertThat(response.scheduledDate()).isEqualTo(LocalDate.of(2023, 10, 15));
     }
 
     @Test
@@ -163,9 +168,9 @@ class MedicationRecordResponseTest {
         LocalDateTime realTakeTime = LocalDateTime.of(2023, 10, 15, 10, 30);
 
         MedicationRecordResponse response1 = new MedicationRecordResponse(
-                1L, 2L, 3L, true, realTakeTime);
+                1L, 2L, 3L, true, realTakeTime, null);
         MedicationRecordResponse response2 = new MedicationRecordResponse(
-                1L, 2L, 3L, true, realTakeTime);
+                1L, 2L, 3L, true, realTakeTime, null);
 
         // when/then
         assertThat(response1).isEqualTo(response2);
@@ -179,9 +184,9 @@ class MedicationRecordResponseTest {
         LocalDateTime realTakeTime = LocalDateTime.of(2023, 10, 15, 10, 30);
 
         MedicationRecordResponse response1 = new MedicationRecordResponse(
-                1L, 2L, 3L, true, realTakeTime);
+                1L, 2L, 3L, true, realTakeTime, null);
         MedicationRecordResponse response2 = new MedicationRecordResponse(
-                1L, 2L, 3L, false, realTakeTime);
+                1L, 2L, 3L, false, realTakeTime, null);
 
         // when/then
         assertThat(response1).isNotEqualTo(response2);
@@ -193,7 +198,7 @@ class MedicationRecordResponseTest {
         // given
         LocalDateTime realTakeTime = LocalDateTime.of(2023, 10, 15, 10, 30);
         MedicationRecordResponse response = new MedicationRecordResponse(
-                1L, 2L, 3L, true, realTakeTime);
+                1L, 2L, 3L, true, realTakeTime, null);
 
         // when
         String toString = response.toString();
@@ -215,7 +220,7 @@ class MedicationRecordResponseTest {
 
         // when
         MedicationRecordResponse response = new MedicationRecordResponse(
-                maxId, maxId - 1, maxId - 2, true, realTakeTime);
+                maxId, maxId - 1, maxId - 2, true, realTakeTime, null);
 
         // then
         assertThat(response.medicationRecordId()).isEqualTo(maxId);
@@ -232,9 +237,9 @@ class MedicationRecordResponseTest {
 
         // when
         MedicationRecordResponse response1 = new MedicationRecordResponse(
-                1L, 2L, 3L, true, minDateTime);
+                1L, 2L, 3L, true, minDateTime, null);
         MedicationRecordResponse response2 = new MedicationRecordResponse(
-                1L, 2L, 3L, true, maxDateTime);
+                1L, 2L, 3L, true, maxDateTime, null);
 
         // then
         assertThat(response1.realTakeTime()).isEqualTo(minDateTime);

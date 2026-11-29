@@ -32,12 +32,12 @@ class MedicationScheduleListResponseTest {
                 new MedicationScheduleResponse(
                         1L, 1L, "Medicine A", "Hospital A",
                         LocalDate.of(2023, 10, 14), "Take with food",
-                        LocalDate.of(2023, 10, 15), 7, 2, AlarmType.SOUND
+                        LocalDate.of(2023, 10, 15), 7, 2, AlarmType.SOUND, true, false, null
                 ),
                 new MedicationScheduleResponse(
                         2L, 1L, "Medicine B", "Hospital B",
                         LocalDate.of(2023, 10, 13), "Before meals",
-                        LocalDate.of(2023, 10, 14), 14, 1, AlarmType.VIBE
+                        LocalDate.of(2023, 10, 14), 14, 1, AlarmType.VIBE, true, false, null
                 )
         );
     }
@@ -225,7 +225,7 @@ class MedicationScheduleListResponseTest {
                     (long) i, 1L, "Medicine " + i, "Hospital " + i,
                     LocalDate.now(), "Memo " + i,
                     LocalDate.now().plusDays(1), 7, 1, AlarmType.SOUND
-            ));
+            , true, false, null));
         }
 
         // when

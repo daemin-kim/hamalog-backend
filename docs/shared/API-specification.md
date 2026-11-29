@@ -45,6 +45,9 @@
 }
 ```
 
+- 일부 에러는 추가 정보 `details` 를 함께 보냅니다 (예: `INSUFFICIENT_COINS` 의 `details.shortfall`). 추가 정보가 없으면 `details` 필드 자체가 없습니다.
+- 동시 충돌은 409 입니다: 같은 리소스를 거의 동시에 고쳐 버전이 어긋나면 `OPTIMISTIC_LOCK_FAILED`, 유니크 제약에 걸리면 `RESOURCE_CONFLICT` (예: 기록이 없던 같은 복용 회차를 두 기기가 정확히 동시에 처음 기록). 다시 요청하면 됩니다.
+
 **HTTP 상태 코드**
 
 | **코드** | **의미** | **설명** |
@@ -56,7 +59,7 @@
 | **401** | 인증 실패 | 유효하지 않은 토큰 또는 자격 증명 |
 | **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
-| **409** | 중복 리소스 | 회원가입 중복 등 |
+| **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌, 코인 부족, 미보유 아이템 착용 등 |
 | **500** | 서버 에러 | 서버 내부 문제 |
 
 ---
@@ -67,88 +70,249 @@
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수 |
+| 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수, 필수 약관 동의 필수 |
+| 이메일 가입 여부 확인 | `/auth/check-email` | `POST` | 2단계 로그인용, 인증 레이트 리밋 |
 | 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환 |
-| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 |
-| 로그아웃 | `/auth/logout` | `POST` | 토큰 블랙리스트 등록 |
-| 회원 탈퇴 | `/auth/account` | `DELETE` | 모든 데이터 삭제 |
+| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환 |
+| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환 |
+| Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
+| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지) |
+| 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401) |
+| 회원 탈퇴 | `/auth/account` | `DELETE` | 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기 |
 | CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL |
 | CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | - |
-| 로그인 이력 조회 | `/auth/login-history` | `GET` | 페이지네이션 |
-| 활성 세션 조회 | `/auth/sessions` | `GET` | 현재 세션 표시 |
-| 세션 강제 종료 | `/auth/sessions/{session-id}` | `DELETE` | 다른 기기 로그아웃 |
-| 모든 세션 종료 | `/auth/sessions` | `DELETE` | 전체 로그아웃 |
-| 카카오 로그인 시작 | `/oauth2/auth/kakao` | `GET` | 카카오로 리다이렉션 |
-| 카카오 로그인 콜백 | `/oauth2/auth/kakao/callback` | `GET` | JWT 발급 |
+| 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
+| 로그인한 기기(세션) 조회 | `/auth/sessions` | `GET` | `isCurrentSession`(이 기기) 맨 위, `deviceName` |
+| 세션 종료 (그 기기 로그아웃) | `/auth/sessions/{session-id}` | `DELETE` | 그 기기의 다음 요청부터 401 |
+| 다른 기기에서 모두 로그아웃 | `/auth/sessions?exceptCurrent=true` | `DELETE` | **이 기기는 유지** |
+| 모든 기기에서 로그아웃 | `/auth/sessions` | `DELETE` | 이 기기 포함 전부 |
+
+> - 인증 없이 부르는 `/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout` 은 **IP 당 분 5회·시간 20회** 인증 레이트 리밋을 함께 쓴다 (초과 시 429).
+> - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
+> - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
+> - 앱은 모든 요청에 `X-Client: hamalog-app/{버전} ({iOS|Android})` 헤더를 붙인다 (예: `hamalog-app/1.0 (iOS)`). 서버가 로그인한 기기 이름("iPhone · 하마로그 앱")을 만드는 데 쓴다 (CORS 허용 헤더).
+
+**로그인 세션 (기기별 로그아웃)**
+
+- 로그인할 때마다(이메일·카카오·Apple·웹) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
+- `POST /auth/refresh` 는 **사용한 refresh token 만** 폐기하고 같은 세션의 새 토큰을 준다. 다른 기기의 세션은 영향을 받지 않는다.
+  - 같은 refresh token 으로 **동시에 두 번** 갱신하면 하나만 `200`, 나머지는 `401 REFRESH_TOKEN_REVOKED` 이고 세션은 유지된다 (이긴 쪽이 받은 새 토큰으로 계속). 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
+  - 폐기된 지 30초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
+  - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션). 어느 것이든 앱은 시작 화면으로 간다.
+- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
+- 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
 
 **인증 API 데이터 구조**
 
-**회원가입 요청**
+**비밀번호·닉네임 규칙 (회원가입·비밀번호 변경·프로필 수정 공통)**
+
+| **항목** | **규칙** | **위반 시 메시지 (`violations.<필드>`)** |
+| --- | --- | --- |
+| 비밀번호 | 8~20자, 영문·숫자·특수문자 각 1자 이상. 특수문자 = 공백을 뺀 ASCII 기호 `` !"#$%&'()*+,-./:;<=>?@[\]^_`{\|}~ ``. 한글·공백 불가 | 비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요. |
+| 닉네임 | 한글(완성형)·영문·숫자 1~10자 (`하마2` 가능), 공백·특수문자 불가 | 닉네임은 한글, 영문, 숫자 1~10자로 입력해 주세요. |
+
+> 로그인(`/auth/login`)은 규칙 변경 전 가입자를 위해 6자 이상이면 받는다.
+
+**회원가입 요청** (`POST /auth/signup`)
 
 ```json
 {
   "loginId": "user@example.com",
-  "password": "password123",
+  "password": "Hamalog123!",
   "name": "홍길동",
-  "nickName": "길동이",
+  "nickName": "하마2",
   "phoneNumber": "01012345678",
-  "birth": "1990-01-01"
+  "birth": "1990-01-01",
+  "agreements": {
+    "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true, "sensitiveInfo": true },
+    "optional": { "nightNotification": true, "marketing": false, "marketingThirdParty": false },
+    "version": "v2"
+  }
 }
 ```
 
-**로그인 응답**
+- 응답: `200` 본문 문자열("회원가입이 완료되었습니다" 류). 가입 후 앱이 `/auth/login` 으로 자동 로그인한다.
+- `agreements` (약관 동의 객체, `POST /member/terms` 와 같은 모양)
+  - `required` 3개는 **모두 true** 여야 한다. 하나라도 false·누락이면 `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]`.
+  - `optional` 3개(야간 알림 수신·홍보 및 마케팅 이용·마케팅 개인정보 제3자 제공)는 생략하면 모두 미동의.
+  - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v1`)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
+- 이미 가입된 이메일: `409 DUPLICATE_MEMBER`.
+
+```json
+{
+  "code": "INVALID_INPUT",
+  "message": "Request data validation failed",
+  "path": "/auth/signup",
+  "violations": {
+    "password": "비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요.",
+    "agreements.required.ageOver14": "만 14세 이상만 가입할 수 있어요. 만 14세 이상 항목에 동의해 주세요."
+  },
+  "timestamp": "2026-11-29T10:00:00",
+  "traceId": "..."
+}
+```
+
+**로그인 응답** (`/auth/login`, `/oauth2/kakao/token`, `/oauth2/apple/token` 공통)
 
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiJ9...",
-  "refresh_token": "eyJhbGciOiJIUzI1NiJ9...",
+  "refresh_token": "3f2b...",
   "expires_in": 1800,
-  "token_type": "Bearer"
+  "token_type": "Bearer",
+  "member_id": 1,
+  "terms_consent_required": false
 }
 ```
 
-**로그인 이력 응답**
+- `terms_consent_required: true` = 약관 동의 기록이 없거나(카카오·Apple 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
+
+**이메일 가입 여부 확인** (`POST /auth/check-email`, 인증 불필요)
+
+```json
+{ "loginId": "user@example.com" }
+```
+
+```json
+{ "exists": true }
+```
+
+- 이메일 형식이 아니면 `400` (`violations.loginId`).
+- **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 `/auth/login` 과 같은 인증 레이트 리밋(IP 당 분 5회·시간 20회, 로그인과 한도 공유)으로 대량 조회를 막는다. 로그인 실패 메시지는 계속 "이메일 또는 비밀번호" 를 구분하지 않는다.
+
+**카카오 앱 로그인** (`POST /oauth2/kakao/token`, 인증 불필요)
+
+```json
+{ "kakaoAccessToken": "카카오 SDK 로그인 결과의 accessToken" }
+```
+
+- 응답: 위 **로그인 응답**과 같다. 처음 보는 카카오 사용자는 자동 가입된다 (`terms_consent_required: true`).
+- 서버는 카카오 `GET /v1/user/access_token_info` 로 토큰을 발급한 **앱 ID 가 하마로그 카카오 앱인지** 확인한 뒤 `GET /v2/user/me` 로 사용자 정보를 읽는다 (다른 앱에서 받은 토큰 재사용 차단).
+- 카카오 가입자는 이름·휴대폰·생년월일이 `null` 이다 (가짜 값 저장 안 함). 닉네임은 카카오 닉네임이 닉네임 규칙에 맞으면 그 값, 아니면 **`"카카오유저"`** → 앱은 이 값이면 닉네임 설정 화면을 띄운다.
+- 오류: `400`(토큰 누락) · `401 KAKAO_TOKEN_INVALID`(만료·무효 토큰, 다른 앱 토큰) · `502 KAKAO_API_ERROR` · `504 EXTERNAL_API_TIMEOUT` · `503 KAKAO_LOGIN_NOT_CONFIGURED`(서버에 카카오 앱 ID 미설정).
+
+**Apple로 로그인** (`POST /oauth2/apple/token`, iOS, 인증 불필요)
+
+```json
+{
+  "identityToken": "eyJraWQiOiJXNldjT0tC...",
+  "authorizationCode": "c1a2b3...",
+  "fullName": { "givenName": "하마", "familyName": "김" },
+  "nonce": "앱이 Apple 인증 요청에 넣은 nonce"
+}
+```
+
+- `identityToken` 만 필수. `fullName` 은 Apple 이 **첫 인증 때만** 주므로 그때만 보내면 된다 (이후 요청 값은 무시).
+- 서버 검증: Apple 공개키(`https://appleid.apple.com/auth/keys`, kid 로 선택·캐시)로 서명, `iss = https://appleid.apple.com`, `aud = 번들 ID`, `exp`, `nonce`(보냈을 때만, 원문 또는 그 SHA-256 hex 와 일치).
+- 회원은 Apple `sub` 로 식별한다. 첫 인증의 이름(`"김하마"`, 영문은 `"John Appleseed"`)과 이메일(이메일 가리기면 `…@privaterelay.appleid.com`)을 저장하고, 이후엔 비어 있을 때만 채운다. 휴대폰·생년월일은 받지 않는다. 닉네임은 **`"애플유저"`** → 앱은 이 값이면 닉네임 화면을 띄운다 (Apple 이 준 이름을 기본값으로).
+- `authorizationCode` 는 탈퇴 때 Apple 토큰을 폐기하려고 Apple refresh token 으로 교환·보관하는 데 쓴다 (서버에 Apple 팀 키가 설정되기 전에는 교환하지 않음, 로그인에는 영향 없음).
+- 응답: **로그인 응답**과 같다. 오류: `400`(identityToken 누락) · `401 APPLE_TOKEN_INVALID`(서명·iss·aud·exp·nonce 불일치) · `502 APPLE_API_ERROR`(공개키 조회 실패) · `503 APPLE_LOGIN_NOT_CONFIGURED`(서버에 번들 ID 미설정).
+
+**Apple 서버 간 알림** (`POST /oauth2/apple/notifications`, Apple 서버 전용)
+
+Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification Endpoint 에 `https://api.hamalog.shop/oauth2/apple/notifications` 를 등록한다.
+
+```json
+{ "payload": "Apple 이 서명한 JWT (events 클레임에 type·sub)" }
+```
+
+| **events.type** | **서버 처리** |
+| --- | --- |
+| `email-disabled` / `email-enabled` | 이메일 전달 중단/재개 기록 (우리 서버는 아직 이메일을 보내지 않음) |
+| `consent-revoked` | 사용자가 Apple 설정에서 하마로그 사용 중단 → 이 회원의 모든 세션 종료 (refresh token 폐기, 발급된 access token 도 즉시 401) |
+| `account-delete` | Apple 계정 삭제 → 모든 세션 종료 + 회원 탈퇴 예약 (`DELETE /auth/account` 와 같은 30일 유예) |
+
+- 응답: 처리 `200`(본문 없음), 모르는 sub·이벤트도 `200`(무시), 서명·형식 검증 실패 `400 APPLE_NOTIFICATION_INVALID`.
+
+**로그인 기록 응답** (`GET /auth/login-history?page=0&size=20`)
 
 ```json
 {
   "histories": [
     {
-      "loginHistoryId": 1,
-      "loginTime": "2025-12-23T09:00:00",
+      "loginHistoryId": 42,
+      "loginTime": "2026-11-29T13:30:00",
       "ipAddress": "123.45.67.89",
-      "userAgent": "Mozilla/5.0...",
+      "userAgent": "Hamalog/1 CFNetwork/1494.0.7 Darwin/23.4.0",
       "deviceType": "MOBILE",
+      "deviceName": "iPhone · 하마로그 앱",
       "loginStatus": "SUCCESS",
       "isActive": true,
       "logoutTime": null
+    },
+    {
+      "loginHistoryId": 41,
+      "loginTime": "2026-11-29T13:29:10",
+      "ipAddress": "98.76.54.32",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ... Chrome/120.0.0.0 Safari/537.36",
+      "deviceType": "DESKTOP",
+      "deviceName": "Chrome · Mac",
+      "loginStatus": "FAILED",
+      "isActive": false,
+      "logoutTime": null
     }
   ],
-  "totalPages": 5,
-  "totalElements": 100,
+  "totalPages": 1,
+  "totalElements": 2,
   "currentPage": 0,
   "pageSize": 20,
-  "hasNext": true,
-  "hasPrevious": false
+  "hasNext": false,
+  "hasPrevious": false,
+  "recentFailedCount": 1,
+  "retentionDays": 90
 }
 ```
 
-**활성 세션 응답**
+- 최신순, **최근 90일**(`retentionDays`)만 보여 주고 그보다 오래된 기록은 매일 지운다 (아직 로그인돼 있는 세션의 기록은 남김).
+- 실패 기록 = 이메일 로그인에서 비밀번호가 틀린 경우 (없는 이메일은 남기지 않음). 카카오·Apple 은 실패 기록이 생기지 않는다.
+- `recentFailedCount` = 최근 7일 실패 횟수. 앱은 3 이상이면 "최근 7일 동안 로그인 실패가 N번 있었어요" 배너를 띄운다.
+- `deviceType` = 아이콘용 `MOBILE`·`TABLET`·`DESKTOP`·`UNKNOWN`, `deviceName` = 서버가 User-Agent·`X-Client` 로 만든 이름 ("iPhone · 하마로그 앱", "Android · 하마로그 앱", "Chrome · Mac", 못 읽으면 "알 수 없는 기기"). IP 는 화면에 표시하지 않는다.
+- `isActive` = 아직 로그인된 세션인지, `logoutTime` = 그 세션이 끝난 시각.
+
+**로그인한 기기(활성 세션) 응답** (`GET /auth/sessions`)
 
 ```json
 {
-  "totalActiveSessions": 3,
+  "totalActiveSessions": 2,
   "sessions": [
     {
-      "loginHistoryId": 1,
-      "sessionId": "uuid-session-id",
-      "loginTime": "2025-12-23T09:00:00",
+      "loginHistoryId": 42,
+      "sessionId": "3f9c2a1e-7b1d-4c55-9a7e-2d4b8f0c6a11",
+      "loginTime": "2026-11-29T13:30:00",
+      "lastActiveAt": "2026-11-29T15:02:11",
       "ipAddress": "123.45.67.89",
       "deviceType": "MOBILE",
+      "deviceName": "iPhone · 하마로그 앱",
+      "userAgent": "Hamalog/1 CFNetwork/1494.0.7 Darwin/23.4.0",
       "isCurrentSession": true
+    },
+    {
+      "loginHistoryId": 37,
+      "sessionId": "8a0d3b6f-1e2c-4f9a-b7d8-5c6e4a3b2f10",
+      "loginTime": "2026-11-27T09:12:40",
+      "lastActiveAt": "2026-11-28T21:40:03",
+      "ipAddress": "98.76.54.32",
+      "deviceType": "DESKTOP",
+      "deviceName": "Chrome · Mac",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ...",
+      "isCurrentSession": false
     }
   ]
 }
 ```
+
+- `isCurrentSession: true` = 이 요청을 보낸 기기("이 기기"). 항상 맨 위, 나머지는 최근 로그인 순.
+- `lastActiveAt` = 그 세션이 마지막으로 토큰을 갱신한 시각 (없으면 로그인 시각).
+- `totalActiveSessions` 는 이 기기를 포함한 수 ("로그인한 기기 2대").
+
+**세션 종료**
+
+| 요청 | 결과 |
+| --- | --- |
+| `DELETE /auth/sessions/{sessionId}` | `200` "세션이 종료되었습니다." — 그 세션의 refresh token 폐기, 그 기기의 access token 은 다음 요청부터 `401 INVALID_TOKEN`. 이미 끝난 내 세션도 `200`. 없는 세션·다른 회원의 세션은 `404 SESSION_NOT_FOUND` |
+| `DELETE /auth/sessions?exceptCurrent=true` | `200` "다른 기기의 세션이 모두 종료되었습니다." — **이 기기만 남기고** 모두 종료 (비밀번호 변경 후 "다른 기기에서도 로그아웃" 도 이것) |
+| `DELETE /auth/sessions` | `200` "모든 세션이 종료되었습니다." — 이 기기까지 모두 종료 |
+| `POST /auth/logout` | `200` — 이 기기 세션만 종료 |
 
 ---
 
@@ -156,6 +320,144 @@
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
+| 내 정보 조회 | `/member/profile` | `GET` | 계정 종류·약관 동의 상태 포함 |
+| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 |
+| 비밀번호 변경 | `/member/password` | `PUT` | 이메일 계정만, 현재 비밀번호 확인 필요 |
+| 약관 동의 | `/member/terms` | `POST` | 카카오·Apple 가입 후, 약관 개정 후 |
+| 선택 동의 변경 | `/member/consents` | `PUT` | 야간 알림·마케팅 동의 켜기/끄기 |
+
+**회원 프로필 데이터 구조**
+
+**프로필 응답** (`GET /member/profile`, `PUT /member/profile` 응답도 같음)
+
+```json
+{
+  "memberId": 1,
+  "loginId": "user@example.com",
+  "accountType": "EMAIL",
+  "email": "user@example.com",
+  "name": "홍길동",
+  "nickName": "길동이",
+  "phoneNumber": "01012345678",
+  "birth": "1990-01-01",
+  "createdAt": "2025-01-01T12:00:00",
+  "termsVersion": "v1",
+  "termsAgreedAt": "2026-11-29T10:00:00",
+  "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
+  "optionalConsents": {
+    "nightNotification": { "agreed": true, "agreedAt": "2026-11-29T10:00:00" },
+    "marketing": { "agreed": false, "agreedAt": null },
+    "marketingThirdParty": { "agreed": false, "agreedAt": null }
+  }
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `accountType` | `EMAIL` · `KAKAO` · `APPLE`. 마이 > 로그인 정보의 계정 종류, 비밀번호 변경 행은 `EMAIL` 만 |
+| `loginId` | 이메일 계정은 이메일. 카카오·Apple 은 내부 식별자(`kakao_…@oauth2.internal`)라 화면에 보여주지 않는다 |
+| `email` | `EMAIL` = loginId, `APPLE` = Apple 이 준 이메일(가리기면 `…@privaterelay.appleid.com` → "이메일 가림" 표시, 없으면 null), `KAKAO` = null |
+| `name` · `phoneNumber` · `birth` | 이메일 가입은 필수값. 카카오는 셋 다 null, Apple 은 이름만 첫 인증 때 받고 나머지 null |
+| `termsAgreedAt` | 필수 약관 동의 시각. **null 이면 동의한 적 없음** → 앱이 첫 진입 때 약관 화면을 띄운다 |
+| `termsConsentRequired` | 동의한 적 없거나 약관이 개정됨(동의한 버전 ≠ 서버 현재 버전) → 약관 화면 필요 |
+| `currentTermsVersion` | 서버 현재 필수 약관 버전 — 동의 요청의 `version` 에 그대로 쓴다 |
+| `missingConsents` | 새로 동의받아야 하는 필수 항목(`ageOver14`·`termsOfService`·`privacyPolicy`·`sensitiveInfo`). 동의한 적 없으면 4개 전부, v1 회원이면 `["sensitiveInfo"]`, 최신이면 `[]`. 재동의 화면은 이 항목만 보여주고, `POST /member/terms` 의 `required` 에는 **이 항목만 true 로** 보내면 된다(나머지는 생략 가능 — 보내도 기존 동의 시각을 유지). 항목별 동의 시각은 실제로 체크한 시점만 남는다. 재동의 전 API 접근은 약관 가드와 같다(조회·삭제·로그아웃 허용, 기록 저장 차단) |
+| `optionalConsents` | 선택 동의 3개, 항목마다 동의 여부와 동의 시각 (광고성 정보 수신 동의 일시 기록) |
+
+카카오 계정 예:
+
+```json
+{
+  "memberId": 7,
+  "loginId": "kakao_123456789@oauth2.internal",
+  "accountType": "KAKAO",
+  "email": null,
+  "name": null,
+  "nickName": "카카오유저",
+  "phoneNumber": null,
+  "birth": null,
+  "createdAt": "2026-11-29T10:00:00",
+  "termsVersion": null,
+  "termsAgreedAt": null,
+  "termsConsentRequired": true, "currentTermsVersion": "v2", "missingConsents": ["sensitiveInfo"],
+  "optionalConsents": {
+    "nightNotification": { "agreed": false, "agreedAt": null },
+    "marketing": { "agreed": false, "agreedAt": null },
+    "marketingThirdParty": { "agreed": false, "agreedAt": null }
+  }
+}
+```
+
+**비밀번호 변경 요청** (새 비밀번호는 가입과 같은 규칙)
+
+```json
+{
+  "currentPassword": "currentPassword123",
+  "newPassword": "newPassword456!",
+  "confirmPassword": "newPassword456!"
+}
+```
+
+**약관 동의 요청** (`POST /member/terms`)
+
+```json
+{
+  "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true, "sensitiveInfo": true },
+  "optional": { "nightNotification": false, "marketing": true, "marketingThirdParty": false },
+  "version": "v2"
+}
+```
+
+- 회원가입의 `agreements` 와 같은 모양·규칙 (필수 3개 모두 true, `version` = 서버 현재 버전).
+- `optional` 을 생략하면 기존 선택 동의를 그대로 둔다 (처음 동의면 모두 미동의). 보내면 그 값으로 바꾼다.
+- 여러 번 보내도 된다 (약관 개정 후 재동의 시 버전·동의 시각이 갱신됨).
+
+**약관 동의 전 건강 기록 저장 차단** (G3 — 개인정보 수집·이용 동의 없이 건강정보를 저장하지 않음)
+
+`termsConsentRequired: true` 인 회원(카카오·Apple 첫 가입, 예전 회원, 약관 개정 후)이 아래 경로에 **POST·PUT·PATCH** 를 보내면 저장하지 않고 `403 TERMS_CONSENT_REQUIRED` 를 준다. `POST /member/terms` 가 성공하면 바로 풀린다.
+
+| 막는 경로 (하위 경로 포함) | 막지 않는 것 |
+| --- | --- |
+| `/medication-schedule` (시각 추가·이미지·`active`·`group` 포함), `/medication-time`, `/medication-record`, `/medication-doses`, `/medication-group`, `/side-effect`, `/sleep-record`, `/mood-diary` | 같은 경로의 `GET`(내 기록 보기)·`DELETE`(내 기록 지우기), `/member/**`(프로필·약관·동의), `/auth/**`·`/oauth2/**`(로그아웃 포함), `/notification/**`, `/export/**`, `/home/**`·`/daily-log`·`/report`, `/hama/**` |
+
+```json
+{
+  "code": "TERMS_CONSENT_REQUIRED",
+  "message": "약관에 동의한 뒤 건강 기록을 저장할 수 있어요.",
+  "path": "/mood-diary",
+  "violations": null,
+  "timestamp": "2026-11-29T12:00:00",
+  "traceId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+- 앱은 로그인 응답·프로필의 `termsConsentRequired` 로 먼저 약관 화면을 띄우므로 정상 흐름에서는 볼 일이 없다. 받으면 약관 화면으로 보낸다.
+
+**약관 동의 응답** (`POST /member/terms`, `PUT /member/consents` 공통)
+
+```json
+{
+  "termsVersion": "v1",
+  "termsAgreedAt": "2026-11-29T10:00:00",
+  "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
+  "optionalConsents": {
+    "nightNotification": { "agreed": false, "agreedAt": null },
+    "marketing": { "agreed": true, "agreedAt": "2026-11-29T10:00:00" },
+    "marketingThirdParty": { "agreed": false, "agreedAt": null }
+  }
+}
+```
+
+**선택 동의 변경 요청** (`PUT /member/consents`) — 바꿀 항목만 보낸다
+
+```json
+{ "nightNotification": true }
+```
+
+- 이미 동의한 항목을 다시 true 로 보내도 처음 동의 시각을 유지한다. false 로 보내면 동의 시각이 null 이 된다.
+- 필수 약관에 동의한 적 없는 회원은 `409 TERMS_NOT_AGREED` (먼저 `POST /member/terms`), 바꿀 항목이 없으면 `400 NO_CONSENT_UPDATE_DATA`.
+
+---
 | 내 정보 조회 | `/member/profile` | `GET` | JWT 인증 필수 |
 | 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 |
 | 비밀번호 변경 | `/member/password` | `PUT` | 현재 비밀번호 확인 필요 |
@@ -204,10 +506,21 @@
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
 | 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 |
 | 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
+| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
+| 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
 
 **복약 스케줄 데이터 구조**
 
+**스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1), `createdAt`(등록 일시, 예전 데이터는 null), `imageVersion`(사진이 바뀔 때마다 달라지는 값 — 이미지 캐시 키, 사진 없으면 null)
+
+**기존 약에서 가져오기 (사진 복사)**: 등록 `data` 에 `"copyImageFromScheduleId": 12` 를 넣으면 내 스케줄 12 의 사진을 새 파일로 복사해 붙인다(`image` 파트를 함께 보내면 `image` 우선). 남의 스케줄이면 403, 원본에 사진이 없으면 사진 없이 등록. 그룹에 든 스케줄도 바로 삭제된다(그룹 연결을 함께 끊음).,
+`groupId`·`groupName`·`groupColor`(속한 복약 그룹, 없으면 모두 `null` — 상세·목록·검색·필터·수정 응답 모두. 목록은 그룹을 한 번에 조회)
+
 **등록 요청 (multipart/form-data)**
+
+> - `data` 파트는 `Content-Type: application/json` 으로 보내야 합니다 (없으면 415).
+> - `image` 파트(선택, 최대 5MB)는 등록과 함께 저장되며 `/medication-schedule/{id}/image` 로 바로 조회됩니다.
+> - `hospitalName`, `prescriptionDate` 는 **선택값**입니다 (영양제·자가 복용 약). 처방일이 있으면 `startOfAd` 는 그 이후여야 합니다.
 
 ```jsx
 const formData = new FormData();
@@ -240,7 +553,13 @@ formData.append('image', imageFile); // 선택
       "startOfAd": "2025-08-02",
       "prescriptionDays": 30,
       "perDay": 1,
-      "alarmType": "VIBE"
+      "alarmType": "VIBE",
+      "isActive": true,
+      "hasImage": false,
+      "endDate": "2025-08-31",
+      "groupId": 3,
+      "groupName": "병원 처방약",
+      "groupColor": "blue"
     }
   ],
   "totalCount": 10,
@@ -251,6 +570,17 @@ formData.append('image', imageFile); // 선택
 }
 ```
 
+**복약 그룹 지정** (`PUT /medication-schedule/{id}/group`)
+
+```json
+{ "groupId": 3 }
+```
+
+- 한 약은 그룹 **0~1개**. 다른 그룹에 있던 약은 이 그룹으로 옮겨진다. `{"groupId": null}` 이면 그룹에서 뺀다 (`{}` 도 같음).
+- 응답: `200` + 위 스케줄 응답 (`groupId`·`groupName`·`groupColor` 반영).
+- 내 약만 내 그룹에: 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`, 없거나 다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`.
+- 약관 미동의 회원은 `403 TERMS_CONSENT_REQUIRED` (G3).
+
 ---
 
 **복약 알림 시간 API (`/medication-time`)**
@@ -258,7 +588,10 @@ formData.append('image', imageFile); // 선택
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 수정 | `/medication-time/{time-id}` | `PUT` | - |
-| 삭제 | `/medication-time/{time-id}` | `DELETE` | 204 No Content |
+| 삭제 | `/medication-time/{time-id}` | `DELETE` | 204 No Content, soft delete (아래 참고) |
+
+- 삭제는 **soft delete** 입니다. 삭제 시각 이후 예정 회차는 더 이상 만들어지지 않고, 삭제 전 회차와 그 복약 기록·통계는 그대로 남습니다.
+- 삭제된 시간은 목록·단건 조회·수정·재삭제에서 404 입니다.
 
 **알림 시간 생성/수정 요청**
 
@@ -286,26 +619,61 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- | --- |
 | 목록 조회 | `/medication-record/list/{schedule-id}` | `GET` | 특정 스케줄의 기록 |
 | 상세 조회 | `/medication-record/{id}` | `GET` | - |
-| 생성 | `/medication-record` | `POST` | - |
+| 생성 | `/medication-record` | `POST` | 같은 회차 중복 시 409 |
 | 수정 | `/medication-record/{id}` | `PUT` | - |
 | 삭제 | `/medication-record/{id}` | `DELETE` | 204 No Content |
-| 일괄 생성 | `/medication-record/batch` | `POST` | 최대 100개 |
+| 일괄 생성 | `/medication-record/batch` | `POST` | 최대 100개, 같은 회차 중복 시 409 |
 | 일괄 수정 | `/medication-record/batch` | `PUT` | 최대 100개 |
+
+> 💡 앱의 복용 체크는 아래 **복용 회차 API (`/medication-doses`)** 사용을 권장합니다. 이 API 는 하위 호환을 위해 유지됩니다.
 
 **복약 기록 데이터 구조**
 
-**생성/수정 요청**
+복약 기록은 **복용 회차** = (복약 시간 `medicationTimeId`, 회차 날짜 `scheduledDate`) 에 대한 기록이며, 회차당 1건만 저장됩니다.
+회차 날짜는 **04:00 ~ 다음날 04:00 기준의 논리적 날짜**입니다 (예: 11-30 01:00 복용 회차의 `scheduledDate` 는 11-29).
+
+**생성 요청**
 
 ```json
 {
   "medicationScheduleId": 101,
   "medicationTimeId": 2,
   "isTakeMedication": true,
+  "realTakeTime": "2025-08-11T20:00:15",
+  "scheduledDate": "2025-08-11"
+}
+```
+
+- `scheduledDate` (선택): 생략하면 `realTakeTime` 의 논리적 날짜, 그것도 없으면 오늘.
+- 미래 `scheduledDate`(오늘 이후)·미래 `realTakeTime` 은 400.
+- 같은 `medicationTimeId` + `scheduledDate` 기록이 이미 있으면 **409 `DUPLICATE_MEDICATION_RECORD`** (덮어쓰려면 `PUT /medication-record/{id}` 또는 `PUT /medication-doses/...`).
+- 삭제된 복약 시간은 삭제 전에 예정됐던 회차만 기록할 수 있습니다 (이후 회차는 404).
+
+**수정 요청** (`scheduledDate` 는 바뀌지 않음)
+
+```json
+{
+  "isTakeMedication": true,
   "realTakeTime": "2025-08-11T20:00:15"
 }
 ```
 
-**배치 생성 요청**
+**응답**
+
+```json
+{
+  "medicationRecordId": 503,
+  "medicationScheduleId": 101,
+  "medicationTimeId": 2,
+  "isTakeMedication": true,
+  "realTakeTime": "2025-08-11T20:00:15",
+  "scheduledDate": "2025-08-11"
+}
+```
+
+> V6 마이그레이션 이전 기록 중 `realTakeTime` 이 없던 것(미복용)은 날짜를 알 수 없어 `scheduledDate: null` 이며, 회차·통계 계산에서 제외됩니다.
+
+**배치 생성 요청** (단건 생성과 같은 검증, 하나라도 실패하면 전체 취소)
 
 ```json
 {
@@ -314,7 +682,8 @@ formData.append('image', imageFile); // 선택
       "medicationScheduleId": 1,
       "medicationTimeId": 1,
       "isTakeMedication": true,
-      "realTakeTime": "2025-12-23T09:00:00"
+      "realTakeTime": "2025-12-23T09:00:00",
+      "scheduledDate": "2025-12-23"
     }
   ]
 }
@@ -334,12 +703,189 @@ formData.append('image', imageFile); // 선택
 
 ---
 
+**복용 회차 API (`/medication-doses`)**
+
+홈 화면의 "오늘 먹어야 할 약" 목록과 체크를 위한 API 입니다. 회원은 JWT 토큰으로 식별하므로 경로에 회원 ID 가 없습니다.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 하루 회차 조회 | `/medication-doses?date={yyyy-MM-dd}` | `GET` | `date` 생략 시 오늘 |
+| 회차 기록 (upsert) | `/medication-doses/{schedule-id}/{time-id}/{date}` | `PUT` | 같은 회차 여러 번 → 1건 |
+| 회차 기록 취소 | `/medication-doses/{schedule-id}/{time-id}/{date}` | `DELETE` | 204, 기록 없어도 204 |
+| 일괄 기록 | `/medication-doses/batch` | `POST` | 전체 복약 완료, 최대 100개 |
+
+**회차와 날짜 규칙**
+
+- **회차(dose)** = (스케줄, 복용 시각, 날짜) 1개. 서버가 스케줄·복용 시각으로 계산하며 따로 만들 필요가 없습니다.
+- **하루(논리적 날짜 D)** = `[D 04:00, D+1 04:00)`. 04:00 이전 복용 시각은 **전날 저녁** 회차입니다.
+  예) 01:00 복용 시각의 11-29 회차는 `plannedAt: "2026-11-30T01:00:00"`, `slot: EVENING`, 기록의 `scheduledDate` 는 `2026-11-29`.
+  `date` 를 생략하면 오늘(새벽 04:00 전이면 전날)입니다.
+- 포함 대상: 활성 스케줄 && `startOfAd ≤ date ≤ startOfAd + prescriptionDays − 1`. 삭제된 복용 시각은 삭제 전에 예정됐던 회차만 포함.
+- **시간대(slot)**: `MORNING` 04:00–10:59 / `LUNCH` 11:00–16:59 / `EVENING` 17:00–03:59. 응답의 `slots` 는 항상 이 순서로 3개이며 회차가 없으면 `doses: []`.
+- slot 안 정렬: `plannedAt` 오름차순 → 같은 시각이면 약 이름순.
+
+**회차 상태 (서버 계산, 저장되는 값은 복용/안 먹음과 복용 시각뿐)**
+
+| **상태** | **정의** | **이행률** |
+| --- | --- | --- |
+| `UPCOMING` | 예정 시각 전, 기록 없음 | 분모 제외 |
+| `DUE` | 예정 시각 ~ 예정 + 2시간, 기록 없음 | 분모 제외 |
+| `TAKEN` | 복용 기록, `takenAt` ≤ 예정 + 2시간 (미리 먹은 경우 포함) | 분모·분자 |
+| `TAKEN_LATE` | 복용 기록, `takenAt` > 예정 + 2시간 | 분모·분자 |
+| `SKIPPED` | "안 먹음" 기록 | 분모 |
+| `MISSED` | 기록 없이 예정 + 2시간 경과 (지난 날짜는 전부) | 분모 |
+
+- 경계값: 정확히 예정 + 2시간은 아직 `DUE`, 그 시각의 복용은 `TAKEN`. 2시간은 서버 설정값 `hamalog.medication.dose-grace-period` (기본 `2h`).
+- 이행률 `rate` = (TAKEN + TAKEN_LATE) / (TAKEN + TAKEN_LATE + SKIPPED + MISSED) × 100, 소수 첫째 자리, 분모 0 이면 `0.0`.
+
+**하루 회차 조회 응답** (`GET /medication-doses?date=2026-11-29`, 현재 12:00 기준)
+
+```json
+{
+  "date": "2026-11-29",
+  "summary": { "scheduled": 4, "taken": 1, "skipped": 0, "missed": 1, "rate": 50.0 },
+  "slots": [
+    {
+      "slot": "MORNING",
+      "doses": [
+        {
+          "scheduleId": 102, "timeId": 21, "name": "비타민", "memo": null, "hasImage": false,
+          "plannedAt": "2026-11-29T09:00:00", "status": "MISSED",
+          "recordId": null, "takenAt": null, "takenCount": 9, "doseIndex": 10, "totalCount": 90,
+          "group": { "groupId": 7, "name": "영양제", "color": "green" }
+        },
+        {
+          "scheduleId": 101, "timeId": 2, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
+          "plannedAt": "2026-11-29T09:00:00", "status": "TAKEN",
+          "recordId": 503, "takenAt": "2026-11-29T09:10:00", "takenCount": 12,
+          "doseIndex": 13, "totalCount": 28,
+          "group": { "groupId": 3, "name": "병원 처방약", "color": "blue" }
+        }
+      ]
+    },
+    { "slot": "LUNCH", "doses": [] },
+    {
+      "slot": "EVENING",
+      "doses": [
+        {
+          "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
+          "plannedAt": "2026-11-29T21:00:00", "status": "UPCOMING",
+          "recordId": null, "takenAt": null, "takenCount": 12,
+          "doseIndex": 14, "totalCount": 28,
+          "group": { "groupId": 3, "name": "병원 처방약", "color": "blue" }
+        },
+        {
+          "scheduleId": 103, "timeId": 7, "name": "수면제", "memo": null, "hasImage": false,
+          "plannedAt": "2026-11-30T01:00:00", "status": "UPCOMING",
+          "recordId": null, "takenAt": null, "takenCount": 0, "doseIndex": 1, "totalCount": 14,
+          "group": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `summary.scheduled` | 그날 전체 회차 수 (UPCOMING·DUE 포함, "1/4" 표시용) |
+| `summary.taken` | TAKEN + TAKEN_LATE |
+| `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
+| `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |
+| `plannedAt` | 예정 일시 (04:00 이전 시각은 다음 날짜) |
+| `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
+| `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지) |
+| `doseIndex` | 이 회차의 순번 (1부터, 기록과 무관). 시작일·하루 안 복용 순서(04:00 전 시각은 하루의 마지막)로 셈. 홈 `(doseIndex/totalCount)` |
+| `totalCount` | 처방 전체 회차 수 = 처방 일수 × 현재 복용 시각 수 (시각이 바뀌면 다시 계산) |
+| `group` | 약이 속한 복약 그룹 `{groupId, name, color}` (홈 약 줄의 색 점·그룹 이름), 그룹이 없으면 `null`. `color` 는 팔레트 키 소문자. PUT·batch 응답의 회차에도 있다 |
+
+**회차 기록 요청** (`PUT /medication-doses/101/2/2026-11-29`)
+
+```json
+{ "status": "TAKEN", "takenAt": "2026-11-29T09:10:00" }
+```
+
+- `status`: `TAKEN` 또는 `SKIPPED` (그 외 값은 400).
+- `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
+- 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
+- 기록 가능 날짜: 복약 기간 안에서 **오늘 ~ 7일 전**. 그 밖(미래·8일 이상 전·기간 밖)은 400 `INVALID_DOSE_DATE`. 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다.
+- 다른 회원의 스케줄은 403, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
+- 같은 회차에 요청이 거의 동시에 와도(두 기기·연타) 차례로 덮어쓰며 409 로 실패하지 않습니다. 기록이 없던 회차를 정확히 동시에 처음 기록한 경우에만 한쪽이 409 `RESOURCE_CONFLICT` 입니다.
+- 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개 + **`rewards`** (이번 기록으로 지급된 미션 보상, 없으면 `[]`). 하마씨 미션 규칙은 아래 **하마씨 API** 참고.
+
+**회차 기록 응답** (`PUT /medication-doses/101/3/2026-11-29` — 오늘 마지막 회차를 기록해 '오늘 약 기록' 달성)
+
+```json
+{
+  "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
+  "plannedAt": "2026-11-29T21:00:00", "status": "SKIPPED",
+  "recordId": 504, "takenAt": null, "takenCount": 12, "doseIndex": 14, "totalCount": 28,
+  "group": { "groupId": 3, "name": "병원 처방약", "color": "blue" },
+  "rewards": [
+    { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 25 }
+  ]
+}
+```
+
+- `rewards` 는 기록(PUT)·일괄 기록(POST /batch) 응답에만 있습니다. 하루 회차 조회(GET)의 회차에는 없습니다.
+- 기록 취소(DELETE) 는 코인을 회수하지 않고, 같은 날 다시 기록해도 다시 지급하지 않습니다 (`rewards: []`).
+
+**일괄 기록 요청** (`POST /medication-doses/batch`)
+
+```json
+{
+  "date": "2026-11-29",
+  "doses": [
+    { "scheduleId": 101, "timeId": 2 },
+    { "scheduleId": 102, "timeId": 21 }
+  ],
+  "takenAt": "PLANNED"
+}
+```
+
+- 모든 회차를 `TAKEN` 으로 기록합니다. `takenAt: "PLANNED"` 면 각 회차의 예정 시각(아직 오지 않은 회차는 현재 시각), 생략하면 현재 시각.
+- 검증은 단건 기록과 같고, 하나라도 실패하면 전체가 취소됩니다.
+- 응답: 기록 후 그날의 **하루 회차 조회 응답** 전체 + **`rewards`** (없으면 `[]`).
+
+```json
+{
+  "date": "2026-11-29",
+  "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0 },
+  "slots": [ { "slot": "MORNING", "doses": [ … ] }, { "slot": "LUNCH", "doses": [] }, { "slot": "EVENING", "doses": [] } ],
+  "rewards": [
+    { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 15 }
+  ]
+}
+```
+
+---
+
 **복약 통계 API (`/medication-stats`)**
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 이행률 조회 | `/medication-stats/{member-id}/adherence` | `GET` | 기간별 통계 |
 | 현황 요약 | `/medication-stats/{member-id}/summary` | `GET` | 오늘/주간/월간 |
+
+**집계 기준 (회차 상태 기준, 활성 스케줄만)**
+
+복약 기록이 아니라 위 **복용 회차**를 기준으로 셉니다. 기록이 없는 지난 회차(MISSED)와 안 먹음(SKIPPED)도 분모에 들어가므로 이행률은 100% 를 넘지 않습니다.
+
+- 분모 = 시간이 지난 회차 = TAKEN + TAKEN_LATE + SKIPPED + MISSED (UPCOMING·DUE·미래 날짜 제외)
+- 분자 = TAKEN + TAKEN_LATE
+
+| **필드** | **의미** |
+| --- | --- |
+| `adherence.totalScheduled` / `totalTaken` | 기간 내 분모 / 분자 |
+| `adherence.dailyStats[].scheduled` / `taken` | 그날의 분모 / 분자 (미래 날짜는 0) |
+| `adherence.missedDates` | 분모 > 0 인데 분자 = 0 인 날짜 |
+| `summary.totalActiveSchedules` | 활성 스케줄 수 |
+| `summary.todayScheduled` | 오늘 **전체** 회차 수 (아직 시간이 안 된 회차 포함, "3/5" 표시용) |
+| `summary.todayTaken` | 오늘 복용 회차 수 (TAKEN + TAKEN_LATE) |
+| `summary.todayAdherenceRate` | 오늘 이행률 (분모는 시간이 지난 회차) |
+| `summary.weeklyAdherenceRate` / `monthlyAdherenceRate` | 이번 주(월요일~오늘) / 이번 달(1일~오늘) 이행률 |
+| `summary.scheduleSummaries[].totalRecords` | 복약 시작일 ~ 오늘 시간이 지난 회차 수 (기록 없는 회차 포함) |
+| `summary.scheduleSummaries[].takenCount` | 그중 복용한 회차 수 |
 
 **복약 통계 데이터 구조**
 
@@ -364,90 +910,289 @@ formData.append('image', imageFile); // 선택
   "totalActiveSchedules": 5,
   "todayScheduled": 12,
   "todayTaken": 8,
-  "todayAdherenceRate": 66.7,
+  "todayAdherenceRate": 88.9,
   "weeklyAdherenceRate": 85.5,
   "monthlyAdherenceRate": 91.2,
   "scheduleSummaries": [...]
 }
 ```
 
+> 예시: 오늘 회차 12개 중 시간이 지난 9개에서 8개 복용 → `todayTaken: 8`, `todayAdherenceRate: 88.9` (남은 3개는 아직 UPCOMING/DUE).
+
 ---
 
 **복약 스케줄 그룹 API (`/medication-group`)**
 
+그룹 = 사용자가 약에 붙이는 이름표 ("정신과 약", "영양제"). 한 약은 그룹 **0~1개**. 홈은 계속 시간대로 묶고, 그룹은 색 점·이름으로만 보인다.
+
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 그룹 목록 조회 | `/medication-group` | `GET` | JWT 인증 필수 |
-| 그룹 상세 조회 | `/medication-group/{group-id}` | `GET` | - |
-| 그룹 생성 | `/medication-group` | `POST` | - |
-| 그룹 수정 | `/medication-group/{group-id}` | `PUT` | - |
-| 그룹 삭제 | `/medication-group/{group-id}` | `DELETE` | 204 No Content |
+| 그룹 목록 조회 | `/medication-group` | `GET` | 최근 만든 순, `scheduleCount` 포함 |
+| 그룹 상세 조회 | `/medication-group/{group-id}` | `GET` | 다른 회원·없는 그룹 404 |
+| 그룹 생성 | `/medication-group` | `POST` | 201, `scheduleIds` 로 약까지 한 번에 |
+| 그룹 수정 | `/medication-group/{group-id}` | `PUT` | 보낸 필드만, `scheduleIds` 는 약 구성 교체 |
+| 그룹 삭제 | `/medication-group/{group-id}` | `DELETE` | 204, 약은 남고 그룹만 없어짐 |
+| 약 하나의 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | 위 **복약 그룹 지정** 참고 |
 
-**그룹 데이터 구조**
+**그룹 색 (팔레트 키 8개)**: `red` · `orange` · `yellow` · `green` · `teal` · `blue` · `purple` · `pink` — 디자인 범주 색 `category.{key}` 와 같은 키(소문자). 서버는 키만 저장하고 실제 색·다크 모드·대비는 앱 토큰이 맡는다. 요청은 대소문자를 가리지 않고(`"BLUE"` 도 됨), 응답은 항상 소문자. 팔레트 밖 값(예전 `#RRGGBB`)은 `400`. 예전에 저장된 hex 는 가장 가까운 키로 옮겨졌다.
 
 **그룹 생성 요청**
 
 ```json
 {
-  "name": "아침약",
-  "description": "아침에 먹는 약들",
-  "color": "#FF5733"
+  "name": "영양제",
+  "description": "아침 식후",
+  "color": "green",
+  "scheduleIds": [101, 102]
 }
 ```
 
-**그룹 응답**
+- `name` 필수 1~20자 (같은 이름 `409 DUPLICATE_GROUP_NAME`), `description` 선택 0~255자.
+- `color` 생략 시 아직 안 쓴(가장 적게 쓴) 색을 위 순서대로 자동 배정 (등록 화면의 인라인 "+ 새 그룹").
+- `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`.
+
+**그룹 수정 요청** — 바꿀 필드만
+
+```json
+{ "name": "병원 처방약", "color": "blue", "scheduleIds": [101, 103] }
+```
+
+- `scheduleIds` 를 보내면 그룹의 약 구성을 **이 목록으로 바꾼다** (빠진 약은 그룹에서 빠지고, 다른 그룹 약은 옮겨 옴). 생략(`null`)하면 그대로, `[]` 면 모두 뺀다.
+
+**그룹 응답** (생성 201 · 조회 · 수정 200, 목록은 이 객체의 배열)
 
 ```json
 {
-  "groupId": 1,
+  "groupId": 3,
   "memberId": 1,
-  "name": "아침약",
-  "description": "아침에 먹는 약들",
-  "color": "#FF5733",
-  "createdAt": "2025-12-23T10:00:00"
+  "name": "병원 처방약",
+  "description": null,
+  "color": "blue",
+  "scheduleCount": 2,
+  "activeScheduleCount": 1,
+  "createdAt": "2026-11-29T10:00:00"
 }
 ```
+
+- `scheduleCount` = 그룹에 넣은 약 수 (복용을 끝낸 약 포함), `activeScheduleCount` = 그중 복용 중(`isActive`)인 약 수 ("약 3개" 표시는 화면에서 고른다).
+- 오류: 없는 그룹·다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`, 이름 중복 `409 DUPLICATE_GROUP_NAME`, 약관 미동의 회원의 생성·수정 `403 TERMS_CONSENT_REQUIRED`.
 
 ---
 
-**부작용 API (`/side-effect`)**
+**증상(부작용) API (`/side-effect`)**
+
+> 화면 용어는 "증상". 회원은 모두 **JWT 토큰**으로 식별하며 경로·바디에 memberId 를 넣지 않는다 (예외: 기존 `/list/{member-id}`).
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 최근 부작용 조회 | `/side-effect/recent` | `GET` | 최근 5개, Redis 캐시 |
-| 부작용 기록 생성 | `/side-effect/record` | `POST` | 201 Created |
-| 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 |
-| 상세 조회 | `/side-effect/{record-id}` | `GET` | - |
+| 증상 목록(카탈로그) | `/side-effect/catalog` | `GET` | 시스템 증상 19개(그룹 4개) + 내 직접 입력 증상 |
+| 직접 입력 증상 추가 | `/side-effect/custom` | `POST` | 새로 만들면 201, 같은 이름이 있으면 200 + 기존 증상 |
+| 최근 & MY 증상 | `/side-effect/recent` | `GET` | 오늘 포함 최근 14일, 최신순 배열. `?userId=` 는 호환용(생략 권장) |
+| 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임 |
+| 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
+| 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 (본인만), 선택 필터 `date` 또는 `from`·`to` |
+| 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
 | 삭제 | `/side-effect/{record-id}` | `DELETE` | 204 No Content |
 
-**부작용 데이터 구조**
+**증상 데이터 구조**
 
-**기록 생성 요청**
+**증상 그룹 (`category`)**
+
+| **값** | **왼쪽 탭 라벨 (`tabLabel`)** | **섹션 제목 (`sectionTitle`)** |
+| --- | --- | --- |
+| `EMOTION` | 감정 변화 | 감정 관련 증상 |
+| `PHYSICAL` | 신체 | 신체 증상 |
+| `PHYSIOLOGICAL` | 생리적 | 생리적 변화 |
+| `COGNITIVE` | 인지&집중 | 인지 & 집중 문제 |
+
+**시스템 증상 (`code`, `sortOrder` 순)** — 표시 이름은 바뀔 수 있으니 앱은 `code` 를 키로 쓴다.
+
+| **sortOrder** | **group** | **code** | **name** |
+| --- | --- | --- | --- |
+| 1 | EMOTION | `DEPRESSED` | 우울감 |
+| 2 | EMOTION | `ANXIOUS` | 불안/초조함 |
+| 3 | EMOTION | `IRRITABLE` | 짜증 |
+| 4 | EMOTION | `APATHY` | 무감정 |
+| 5 | EMOTION | `LETHARGY` | 무기력 |
+| 6 | EMOTION | `MOOD_SWING` | 감정기복 심함 |
+| 7 | PHYSICAL | `NAUSEA` | 메스꺼움 |
+| 8 | PHYSICAL | `HEARTBURN` | 속쓰림 |
+| 9 | PHYSICAL | `HEADACHE` | 두통 |
+| 10 | PHYSICAL | `DIZZINESS` | 어지러움 |
+| 11 | PHYSICAL | `BOWEL` | 설사/변비 |
+| 12 | PHYSICAL | `TREMOR` | 손발 떨림 |
+| 13 | PHYSICAL | `DRY_MOUTH` | 입 마름 |
+| 14 | PHYSIOLOGICAL | `WEIGHT_CHANGE` | 급격한 체중변화 |
+| 15 | PHYSIOLOGICAL | `APPETITE_CHANGE` | 급격한 식욕 변화 |
+| 16 | PHYSIOLOGICAL | `LOW_LIBIDO` | 성욕 저하 |
+| 17 | COGNITIVE | `INATTENTION` | 주의력 저하(멍함) |
+| 18 | COGNITIVE | `MEMORY_LOSS` | 기억력 감소 |
+| 19 | COGNITIVE | `CONCENTRATION` | 집중 어려움 |
+
+> `sideEffectId` 는 DB 마다 다를 수 있으니 하드코딩하지 말고 카탈로그 응답에서 code → id 로 찾는다.
+
+**증상 목록 응답 (`GET /side-effect/catalog`)**
 
 ```json
 {
-  "memberId": 1,
-  "createdAt": "2025-08-29T10:30:00",
-  "sideEffects": [
-    { "sideEffectId": 1, "degree": 2 },
-    { "sideEffectId": 3, "degree": 1 }
+  "groups": [
+    {
+      "group": "EMOTION",
+      "tabLabel": "감정 변화",
+      "sectionTitle": "감정 관련 증상",
+      "items": [
+        { "sideEffectId": 1, "code": "DEPRESSED", "name": "우울감", "category": "EMOTION", "sortOrder": 1, "isCustom": false }
+      ]
+    },
+    {
+      "group": "PHYSICAL",
+      "tabLabel": "신체",
+      "sectionTitle": "신체 증상",
+      "items": [
+        { "sideEffectId": 7, "code": "NAUSEA", "name": "메스꺼움", "category": "PHYSICAL", "sortOrder": 7, "isCustom": false },
+        { "sideEffectId": 8, "code": "HEARTBURN", "name": "속쓰림", "category": "PHYSICAL", "sortOrder": 8, "isCustom": false }
+      ]
+    }
+  ],
+  "customItems": [
+    { "sideEffectId": 41, "code": null, "name": "충동 조절 안됨", "category": null, "sortOrder": 0, "isCustom": true }
   ]
 }
 ```
 
-**기록 상세 응답**
+- `groups` 는 항상 4개, 위 순서. 각 `items` 는 `sortOrder` 순 (위 예시는 일부 생략).
+- `customItems` 는 내가 직접 추가한 증상 전체(최신순). 화면 노출은 "최근 & MY" 규칙(`/side-effect/recent`)을 따른다.
+
+**직접 입력 증상 추가 (`POST /side-effect/custom`)**
+
+```json
+{ "name": "충동 조절 안됨" }
+```
+
+- 이름: 앞뒤 공백 제외 1–20자 (위반 시 400 `INVALID_INPUT`).
+- 이름이 같은(공백·대소문자 무시, 예: "입마름" = "입 마름") 시스템 증상 또는 내 증상이 있으면 새로 만들지 않고 그 증상을 **200** 으로 돌려준다. 새로 만들면 **201**.
 
 ```json
 {
-  "sideEffectRecordId": 1,
-  "memberId": 1,
-  "createdAt": "2025-08-29T10:30:00",
+  "sideEffectId": 41,
+  "code": null,
+  "name": "충동 조절 안됨",
+  "category": null,
+  "sortOrder": 0,
+  "isCustom": true,
+  "created": true
+}
+```
+
+**최근 & MY 응답 (`GET /side-effect/recent`)** — 배열, `lastUsedAt` 최신순
+
+```json
+[
+  { "sideEffectId": 9, "code": "HEADACHE", "name": "두통", "category": "PHYSICAL", "isCustom": false, "lastUsedAt": "2026-11-29T09:10:00" },
+  { "sideEffectId": 41, "code": null, "name": "충동 조절 안됨", "category": null, "isCustom": true, "lastUsedAt": "2026-11-28T21:03:12" }
+]
+```
+
+- 포함: 오늘 포함 최근 14일(13일 전 00:00 이후) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
+- `lastUsedAt` = 마지막 기록 시각 (직접 추가한 증상은 추가 시각과 기록 시각 중 늦은 쪽).
+- 숨긴 증상은 숨긴 시각 이후 다시 기록하기 전까지 빠진다.
+- 예전 클라이언트용 `?userId=` 는 토큰 회원과 같으면 무시, 다르면 403.
+
+**증상 기록 생성 요청 (`POST /side-effect/record`)**
+
+```json
+{
   "sideEffects": [
-    { "sideEffectId": 1, "name": "두통", "degree": 3 },
-    { "sideEffectId": 3, "name": "메스꺼움", "degree": 2 }
+    { "sideEffectId": 9, "degree": 3 },
+    { "sideEffectId": 41, "degree": 2 }
   ]
 }
 ```
+
+- `degree`: **1 약함 · 2 불편함 · 3 심각함** (1–3 밖이면 400).
+- 같은 `sideEffectId` 를 두 번 넣으면 400 `DUPLICATE_SIDE_EFFECT_IN_RECORD`. 최대 50개.
+- 없는 증상·다른 회원의 직접 입력 증상이면 404 `SIDE_EFFECT_NOT_FOUND`.
+- 기록 시각은 서버 저장 시각. 예전 필드 `memberId`·`createdAt` 은 보내도 무시된다.
+- `linkedMedicationScheduleId` (선택): 본인 복약 스케줄이면 연결, 아니면 무시.
+
+**기록 응답 (생성 201 / 상세 조회 200)**
+
+```json
+{
+  "sideEffectRecordId": 100,
+  "memberId": 1,
+  "createdAt": "2026-11-29T09:10:00",
+  "sideEffects": [
+    { "sideEffectId": 9, "name": "두통", "degree": 3, "code": "HEADACHE", "isCustom": false },
+    { "sideEffectId": 41, "name": "충동 조절 안됨", "degree": 2, "code": null, "isCustom": true }
+  ]
+}
+```
+
+**목록 조회 (`GET /side-effect/list/{member-id}?page=0&size=20`)** — 최신순, 응답은 `records[]`(위 기록 응답) + 페이지 정보
+
+| **쿼리** | **설명** |
+| --- | --- |
+| `page`, `size` | 페이지 번호(0부터), 크기(최대 100) |
+| `date` (선택) | 그날 기록만. 하루 = `[date 04:00, 다음날 04:00)` (복용 회차와 같은 기준) |
+| `from`, `to` (선택) | 기간 기록만 (양 끝 포함, 최대 366일, 같은 04:00 기준). 둘 다 보내야 함 |
+
+- `date` 와 `from`·`to` 를 함께 보내거나, `from`·`to` 중 하나만 보내거나, `from > to`·366일 초과면 400 `INVALID_QUERY_RANGE`.
+- 필터가 없으면 전체 기록.
+
+---
+
+**수면 기록 API (`/sleep-record`)**
+
+> 기록 날짜(`recordDate`) = **기상 시각이 속한 날**, 회원·날짜당 1건. 모두 토큰 회원 기준.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 생성 | `/sleep-record` | `POST` | 201. 같은 날짜가 있으면 409 → 앱이 확인 후 PUT |
+| 날짜별 조회 | `/sleep-record/date/{record-date}` | `GET` | `yyyy-MM-dd`, 없으면 404 |
+| 기간 조회 | `/sleep-record?from={yyyy-MM-dd}&to={yyyy-MM-dd}` | `GET` | 양 끝 포함, 최대 366일, 날짜 오름차순 배열 |
+| 수정 | `/sleep-record/{sleep-record-id}` | `PUT` | 전체 교체. 남의 기록 403 |
+| 삭제 | `/sleep-record/{sleep-record-id}` | `DELETE` | 204. 남의 기록 403 |
+
+**생성/수정 요청**
+
+```json
+{
+  "sleepAt": "2026-11-28T23:40",
+  "wakeAt": "2026-11-29T07:30",
+  "refreshed": true
+}
+```
+
+- `sleepAt`·`wakeAt` 필수. 초는 버리고 분 단위로 저장.
+- `wakeAt` 은 `sleepAt` 보다 늦고, 수면 시간 1분 이상 24시간(1440분) 이하 — 위반 시 400 `INVALID_SLEEP_PERIOD`.
+- `refreshed`: 개운했나요? `true` 👍 / `false` 👎 / `null` 선택 안 함. PUT 에서 생략하면 `null` 로 지워진다.
+- 수정으로 기상 날짜가 바뀌어 다른 기록과 겹치면 409 `SLEEP_RECORD_ALREADY_EXISTS`.
+
+**수면 기록 응답 (생성 201 / 조회·수정 200, 기간 조회는 이 객체의 배열)**
+
+```json
+{
+  "sleepRecordId": 1,
+  "memberId": 1,
+  "recordDate": "2026-11-29",
+  "sleepAt": "2026-11-28T23:40:00",
+  "wakeAt": "2026-11-29T07:30:00",
+  "durationMinutes": 470,
+  "evaluation": "GOOD",
+  "refreshed": true,
+  "createdAt": "2026-11-29T07:35:12",
+  "updatedAt": null
+}
+```
+
+**수면 평가 (`evaluation`)**
+
+| **값** | **라벨** | **기준 (`durationMinutes`)** |
+| --- | --- | --- |
+| `SHORT` | 부족 | ≤ 300 (5시간 이하) |
+| `GOOD` | 최적 | 301 – 509 |
+| `LONG` | 과다 | ≥ 510 (8시간 30분 이상) |
 
 ---
 
@@ -491,6 +1236,40 @@ formData.append('image', imageFile); // 선택
   "moodType": "PEACEFUL",
   "diaryType": "FREE_FORM",
   "freeContent": "오늘은 전반적으로 평온한 하루였다..."
+}
+```
+
+**기분만 기록 (오늘은 간단히)**
+
+```json
+{
+  "memberId": 1,
+  "diaryDate": "2026-11-29",
+  "moodType": "PEACEFUL",
+  "diaryType": "MOOD_ONLY"
+}
+```
+
+`diaryType`: `TEMPLATE`(질문 4개 모두 필수) · `FREE_FORM`(`freeContent` 필수) · `MOOD_ONLY`(본문 없음, 보내도 무시).
+
+**생성 응답** (201) — 오늘(04:00 기준 논리적 날짜) 일기면 '기분 기록' 미션 보상이 `rewards` 에 담깁니다. 지난 날짜 일기나 이미 받은 날은 `[]`. 조회·수정 응답에는 `rewards` 가 없습니다.
+
+```json
+{
+  "moodDiaryId": 31,
+  "memberId": 1,
+  "diaryDate": "2026-11-29",
+  "moodType": "PEACEFUL",
+  "diaryType": "MOOD_ONLY",
+  "templateAnswer1": null,
+  "templateAnswer2": null,
+  "templateAnswer3": null,
+  "templateAnswer4": null,
+  "freeContent": null,
+  "createdAt": "2026-11-29T21:30:00",
+  "rewards": [
+    { "missionCode": "MOOD_RECORDED", "title": "기분 기록", "amount": 5, "balanceAfter": 30 }
+  ]
 }
 ```
 
@@ -548,6 +1327,487 @@ formData.append('image', imageFile); // 선택
 
 ---
 
+**홈 캘린더 API (`/home/calendar`)**
+
+> 홈 주간 캘린더(날짜별 복약 이행률·증상 표시)와 인사 문구용 연속 기록일을 한 번에 돌려준다. 회원은 토큰 기준(경로에 회원 ID 없음).
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 홈 캘린더 | `/home/calendar?from={yyyy-MM-dd}&to={yyyy-MM-dd}` | `GET` | 양 끝 포함, 최대 62일 (월간 6주 42일 포함) |
+
+**응답** (`GET /home/calendar?from=2026-11-23&to=2026-11-30`, 현재 2026-11-29 12:00)
+
+```json
+{
+  "from": "2026-11-23",
+  "to": "2026-11-30",
+  "today": "2026-11-29",
+  "streakDays": 11,
+  "hasAnyRecord": true,
+  "days": [
+    { "date": "2026-11-23", "doseRate": 50.0, "hasSymptom": false, "hasSleep": false, "hasDiary": false, "isFuture": false },
+    { "date": "2026-11-24", "doseRate": 50.0, "hasSymptom": false, "hasSleep": false, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-25", "doseRate": 100.0, "hasSymptom": true, "hasSleep": true, "hasDiary": false, "isFuture": false },
+    { "date": "2026-11-26", "doseRate": 33.3, "hasSymptom": false, "hasSleep": true, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-27", "doseRate": 100.0, "hasSymptom": true, "hasSleep": true, "hasDiary": false, "isFuture": false },
+    { "date": "2026-11-28", "doseRate": 33.3, "hasSymptom": true, "hasSleep": true, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-29", "doseRate": 100.0, "hasSymptom": true, "hasSleep": true, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-30", "doseRate": 0.0, "hasSymptom": false, "hasSleep": false, "hasDiary": false, "isFuture": true }
+  ]
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `today` | 오늘 (04:00 기준 논리적 날짜). 새벽 04:00 전에는 전날 |
+| `streakDays` | 연속 기록일 = 오늘(오늘 기록이 아직 없으면 어제)부터 거꾸로 "기록한 날"이 끊기지 않은 일수. 오늘·어제 모두 없으면 `0` |
+| `hasAnyRecord` | 기록이 한 번이라도 있는지 (기간과 무관) |
+| `days[].doseRate` | `GET /medication-doses?date=` 의 `summary.rate` 와 **같은 계산** (UPCOMING·DUE 제외). 그날 예정 회차가 없으면 `null`. 미래 날짜는 예정 회차가 있으면 `0.0` 이므로 `isFuture` 로 구분 |
+| `days[].hasSymptom` | 증상 기록 시각이 `[D 04:00, D+1 04:00)` 안 |
+| `days[].hasSleep` | 수면 기록 날짜(= 기상 날짜)가 D |
+| `days[].hasDiary` | 마음 일기 날짜가 D |
+| `days[].isFuture` | D > `today` |
+
+- **기록한 날** = 복약 체크(먹음·안 먹음, 회차 날짜 기준) · 증상(기록 시각 04:00 기준) · 수면(기상 날짜) · 마음 일기(일기 날짜) 중 하나라도 있는 날. 지난 회차를 소급 기록하면(최근 7일) 그 날짜도 기록한 날이 된다.
+- 홈 인사 문구 고르기 (ux home.md): `hasAnyRecord=false` → 첫 방문 / `streakDays ≥ 2` → "연속으로 N일째" / `streakDays = 1` → 시작 / `streakDays = 0 && hasAnyRecord` → 복귀 5종.
+- `from > to` 또는 62일 초과는 400 `INVALID_QUERY_RANGE`.
+
+---
+
+**하루 로그 API (`/daily-log`)**
+
+> 홈 [하루 로그] 탭용. 그날의 증상·수면·마음 일기 기록을 한 번에 돌려준다. 회원은 토큰 기준.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 하루 로그 | `/daily-log?date={yyyy-MM-dd}` | `GET` | `date` 생략 시 오늘 (04:00 기준) |
+
+**응답** (`GET /daily-log?date=2026-11-29`)
+
+```json
+{
+  "date": "2026-11-29",
+  "symptoms": [
+    {
+      "recordId": 4,
+      "createdAt": "2026-11-29T09:12:00",
+      "items": [
+        { "sideEffectId": 9, "name": "두통", "degree": 3, "code": "HEADACHE", "isCustom": false },
+        { "sideEffectId": 10, "name": "어지러움", "degree": 2, "code": "DIZZINESS", "isCustom": false }
+      ]
+    },
+    {
+      "recordId": 5,
+      "createdAt": "2026-11-30T01:30:00",
+      "items": [
+        { "sideEffectId": 1, "name": "우울감", "degree": 1, "code": "DEPRESSED", "isCustom": false }
+      ]
+    }
+  ],
+  "sleep": {
+    "sleepRecordId": 5,
+    "memberId": 1,
+    "recordDate": "2026-11-29",
+    "sleepAt": "2026-11-28T23:40:00",
+    "wakeAt": "2026-11-29T07:30:00",
+    "durationMinutes": 470,
+    "evaluation": "GOOD",
+    "refreshed": true,
+    "createdAt": "2026-11-29T07:35:12",
+    "updatedAt": null
+  },
+  "diary": {
+    "moodDiaryId": 4,
+    "moodType": "PEACEFUL",
+    "diaryType": "FREE_FORM",
+    "preview": "산책하고 와서 기분이 좋아졌다"
+  }
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `symptoms` | 기록 시각이 `[date 04:00, 다음날 04:00)` 인 증상 기록 (기록 시각 오름차순). 새벽 01:30 기록은 전날 하루에 들어간다. 없으면 `[]` |
+| `symptoms[].items` | 증상 기록 응답의 `sideEffects` 와 같은 형식. 심각도 높은 순 → 증상 ID 순 |
+| `sleep` | 그날(기상 날짜) 수면 기록 = 수면 기록 응답과 같은 형식. 없으면 `null` |
+| `diary` | 그날 마음 일기 요약. 없으면 `null` |
+| `diary.preview` | 본문 첫 줄(앞뒤 공백 제거, 템플릿 형식은 처음으로 답한 문항), 최대 40자 넘으면 40자 + `…`. 기분만 기록(`MOOD_ONLY`)이면 `null` → 앱이 "기분만 기록했어요" |
+
+---
+
+**리포트 API (`/report`)**
+
+> 리포트 탭의 [종합 · 수면 · 증상 · 마음] 세그먼트를 **한 번의 응답**으로 돌려준다. 기간은 오늘(04:00 기준)로 끝나는 7·30·60일. 변화 문장을 위해 바로 앞의 같은 길이 기간과 비교한다. 회원은 토큰 기준.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 리포트 | `/report?days={7\|30\|60}` | `GET` | `days` 생략 시 7. 그 밖의 값은 400 `INVALID_REPORT_PERIOD` |
+
+**응답** (`GET /report?days=7`, 현재 2026-11-29 12:00 — `symptom.daily` 는 7일 중 일부만 표시)
+
+```json
+{
+  "from": "2026-11-23",
+  "to": "2026-11-29",
+  "days": 7,
+  "recordDays": 7,
+  "hasEnoughData": true,
+  "medication": {
+    "activeNames": ["비타민D", "혈압약"],
+    "counted": 17, "taken": 11, "takenLate": 0, "skipped": 2, "missed": 4,
+    "rate": 64.7,
+    "previousRate": 33.3,
+    "recordDays": 7,
+    "schedules": [
+      { "scheduleId": 2, "name": "비타민D", "counted": 4, "taken": 2, "skipped": 0, "missed": 2, "rate": 50.0 },
+      { "scheduleId": 1, "name": "혈압약", "counted": 13, "taken": 9, "skipped": 2, "missed": 2, "rate": 69.2 }
+    ],
+    "feedback": [
+      "지난 7일 동안 예정된 17번 중 11번 먹었어요.",
+      "그 전 7일(33.3%)보다 먹은 비율이 늘었어요."
+    ]
+  },
+  "sleep": {
+    "recordDays": 5,
+    "hasEnoughData": true,
+    "averageDurationMinutes": 430,
+    "averageSleepTime": "23:46:00",
+    "averageWakeTime": "06:56:00",
+    "evaluationCounts": { "SHORT": 0, "GOOD": 5, "LONG": 0 },
+    "longest": { "date": "2026-11-29", "durationMinutes": 470 },
+    "shortest": { "date": "2026-11-27", "durationMinutes": 340 },
+    "previousAverageDurationMinutes": 510,
+    "records": [
+      { "date": "2026-11-25", "sleepAt": "2026-11-24T23:50:00", "wakeAt": "2026-11-25T07:10:00", "durationMinutes": 440, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-26", "sleepAt": "2026-11-25T23:10:00", "wakeAt": "2026-11-26T06:40:00", "durationMinutes": 450, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-27", "sleepAt": "2026-11-27T00:40:00", "wakeAt": "2026-11-27T06:20:00", "durationMinutes": 340, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-28", "sleepAt": "2026-11-27T23:30:00", "wakeAt": "2026-11-28T07:00:00", "durationMinutes": 450, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-29", "sleepAt": "2026-11-28T23:40:00", "wakeAt": "2026-11-29T07:30:00", "durationMinutes": 470, "evaluation": "GOOD", "refreshed": true }
+    ],
+    "feedback": [
+      "지난 7일 중 기록한 5일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11시 46분에 잠들어 오전 6시 56분에 일어났어요."
+    ]
+  },
+  "symptom": {
+    "recordDays": 4,
+    "hasEnoughData": true,
+    "totalScore": 11,
+    "averageScore": 2.8,
+    "peak": {
+      "date": "2026-11-29", "score": 6,
+      "items": [
+        { "sideEffectId": 9, "name": "두통", "degree": 3 },
+        { "sideEffectId": 10, "name": "어지러움", "degree": 2 },
+        { "sideEffectId": 1, "name": "우울감", "degree": 1 }
+      ]
+    },
+    "rising": { "from": "2026-11-27", "to": "2026-11-29" },
+    "mainCategory": { "category": "PHYSICAL", "tabLabel": "신체", "sectionTitle": "신체 증상" },
+    "top": [
+      { "sideEffectId": 9, "code": "HEADACHE", "name": "두통", "category": "PHYSICAL", "count": 3, "totalScore": 6 },
+      { "sideEffectId": 10, "code": "DIZZINESS", "name": "어지러움", "category": "PHYSICAL", "count": 2, "totalScore": 3 },
+      { "sideEffectId": 1, "code": "DEPRESSED", "name": "우울감", "category": "EMOTION", "count": 1, "totalScore": 1 },
+      { "sideEffectId": 7, "code": "NAUSEA", "name": "메스꺼움", "category": "PHYSICAL", "count": 1, "totalScore": 1 }
+    ],
+    "daily": [
+      { "date": "2026-11-23", "score": 0, "items": [] },
+      { "date": "2026-11-27", "score": 1, "items": [{ "sideEffectId": 9, "name": "두통", "degree": 1 }] },
+      { "date": "2026-11-28", "score": 3, "items": [{ "sideEffectId": 9, "name": "두통", "degree": 2 }, { "sideEffectId": 10, "name": "어지러움", "degree": 1 }] }
+    ],
+    "feedback": [
+      "지난 7일 중 증상을 기록한 4일의 평균 점수는 2.8점이에요.",
+      "가장 자주 기록한 증상은 두통이에요. 3번 기록했어요.",
+      "11월 27일부터 증상 점수가 계속 높아졌어요. 증상이 이어지면 의사나 약사와 상담해 보세요."
+    ]
+  },
+  "mood": {
+    "recordDays": 4,
+    "hasEnoughData": true,
+    "leaders": ["PEACEFUL", "LETHARGIC"], "evenlyDistributed": false,
+    "distribution": { "HAPPY": 0, "EXCITED": 0, "PEACEFUL": 2, "ANXIOUS": 0, "LETHARGIC": 2, "ANGRY": 0, "SAD": 0 },
+    "top": [
+      { "moodType": "PEACEFUL", "days": 2, "lastDate": "2026-11-29" },
+      { "moodType": "LETHARGIC", "days": 2, "lastDate": "2026-11-28" }
+    ],
+    "daily": [
+      { "date": "2026-11-24", "moodType": "PEACEFUL" },
+      { "date": "2026-11-26", "moodType": "LETHARGIC" },
+      { "date": "2026-11-28", "moodType": "LETHARGIC" },
+      { "date": "2026-11-29", "moodType": "PEACEFUL" }
+    ],
+    "feedback": [
+      "지난 7일 동안 가장 많이 기록한 기분은 2일씩 기록된 평온, 무기력이에요.",
+      "그 전 7일에는 슬픔이 가장 많았어요."
+    ]
+  }
+}
+```
+
+**공통**
+
+| **필드** | **설명** |
+| --- | --- |
+| `from` / `to` / `days` | 기간 `[오늘 − (days−1), 오늘]` |
+| `recordDays` | 기간 안에 무엇이든(복약 체크·증상·수면·일기) 기록한 날 수 → 종합 세그먼트 데이터 부족 판단 |
+| `hasEnoughData` (최상위·sleep·symptom·mood) | 그 영역 `recordDays ≥ 3` (D15). `false` 면 "아직 기록이 충분하지 않아요" 화면 |
+| `*.feedback` | 하마씨의 리포트 문장 (규칙 기반, 최대 2문장). 데이터 부족이면 `[]` |
+
+**복약 (`medication`, 종합 카드)** — 집계 기준은 `/medication-doses`·`/medication-stats` 와 같은 회차 상태
+
+| **필드** | **설명** |
+| --- | --- |
+| `activeNames` | 지금 복용 중인 약 이름 (활성 && 오늘이 복약 기간 안, 이름순). "외 n개" 는 앱이 표시 |
+| `counted` / `taken` | "n번 중 m번" — `counted` = TAKEN·TAKEN_LATE·SKIPPED·MISSED, `taken` = TAKEN + TAKEN_LATE. 오늘 아직 시간이 안 된 회차 제외 |
+| `takenLate` / `skipped` / `missed` | 늦게 먹음 / 안 먹음 / 기록 없는 지난 회차 |
+| `rate` | `taken / counted` (%), `counted = 0` 이면 `0.0` |
+| `previousRate` | 이전 같은 길이 기간의 이행률. 그 기간에 센 회차가 없으면 `null` |
+| `schedules` | 약별 이행 (센 회차가 있는 약만, 이름순). 복용을 끝낸 약도 끝내기 전 회차가 있으면 포함 |
+
+**수면 (`sleep`)** — 기록 날짜 = 기상 날짜
+
+| **필드** | **설명** |
+| --- | --- |
+| `averageDurationMinutes` | 평균 수면 시간(분, 반올림) |
+| `averageSleepTime` / `averageWakeTime` | 평균 취침·기상 시각. **자정 넘김 보정** (23:00 과 01:00 의 평균 = 00:00) |
+| `evaluationCounts` | 평가별 일수 (`SHORT`·`GOOD`·`LONG` 모두 포함) |
+| `longest` / `shortest` | 가장 길게·짧게 잔 날 (같으면 최근) — 접근성 요약 라벨용 |
+| `previousAverageDurationMinutes` | 이전 기간 평균 (기록 없으면 `null`) |
+| `records` | 기록한 날의 취침~기상 (날짜 오름차순, 기록 없는 날은 빠짐) — 일별 막대 그래프용 |
+
+**증상 (`symptom`)** — 하루 점수 = 그날 기록한 심각도 합 (D5), 날짜는 기록 시각 04:00 기준
+
+| **필드** | **설명** |
+| --- | --- |
+| `totalScore` / `averageScore` | 기간 점수 합 / **기록한 날의** 하루 점수 평균 (소수 첫째 자리, 기록 없으면 `null`) |
+| `peak` | 하루 점수가 가장 높은 날 (같으면 최근) — "최고 점수" 라벨 |
+| `rising` | `peak` 까지 하루 점수가 날마다 높아진 구간 (전날 점수 > 0, 2일 이상). 없으면 `null` |
+| `mainCategory` | 가장 많이 기록된 증상 그룹 ("주로 ○○ 증상이 있어요"). 기록 횟수 → 점수 합 → 그룹 순서. 직접 입력 증상은 제외 |
+| `top` | 자주 기록한 증상 최대 5개 (횟수 → 점수 합 → 최근 기록 → 이름 순). `count` = 기록한 횟수 |
+| `daily` | **기간의 모든 날짜** (기록 없는 날 `score: 0`, `items: []`). `items` 는 그날 증상(같은 증상은 가장 높은 심각도 하나, 심각도 높은 순) — 점 탭 말풍선용 |
+
+**마음 (`mood`)**
+
+| **필드** | **설명** |
+| --- | --- |
+| `distribution` | 기분 7가지 모두의 일수 |
+| `top` | 주요 기분 최대 3개 (일수 많은 순 → 같으면 최근 기록 우선) |
+| `leaders` | 1위 기분 (동률이면 모두, 최근 기록 순) — 종합 카드 얼굴 표시용 |
+| `evenlyDistributed` | 1위가 1일뿐이거나 4개 이상 동률이면 true — 이름 대신 '여러 기분이 고르게' 표시 (문장과 같은 판정) |
+| `daily` | 기록한 날의 기분 (날짜 오름차순) — 요일 그리드용, 빈 날은 회색 점 |
+
+**하마씨의 리포트 문장 규칙 (D15 규칙 기반, 서버 `ReportFeedbackRules`, 문구 정본 = ux/writing.md 4-11)**
+
+사실 → 변화 → (있으면) 다음 행동 순서. 평가·훈계·원인 추정·진단 표현 없음, 정보는 해요체(시스템 목소리), 느낌표 없음. 비교 기간은 '그 전 N일'. 이름 뒤 조사(이에요/예요, 이고/고, 이/가, 과/와)는 받침에 맞춘다.
+
+| **영역** | **1문장 (사실)** | **이어지는 문장** |
+| --- | --- | --- |
+| 복약 | 센 회차 0 → 없음 · 먹음 0 → "지난 7일 동안 먹었다고 기록한 약이 아직 없어요." · 모두 먹음 → "지난 7일 동안 예정된 14번을 모두 먹었어요." · 그 밖 → "지난 7일 동안 예정된 17번 중 11번 먹었어요." ('약 N번'은 '대략'으로 읽혀 쓰지 않음) | ① 그 전 기간과 먹은 비율 차이 ≥ 10%p → "그 전 7일(33.3%)보다 먹은 비율이 늘었어요/줄었어요." (차이 대신 그 전 값을 괄호로) ② 최근 7일 안에 기록 없는 회차 → "아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요." |
+| 수면 | 매일 기록 → "지난 7일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11시 46분에 잠들어 오전 6시 56분에 일어났어요." · 일부만 → "지난 7일 중 기록한 5일 동안 하루 평균 …" | 그 전 기간도 3일 이상 기록 → 평균 차이 ≥ 15분이면 "그 전 7일(7시간)보다 평균 1시간 짧게/길게 잤어요.", 15분 미만이면 "그 전 7일(6시간 50분)과 비슷하게 잤어요." |
+| 증상 | 매일 기록 → "지난 7일 동안 하루 평균 증상 점수는 6점이에요." · 일부만 → "지난 7일 중 증상을 기록한 4일의 평균 점수는 2.8점이에요." | "가장 자주 기록한 증상은 두통이에요. 3번 기록했어요." (순위 = 횟수, 같으면 점수 합) + `rising` 있음 → "11월 27일부터 증상 점수가 계속 높아졌어요." (3일 이상 오르면 " 증상이 이어지면 의사나 약사와 상담해 보세요." 덧붙임) |
+| 기분 | 1개 → "지난 7일 동안 가장 많이 기록한 기분은 무기력이에요. 4일 기록했어요." · 2개 동률(2일↑) → "지난 7일 동안 평온과 무기력이 2일씩 가장 많았어요." · 3개 동률(2일↑) → "… 평온·무기력·분노가 2일씩 가장 많았어요." · 4개↑ 동률 또는 1위가 1일 → "지난 7일 동안 여러 기분이 고르게 기록됐어요." | 그 전 기간도 3일 이상 && 그 전 최다 기분(1개)이 이번 최다에 없음 → "그 전 7일에는 슬픔이 가장 많았어요." |
+
+- 숫자·시각 표기: 길이 "7시간 10분"(0분 생략). 문장 속 시각은 '밤 12시 10분'(0시대)·'새벽 2시 30분'(1~4시)·'오전 7시'·'오후 11시 20분'(0분이면 '시'까지) — 화면 표기 "오전/오후 h:mm" 과 다름. 날짜 "11월 27일"(올해가 아니면 연도), 점수 소수 첫째 자리(.0 생략).
+- 리포트 하단 고지 "하마로그 리포트는 기록을 정리한 것으로, 진단이나 처방을 대신하지 않아요." 는 앱 고정 문구.
+
+---
+
+**하마씨 꾸미기 · 코인 · 미션 API (`/hama`)**
+
+회원은 JWT 토큰으로 식별하므로 경로에 회원 ID 가 없습니다. 코인·미션·구매는 **서버가 판단**하고 앱은 표시와 요청만 합니다. 코인은 현금 가치가 없습니다.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 하마씨 화면 | `/hama` | `GET` | 잔액 · 착용 · 오늘의 미션 |
+| 출석 | `/hama/attendance` | `POST` | 멱등, 앱 포그라운드 진입 때 호출 |
+| 하마씨 화면 봄 | `/hama/seen` | `POST` | 204, 점 배지(`hasUnseenReward`) 끄기 |
+| 코인 내역 | `/hama/coins?cursor={id}&size={n}` | `GET` | 최신순, 커서 페이지 (기본 30, 최대 100) |
+| 상점 아이템 | `/hama/items?slot={slot}` | `GET` | `slot` 생략 시 전체 |
+| 착용 저장 | `/hama/avatar` | `PUT` | 보유 아이템만, 미보유 409 |
+| 구매 (+ 착용) | `/hama/purchase` | `POST` | `Idempotency-Key` 헤더 필수 |
+
+**미션 규칙 (매일, 04:00 에 바뀌는 논리적 날짜 기준)**
+
+| **미션 코드** | **이름** | **코인** | **달성 조건 · 판정 시점** | **미완료 시 이동 (`target`)** |
+| --- | --- | --- | --- | --- |
+| `ATTENDANCE` | 출석 | 5 | `POST /hama/attendance` 그날 첫 호출 | `null` (자동 달성) |
+| `DOSE_ALL_RECORDED` | 오늘 약 기록 | 10 | 오늘 예정된 회차가 **모두 기록**됨 — 먹었어요(`TAKEN`)·안 먹었어요(`SKIPPED`) 모두 기록으로 침. `PUT /medication-doses/…` · `POST /medication-doses/batch` 에서 판정. 오늘 예정이 0 이면 미션이 목록에서 빠짐 | `HOME_DOSES` |
+| `MOOD_RECORDED` | 기분 기록 | 5 | 오늘 날짜 마음 일기 생성 (`MOOD_ONLY` 포함). `POST /mood-diary` 에서 판정 | `MOOD_DIARY` |
+
+- **자동 지급**: 조건을 채운 기록 요청이 저장될 때 같은 트랜잭션에서 지급하고, 그 응답의 `rewards` 에 담습니다 (없으면 `[]`). 앱은 이걸로 축하 토스트를 띄웁니다.
+- **하루 1번**: 미션마다 하루 1번만 지급합니다. **오늘** 기간만 지급하며 지난 날짜를 소급 기록해도 지급하지 않습니다.
+- **회수·재지급 없음**: 기록을 지워도 코인을 회수하지 않고, 같은 날 다시 채워도 다시 지급하지 않습니다.
+- **하루 최대 20코인**: 정의 보상 합이 20을 넘으면 마지막 미션은 남은 만큼만 지급합니다 (`amount` 가 정의 보상보다 작을 수 있음).
+- 보상(`reward`)·이름·노출은 서버의 미션 정의(`mission_definition`)에서 바꿉니다 (앱 배포 없이).
+
+**보상 항목 (`rewards[]`, 모든 지급 응답 공통)**
+
+| **필드** | **설명** |
+| --- | --- |
+| `missionCode` | `ATTENDANCE` / `DOSE_ALL_RECORDED` / `MOOD_RECORDED` |
+| `title` | 미션 이름 (토스트 문구용) |
+| `amount` | 이번에 지급한 코인 |
+| `balanceAfter` | 지급 후 잔액 |
+
+**하마씨 화면 응답** (`GET /hama`)
+
+```json
+{
+  "today": "2026-11-29",
+  "balance": 45,
+  "earnedToday": 15,
+  "dailyCap": 20,
+  "hasUnseenReward": true,
+  "avatar": {
+    "CLOTHES": { "itemId": 16, "code": "clothes_raincoat", "name": "노란 우비", "assetKey": "clothes/clothes-raincoat.svg" },
+    "ACCESSORY": { "itemId": 7, "code": "acc_sprout", "name": "새싹", "assetKey": "accessory/acc-sprout.svg" },
+    "FACE": { "itemId": 2, "code": "face_smile", "name": "웃는 얼굴", "assetKey": "face/face-smile.svg" },
+    "BACKGROUND": { "itemId": 19, "code": "bg_sky", "name": "하늘", "assetKey": "background/bg-sky.svg" }
+  },
+  "missions": [
+    { "code": "ATTENDANCE", "title": "출석", "reward": 5, "status": "DONE", "target": null },
+    { "code": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "reward": 10, "status": "DONE", "target": "HOME_DOSES" },
+    { "code": "MOOD_RECORDED", "title": "기분 기록", "reward": 5, "status": "TODO", "target": "MOOD_DIARY" }
+  ]
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `today` | 미션 기준 날짜 (새벽 04:00 전이면 전날) |
+| `earnedToday` / `dailyCap` | 오늘 받은 코인 / 하루 최대 코인 |
+| `hasUnseenReward` | 마지막 `POST /hama/seen` 이후 지급된 미션 보상이 있으면 `true` (홈 하마씨 아이콘 점 배지) |
+| `avatar` | 슬롯 → 착용 아이템. 4개 슬롯(`CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND`) 항상 포함, 처음엔 슬롯별 기본 아이템. 그림은 `code`/`assetKey` 로 앱 번들에서 찾습니다 |
+| `missions[].status` | `TODO` 미완료 / `DONE` 오늘 달성 |
+| `missions[].target` | 미완료 미션을 눌렀을 때 이동할 화면 키 (`null` = 이동 없음) |
+
+**출석 응답** (`POST /hama/attendance`, 항상 200)
+
+```json
+{
+  "awarded": true,
+  "reward": 5,
+  "balance": 50,
+  "rewards": [
+    { "missionCode": "ATTENDANCE", "title": "출석", "amount": 5, "balanceAfter": 50 }
+  ]
+}
+```
+
+이미 출석한 날 다시 호출하면 `{"awarded": false, "reward": 0, "balance": 50, "rewards": []}`.
+
+**코인 내역 응답** (`GET /hama/coins?size=30`, 다음 페이지는 `?cursor={nextCursor}`)
+
+```json
+{
+  "balance": 25,
+  "items": [
+    { "id": 31, "amount": -20, "type": "PURCHASE", "title": "잠옷 세트 구매", "balanceAfter": 25, "createdAt": "2026-11-29T21:40:00" },
+    { "id": 30, "amount": 10, "type": "MISSION", "title": "오늘 약 기록", "balanceAfter": 45, "createdAt": "2026-11-29T21:00:00" },
+    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00" }
+  ],
+  "nextCursor": 29,
+  "hasNext": true
+}
+```
+
+- `type`: `MISSION`(+ 적립) · `PURCHASE`(− 사용) · `ADJUST`(운영 조정). 날짜별 묶음은 앱에서 `createdAt` 으로 합니다.
+- 구매 문구: 1개면 `"잠옷 세트 구매"`, 여러 개면 `"잠옷 세트 외 1개 구매"`.
+- 마지막 페이지는 `"nextCursor": null, "hasNext": false`.
+
+**상점 아이템 응답** (`GET /hama/items?slot=CLOTHES`)
+
+```json
+[
+  {
+    "itemId": 13, "code": "clothes_tshirt", "name": "기본 티셔츠", "slot": "CLOTHES", "slotName": "옷",
+    "price": 0, "assetKey": "clothes/clothes-tshirt.svg", "isDefault": true, "sortOrder": 0,
+    "owned": true, "equipped": false
+  },
+  {
+    "itemId": 14, "code": "clothes_pajama", "name": "잠옷 세트", "slot": "CLOTHES", "slotName": "옷",
+    "price": 20, "assetKey": "clothes/clothes-pajama.svg", "isDefault": false, "sortOrder": 1,
+    "owned": false, "equipped": false
+  }
+]
+```
+
+- 정렬: 슬롯(옷 → 액세서리 → 얼굴 → 배경) → `sortOrder`. `slot` 값은 `CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND` (그 밖은 400).
+- 카탈로그 v1: 슬롯마다 기본 1개(0코인, 모든 회원이 처음부터 보유) + 유료 5개. 가격 얼굴 10 · 액세서리 15 · 옷 20 · 배경 30. `code` 는 바뀌지 않는 키입니다 (원본: hamalog-app `design/assets/hama-items/items.json`).
+- `itemId` 는 서버(DB)마다 다를 수 있으니 앱은 `code` 로 그림을 찾고, 요청에는 응답의 `itemId` 를 씁니다.
+
+**착용 저장 요청** (`PUT /hama/avatar`) — 보낸 슬롯만 바뀌고 나머지는 그대로
+
+```json
+{ "equip": { "CLOTHES": 14, "FACE": 1 } }
+```
+
+**착용 저장 응답** (200)
+
+```json
+{
+  "avatar": {
+    "CLOTHES": { "itemId": 14, "code": "clothes_pajama", "name": "잠옷 세트", "assetKey": "clothes/clothes-pajama.svg" },
+    "ACCESSORY": { "itemId": 7, "code": "acc_sprout", "name": "새싹", "assetKey": "accessory/acc-sprout.svg" },
+    "FACE": { "itemId": 1, "code": "face_basic", "name": "기본 얼굴", "assetKey": "face/face-basic.svg" },
+    "BACKGROUND": { "itemId": 19, "code": "bg_sky", "name": "하늘", "assetKey": "background/bg-sky.svg" }
+  }
+}
+```
+
+- 보유하지 않은 아이템 → 409 `ITEM_NOT_OWNED`, 다른 슬롯의 아이템 → 400 `ITEM_SLOT_MISMATCH`, 없는 아이템 → 404 `AVATAR_ITEM_NOT_FOUND`. 기본 아이템으로 되돌리기("없음")는 기본 아이템 ID 를 보냅니다.
+
+**구매 요청** (`POST /hama/purchase`)
+
+헤더: `Idempotency-Key: 8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b` (구매 시도마다 새 UUID, 재시도에는 같은 값. 1~100자 영문·숫자·`-`·`_`·`.`·`:`)
+
+```json
+{
+  "itemIds": [14, 8],
+  "equip": { "CLOTHES": 14, "ACCESSORY": 8 }
+}
+```
+
+- `itemIds` (필수, 최대 50): 살 아이템. 이미 보유한 아이템은 결제하지 않고 무시합니다.
+- `equip` (선택): 구매와 함께 착용할 슬롯 → 아이템 ID (이번에 산 아이템 포함 보유 아이템만).
+- 차감 · 지급 · 착용을 한 번에 처리하며 하나라도 실패하면 모두 취소됩니다.
+
+**구매 응답** (200)
+
+```json
+{
+  "purchasedItemIds": [14, 8],
+  "totalPrice": 35,
+  "balance": 10,
+  "avatar": {
+    "CLOTHES": { "itemId": 14, "code": "clothes_pajama", "name": "잠옷 세트", "assetKey": "clothes/clothes-pajama.svg" },
+    "ACCESSORY": { "itemId": 8, "code": "acc_ribbon", "name": "리본", "assetKey": "accessory/acc-ribbon.svg" },
+    "FACE": { "itemId": 1, "code": "face_basic", "name": "기본 얼굴", "assetKey": "face/face-basic.svg" },
+    "BACKGROUND": { "itemId": 19, "code": "bg_sky", "name": "하늘", "assetKey": "background/bg-sky.svg" }
+  }
+}
+```
+
+- **같은 `Idempotency-Key` 로 다시 보내면** 결제하지 않고 첫 결과(`purchasedItemIds`·`totalPrice`·결제 직후 `balance`)를 그대로 돌려줍니다. `avatar` 는 현재 착용 상태입니다. 두 번 눌러도 1번만 차감됩니다.
+- 모두 이미 보유한 아이템이면 `purchasedItemIds: []`, `totalPrice: 0` (착용만 적용).
+
+**코인 부족 응답** (409 `INSUFFICIENT_COINS`) — 아무것도 저장하지 않으며, 앱은 `details.shortfall` 로 "코인이 15개 부족해요" 를 띄웁니다.
+
+```json
+{
+  "code": "INSUFFICIENT_COINS",
+  "message": "코인이 부족합니다.",
+  "path": "/hama/purchase",
+  "violations": null,
+  "details": { "shortfall": 15, "balance": 15, "required": 30 },
+  "timestamp": "2026-11-29T21:40:00.123",
+  "traceId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+**동시 요청**: 같은 회원의 코인 요청(미션 지급·구매·착용)은 서버에서 한 줄로 처리됩니다. 동시에 여러 구매가 와도 잔액이 음수가 되지 않고, 같은 미션·같은 멱등 키는 한 번만 반영됩니다.
+
+---
+
 **데이터 내보내기 API (`/export`)**
 
 | **기능** | **EndPoint** | **Method** | **비고** |
@@ -555,6 +1815,15 @@ formData.append('image', imageFile); // 선택
 | 내 데이터 내보내기 | `/export/my-data` | `GET` | JSON 객체 |
 | JSON 파일 다운로드 | `/export/my-data/download` | `GET` | 파일 첨부 |
 | 복약 기록 CSV | `/export/medication-records` | `GET` | 의사 상담용 |
+
+**내려받기 파일 이름** (G-I7 — 영문, 회원 번호 등 개인정보 없음)
+
+| 요청 | `Content-Disposition` |
+| --- | --- |
+| `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul) |
+| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 최근 3개월) |
+
+- 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
 
 **내보내기 응답**
 
@@ -581,87 +1850,66 @@ formData.append('image', imageFile); // 선택
 
 **알림 설정 API (`/notification`)**
 
+알림은 앱이 **기기 로컬 알림(expo-notifications)** 으로 예약·발송한다. 서버는 푸시를 보내지 않고, 회원의 여러 기기가 같은 설정을 쓰도록 **설정 값만 저장**한다 (hamalog-app ux/decisions.md D3·D40, gaps.md G17).
+
+- 복용 시간 알림의 시각은 복약 스케줄의 복용 시간(`/medication-schedule/{id}/times`)을 그대로 쓴다. 여기엔 전체 켜기·끄기만 있다.
+- 항목 사이 의존(복용 시간 알림을 끄면 리마인드·약 이름 토글 비활성)은 앱이 처리한다. 서버는 각 값을 그대로 저장한다 (끈 쪽 값도 유지).
+- 야간(21시 이후) 알림 수신 동의는 알림 설정이 아니라 약관 동의(`GET /member/profile` 의 `optionalConsents.nightNotification`, `PUT /member/consents`)에 있다. 서버는 기록만 하고 시각을 막지 않는다.
+- FCM 토큰·기기 API(`/notification/token`, `/notification/devices`)는 제거됨 → 404.
+
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 알림 설정 조회 | `/notification/settings` | `GET` | 없으면 기본값 생성 |
-| 알림 설정 수정 | `/notification/settings` | `PUT` | 변경할 필드만 전송 |
-| FCM 토큰 등록 | `/notification/token` | `POST` | 디바이스 푸시 토큰 |
-| 등록 디바이스 목록 | `/notification/devices` | `GET` | 모든 등록 디바이스 |
-| 디바이스 토큰 삭제 | `/notification/devices/{tokenId}` | `DELETE` | 특정 디바이스 삭제 |
-| 현재 토큰 비활성화 | `/notification/token` | `DELETE` | 로그아웃 시 호출 |
+| 알림 설정 조회 | `/notification/settings` | `GET` | 없으면 기본값으로 만들어 저장 후 반환 |
+| 알림 설정 수정 | `/notification/settings` | `PUT` | 바꿀 항목만 전송 (생략·null = 그대로) |
 
-**알림 설정 데이터 구조**
+**알림 설정 항목**
 
-**알림 설정 응답**
+| **필드** | **타입** | **기본값** | **의미 (화면: 마이 > 알림 설정)** |
+| --- | --- | --- | --- |
+| `doseAlarmEnabled` | boolean | `true` | 복용 시간 알림 전체 켜기·끄기. 끄면 앱이 복용 시간 알림·리마인드를 모두 취소 |
+| `medicationReminderEnabled` | boolean | `true` | 리마인드: 복용 시간에 기록하지 않으면 30분 뒤 한 번 더 알림 |
+| `showMedicationName` | boolean | `false` | 알림(잠금화면 포함)에 약 이름 보이기. 끄면 시각과 약 개수만 |
+| `diaryReminderEnabled` / `diaryReminderTime` | boolean / time | `false` / `21:00:00` | 일기 작성 알림 |
+| `symptomReminderEnabled` / `symptomReminderTime` | boolean / time | `false` / `20:00:00` | 증상 기록 알림 |
+| `sleepReminderEnabled` / `sleepReminderTime` | boolean / time | `false` / `09:00:00` | 수면 시간 기록 알림 |
+
+- 시각: 응답은 `"HH:mm:ss"`, 요청은 `"HH:mm"` 또는 `"HH:mm:ss"`. 형식이 틀리면 400. 기록 알림 시각은 꺼져 있어도 항상 값이 있다(다시 켤 때 이전 시각으로 피커를 연다).
+- 두 기기에서 동시에 수정하면 한쪽이 409 `OPTIMISTIC_LOCK_FAILED` → 다시 조회 후 재시도.
+
+**알림 설정 응답** (`GET`·`PUT` 공통)
 
 ```json
 {
   "notificationSettingsId": 1,
   "memberId": 1,
-  "pushEnabled": true,
+  "doseAlarmEnabled": true,
   "medicationReminderEnabled": true,
-  "medicationReminderMinutesBefore": 10,
+  "showMedicationName": false,
   "diaryReminderEnabled": false,
   "diaryReminderTime": "21:00:00",
-  "quietHoursEnabled": false,
-  "quietHoursStart": "23:00:00",
-  "quietHoursEnd": "07:00:00",
-  "createdAt": "2025-12-25T10:00:00",
+  "symptomReminderEnabled": false,
+  "symptomReminderTime": "20:00:00",
+  "sleepReminderEnabled": false,
+  "sleepReminderTime": "09:00:00",
+  "createdAt": "2026-11-29T10:00:00",
   "updatedAt": null
 }
 ```
 
-**알림 설정 수정 요청**
+**알림 설정 수정 요청** — 예: 증상 기록 알림을 켜면서 시각 지정 (시간 피커 [확인] 한 번)
 
 ```json
 {
-  "pushEnabled": true,
-  "medicationReminderEnabled": true,
-  "medicationReminderMinutesBefore": 15,
-  "diaryReminderEnabled": true,
-  "diaryReminderTime": "20:00",
-  "quietHoursEnabled": true,
-  "quietHoursStart": "22:00",
-  "quietHoursEnd": "08:00"
+  "symptomReminderEnabled": true,
+  "symptomReminderTime": "19:30"
 }
 ```
 
-**FCM 토큰 등록 요청**
+예: 복용 시간 알림 전체 끄기 (리마인드·약 이름 값은 그대로 남음)
 
 ```json
 {
-  "token": "fcm-token-string...",
-  "deviceType": "ANDROID",
-  "deviceName": "Galaxy S24"
-}
-```
-
-**디바이스 타입 (DeviceType):**
-
-| **값** | **의미** |
-| --- | --- |
-| `ANDROID` | 안드로이드 기기 |
-| `IOS` | iOS 기기 |
-| `WEB` | 웹 브라우저 |
-
-**등록 디바이스 목록 응답**
-
-```json
-{
-  "memberId": 1,
-  "totalDevices": 2,
-  "activeDevices": 2,
-  "devices": [
-    {
-      "fcmDeviceTokenId": 1,
-      "tokenPrefix": "fcm-token-12345678...",
-      "deviceType": "ANDROID",
-      "deviceName": "Galaxy S24",
-      "isActive": true,
-      "lastUsedAt": "2025-12-25T09:00:00",
-      "createdAt": "2025-12-20T10:00:00"
-    }
-  ]
+  "doseAlarmEnabled": false
 }
 ```
 
@@ -675,8 +1923,12 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- |
 | `UNAUTHORIZED` | 인증이 필요합니다. | 401 |
 | `FORBIDDEN` | 접근 권한이 없습니다. | 403 |
-| `INVALID_TOKEN` | 유효하지 않은 토큰입니다. | 401 |
+| `INVALID_TOKEN` | 유효하지 않은 토큰입니다. (만료·위조, **종료된 세션**의 access token 포함) | 401 |
 | `TOKEN_EXPIRED` | 토큰이 만료되었습니다. | 401 |
+| `INVALID_REFRESH_TOKEN` | 유효하지 않은 Refresh Token입니다. (없는 토큰) | 401 |
+| `REFRESH_TOKEN_EXPIRED` | Refresh Token이 만료되었습니다. | 401 |
+| `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션) | 401 |
+| `SESSION_NOT_FOUND` | 로그인 세션을 찾을 수 없습니다. (없는 세션·다른 회원의 세션) | 404 |
 
 **회원 관련**
 
@@ -686,6 +1938,24 @@ formData.append('image', imageFile); // 선택
 | `DUPLICATE_MEMBER` | 이미 존재하는 회원입니다. | 409 |
 | `INVALID_CURRENT_PASSWORD` | 현재 비밀번호가 일치하지 않습니다. | 400 |
 | `PASSWORD_CONFIRM_MISMATCH` | 비밀번호와 확인이 일치하지 않습니다. | 400 |
+| `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. | 400 |
+| `TERMS_VERSION_MISMATCH` | 약관이 개정되었습니다. 최신 약관을 확인해 주세요. | 400 |
+| `TERMS_NOT_AGREED` | 필수 약관에 동의한 뒤 변경할 수 있습니다. | 409 |
+| `NO_CONSENT_UPDATE_DATA` | 변경할 동의 항목이 없습니다. | 400 |
+| `TERMS_CONSENT_REQUIRED` | 약관에 동의한 뒤 건강 기록을 저장할 수 있어요. (약관 미동의 회원의 건강 기록 POST·PUT·PATCH) | 403 |
+
+**소셜 로그인 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `KAKAO_TOKEN_INVALID` | 카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. | 401 |
+| `KAKAO_API_ERROR` | 카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
+| `KAKAO_LOGIN_NOT_CONFIGURED` | 카카오 로그인 설정이 완료되지 않았습니다. | 503 |
+| `APPLE_TOKEN_INVALID` | Apple 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. | 401 |
+| `APPLE_API_ERROR` | Apple 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
+| `APPLE_LOGIN_NOT_CONFIGURED` | Apple 로그인 설정이 완료되지 않았습니다. | 503 |
+| `APPLE_NOTIFICATION_INVALID` | Apple 알림을 검증하지 못했습니다. | 400 |
+| `EXTERNAL_API_TIMEOUT` | 외부 API 응답 시간이 초과되었습니다. | 504 |
 
 **복약 관련**
 
@@ -694,6 +1964,36 @@ formData.append('image', imageFile); // 선택
 | `SCHEDULE_NOT_FOUND` | 복약 스케줄을 찾을 수 없습니다. | 404 |
 | `RECORD_NOT_FOUND` | 복약 기록을 찾을 수 없습니다. | 404 |
 | `TIME_NOT_FOUND` | 복약 시간 정보를 찾을 수 없습니다. | 404 |
+| `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
+| `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
+| `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
+| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘부터 7일 전까지만 기록할 수 있습니다. | 400 |
+| `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
+
+**증상 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `SIDE_EFFECT_NOT_FOUND` | 부작용 정보를 찾을 수 없습니다. (없는 증상·다른 회원의 직접 입력 증상 포함) | 404 |
+| `INVALID_DEGREE` | 부작용 정도는 1-3 사이여야 합니다. | 400 |
+| `EMPTY_SIDE_EFFECT_LIST` | 부작용 목록이 비어있습니다. | 400 |
+| `DUPLICATE_SIDE_EFFECT_IN_RECORD` | 한 기록에 같은 증상을 두 번 넣을 수 없습니다. | 400 |
+
+**수면 기록 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `SLEEP_RECORD_NOT_FOUND` | 수면 기록을 찾을 수 없습니다. | 404 |
+| `SLEEP_RECORD_ALREADY_EXISTS` | 해당 날짜에 이미 수면 기록이 있습니다. | 409 |
+| `INVALID_SLEEP_PERIOD` | 기상 시각은 취침 시각보다 늦어야 하고 수면 시간은 24시간 이하여야 합니다. | 400 |
+| `INVALID_SLEEP_QUERY_RANGE` | 조회 시작일은 종료일보다 늦을 수 없고 최대 366일까지 조회할 수 있습니다. | 400 |
+
+**홈 캘린더 · 하루 로그 · 리포트 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/list` 366일·필터 조합 오류) | 400 |
+| `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**
 
@@ -701,6 +2001,23 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- |
 | `MOOD_DIARY_NOT_FOUND` | 마음 일기를 찾을 수 없습니다. | 404 |
 | `DIARY_ALREADY_EXISTS` | 해당 날짜에 이미 일기가 존재합니다. | 409 |
+
+**하마씨 꾸미기 · 코인 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `AVATAR_ITEM_NOT_FOUND` | 아이템을 찾을 수 없습니다. | 404 |
+| `ITEM_NOT_OWNED` | 보유하지 않은 아이템은 착용할 수 없습니다. | 409 |
+| `ITEM_SLOT_MISMATCH` | 아이템을 다른 슬롯에 착용할 수 없습니다. | 400 |
+| `INSUFFICIENT_COINS` | 코인이 부족합니다. (`details.shortfall` = 부족한 코인) | 409 |
+| `IDEMPOTENCY_KEY_REQUIRED` | Idempotency-Key 헤더가 필요합니다. (1~100자, 영문·숫자·-·_·.·:) | 400 |
+
+**동시성 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `OPTIMISTIC_LOCK_FAILED` | 다른 사용자가 데이터를 수정했습니다. 다시 시도해주세요. | 409 |
+| `RESOURCE_CONFLICT` | 리소스 충돌이 발생했습니다. | 409 |
 
 **파일 관련**
 
@@ -715,9 +2032,6 @@ formData.append('image', imageFile); // 선택
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
 | `NOTIFICATION_SETTINGS_NOT_FOUND` | 알림 설정을 찾을 수 없습니다. | 404 |
-| `FCM_TOKEN_NOT_FOUND` | FCM 토큰을 찾을 수 없습니다. | 404 |
-| `FCM_SEND_FAILED` | 푸시 알림 전송에 실패했습니다. | 500 |
-| `INVALID_DEVICE_TYPE` | 유효하지 않은 디바이스 타입입니다. | 400 |
 
 ---
 

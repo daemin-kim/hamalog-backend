@@ -350,6 +350,67 @@ class SideEffectSideEffectRecordRepositoryTest {
         assertThat(foundRecord.get().getSideEffectRecord().getMember()).isNotNull();
     }
 
+    @Test
+    @DisplayName("기간 안에 기록한 증상별 마지막 기록 시각을 회원 기준으로 집계한다")
+    void findLastUsedSince_AggregatesLatestPerSideEffect() {
+        // given - record1(1일 전): 두통, record2(2일 전): 두통·메스꺼움, 다른 회원 기록: 메스꺼움
+        persistJunction(sideEffectRecord1, headache, 1);
+        persistJunction(sideEffectRecord2, headache, 2);
+        persistJunction(sideEffectRecord2, nausea, 3);
+        Member other = entityManager.persistAndFlush(createTestMember("other@example.com"));
+        SideEffectRecord othersRecord = entityManager.persistAndFlush(SideEffectRecord.builder()
+                .member(other).createdAt(LocalDateTime.now()).build());
+        persistJunction(othersRecord, nausea, 1);
+
+        // when
+        List<com.Hamalog.dto.sideEffect.projection.SideEffectUsageProjection> usages =
+                sideEffectSideEffectRecordRepository.findLastUsedSince(
+                        testMember.getMemberId(), LocalDateTime.now().minusDays(30));
+        List<com.Hamalog.dto.sideEffect.projection.SideEffectUsageProjection> onlyYesterday =
+                sideEffectSideEffectRecordRepository.findLastUsedSince(
+                        testMember.getMemberId(), LocalDateTime.now().minusDays(1).minusHours(1));
+
+        // then
+        assertThat(usages).hasSize(2);
+        assertThat(usages).filteredOn(u -> u.sideEffectId().equals(headache.getSideEffectId()))
+                .singleElement()
+                .satisfies(u -> assertThat(u.lastUsedAt()).isEqualToIgnoringNanos(sideEffectRecord1.getCreatedAt()));
+        assertThat(usages).filteredOn(u -> u.sideEffectId().equals(nausea.getSideEffectId()))
+                .singleElement()
+                .satisfies(u -> assertThat(u.lastUsedAt()).isEqualToIgnoringNanos(sideEffectRecord2.getCreatedAt()));
+        assertThat(onlyYesterday).extracting(com.Hamalog.dto.sideEffect.projection.SideEffectUsageProjection::sideEffectId)
+                .containsExactly(headache.getSideEffectId());
+    }
+
+    @Test
+    @DisplayName("회원 탈퇴 시 그 회원 기록의 증상 항목만 삭제한다")
+    void deleteByMemberId_DeletesOnlyMembersItems() {
+        // given
+        persistJunction(sideEffectRecord1, headache, 1);
+        Member other = entityManager.persistAndFlush(createTestMember("other2@example.com"));
+        SideEffectRecord othersRecord = entityManager.persistAndFlush(SideEffectRecord.builder()
+                .member(other).createdAt(LocalDateTime.now()).build());
+        persistJunction(othersRecord, nausea, 1);
+
+        // when
+        sideEffectSideEffectRecordRepository.deleteByMemberId(testMember.getMemberId());
+        entityManager.clear();
+
+        // then
+        assertThat(sideEffectSideEffectRecordRepository.findBySideEffectRecordIdWithSideEffect(
+                sideEffectRecord1.getSideEffectRecordId())).isEmpty();
+        assertThat(sideEffectSideEffectRecordRepository.findBySideEffectRecordIdWithSideEffect(
+                othersRecord.getSideEffectRecordId())).hasSize(1);
+    }
+
+    private void persistJunction(SideEffectRecord record, SideEffect sideEffect, int degree) {
+        entityManager.persistAndFlush(SideEffectSideEffectRecord.builder()
+                .sideEffectRecordId(record.getSideEffectRecordId())
+                .sideEffectId(sideEffect.getSideEffectId())
+                .degree(degree)
+                .build());
+    }
+
     private Member createTestMember(String loginId) {
         return Member.builder()
                 .loginId(loginId)

@@ -3,8 +3,6 @@ package com.Hamalog.service.auth;
 import com.Hamalog.domain.events.auth.LoginSucceeded;
 import com.Hamalog.logging.StructuredLogger;
 import com.Hamalog.logging.events.BusinessEvent;
-import com.Hamalog.service.medication.MedicationReminderService;
-import com.Hamalog.service.notification.NotificationSettingsService;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -16,7 +14,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 로그인 이벤트 핸들러
- * 로그인 이력 저장 및 후속 작업 처리
+ * 로그인 성공을 비즈니스 로그로 남긴다.
+ * (알림 설정 기본값은 앱이 처음 GET /notification/settings 할 때 만든다 — 로그인 직후 앱의 첫 조회와
+ *  여기서의 생성이 겹치면 회원당 1행 유니크 제약에 걸려 조회가 409 로 실패할 수 있어 미리 만들지 않는다)
  */
 @Component
 @RequiredArgsConstructor
@@ -24,8 +24,6 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class LoginEventHandler {
 
     private final StructuredLogger structuredLogger;
-    private final NotificationSettingsService notificationSettingsService;
-    private final MedicationReminderService medicationReminderService;
 
     /**
      * 로그인 성공 시 비동기 후속 작업 처리
@@ -51,21 +49,6 @@ public class LoginEventHandler {
                     .build();
 
             structuredLogger.business(businessEvent);
-
-            // 알림 설정 기본값 존재 확인 및 생성
-            try {
-                notificationSettingsService.getSettings(event.getMemberId());
-                log.debug("Notification settings ensured for memberId: {}", event.getMemberId());
-            } catch (Exception e) {
-                log.warn("Failed to ensure notification settings for memberId: {}", event.getMemberId(), e);
-            }
-
-            // 오늘 복약 미완료 건 있으면 알림 전송
-            try {
-                medicationReminderService.checkAndNotifyMissedMedications(event.getMemberId());
-            } catch (Exception e) {
-                log.warn("Failed to check missed medications for memberId: {}", event.getMemberId(), e);
-            }
 
             log.info("Completed async processing for LoginSucceeded: memberId={}, loginId={}",
                     event.getMemberId(), event.getLoginId());

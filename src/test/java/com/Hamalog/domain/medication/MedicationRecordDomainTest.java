@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +29,7 @@ class MedicationRecordDomainTest {
     }
 
     private MedicationRecord createRecord(Boolean isTaken, LocalDateTime realTakeTime) {
-        return new MedicationRecord(mockSchedule, mockTime, isTaken, realTakeTime);
+        return new MedicationRecord(mockSchedule, mockTime, LocalDate.of(2025, 1, 1), isTaken, realTakeTime);
     }
 
     @Nested

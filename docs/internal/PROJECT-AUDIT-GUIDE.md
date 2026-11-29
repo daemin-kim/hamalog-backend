@@ -21,7 +21,7 @@
 
 ### 성능 및 인프라 점검
 6. [Part 6: 캐싱 및 성능 점검](#part-6-캐싱-및-성능-점검)
-7. [Part 7: 메시지 큐 및 비동기 처리 점검](#part-7-메시지-큐-및-비동기-처리-점검)
+7. [Part 7: 비동기 처리 점검](#part-7-비동기-처리-점검)
 
 ### 품질 보증 및 문서화
 8. [Part 8: 테스트 커버리지 점검](#part-8-테스트-커버리지-점검)
@@ -46,7 +46,7 @@
 | 🟡 5순위 | **테스트 (Part 8)** | Medium | 회귀 방지, 안정성 |
 | 🟡 6순위 | **아키텍처 (Part 1)** | Medium | 유지보수성 |
 | 🟢 7순위 | **캐싱/성능 (Part 6)** | Low-Med | 응답 속도 개선 |
-| 🟢 8순위 | **메시지 큐 (Part 7)** | Low-Med | 비동기 처리 안정성 |
+| 🟢 8순위 | **비동기 처리 (Part 7)** | Low-Med | 이벤트 처리 안정성 |
 | ⚪ 9순위 | **문서화 (Part 9)** | Low | 팀 협업 효율 |
 | ⚪ 10순위 | **인프라 (Part 10)** | Low | 배포 자동화 |
 
@@ -115,7 +115,6 @@ src/main/java/com/Hamalog/
 ├── service/                      # 서비스 (도메인별)
 │   ├── {도메인}/
 │   ├── alert/                   # Discord 알림
-│   ├── queue/                   # Redis Stream 메시지 큐
 │   └── events/                  # 이벤트 처리
 └── validation/                   # 커스텀 Validator
 ```
@@ -2617,7 +2616,7 @@ public class MedicationRecordEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleRecordCreated(MedicationRecordCreatedEvent event) {
         // 트랜잭션 커밋 후 비동기로 실행
-        // 알림 발송, 통계 업데이트 등
+        // 캐시 무효화, 통계 업데이트 등
     }
 }
 ```
@@ -2984,232 +2983,80 @@ echo -e "\n=== Quick Check 완료 ==="
 
 ---
 
-> 📌 **다음**: [Part 7: 메시지 큐 및 비동기 처리 점검](#part-7-메시지-큐-및-비동기-처리-점검)
+> 📌 **다음**: [Part 7: 비동기 처리 점검](#part-7-비동기-처리-점검)
 
 ---
 
-# Part 7: 메시지 큐 및 비동기 처리 점검
+# Part 7: 비동기 처리 점검
 
-> 🎯 **목표**: Redis Stream 메시지 큐, Consumer Group, 재시도 정책, DLQ, Discord 알림 점검
+> 🎯 **목표**: 비동기 스레드 풀, 이벤트 핸들러, Discord 서버 에러 알림 점검
 > 
 > ⚠️ **중요도**: 🟢 Low-Med - 비동기 처리 안정성
+> 
+> 📌 **2026-11-29**: 알림을 앱의 기기 로컬 알림으로 바꾸면서 서버 푸시(FCM)·Redis Stream 메시지 큐·DLQ는 제거됨 (ADR-0007 Superseded). 메시지 큐 점검 항목은 삭제했습니다. 서버는 알림 설정(`GET/PUT /notification/settings`)만 저장합니다.
 
 ---
 
-## 7.1 Redis Stream 설정
+## 7.1 비동기 이벤트 처리
 
-### 7.1.1 메시지 큐 구조
+### 7.1.1 구조
 
 ```
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│    Service      │────▶│  Redis Stream   │────▶│   Consumer      │
-│   (Producer)    │     │  (Message Queue)│     │   (FCM 발송)    │
-└─────────────────┘     └─────────────────┘     └─────────────────┘
-                               │
-                               ▼ (실패 시)
-                        ┌─────────────────┐     ┌─────────────────┐
-                        │  Dead Letter    │────▶│  Discord Alert  │
-                        │  Queue (DLQ)    │     │  (Webhook)      │
-                        └─────────────────┘     └─────────────────┘
+Service ──(도메인 이벤트 발행)──▶ EventHandler
+                                   ├─ AFTER_COMMIT: 캐시 무효화
+                                   └─ @Async("eventExecutor"): 비즈니스 로그
 ```
 
-### 7.1.2 설정 확인
+- `@Async`와 트랜잭션 분리 규칙은 [5.5 비동기 처리와 트랜잭션](#55-비동기-처리와-트랜잭션)에서 점검합니다.
 
-```yaml
-# application.yml
-message-queue:
-  enabled: true
-  stream-key: hamalog:notifications
-  consumer-group: notification-processors
-  batch-size: 10
-  poll-timeout: 5000
-  retry:
-    max-attempts: 3
-    delay-ms: 1000
-    multiplier: 2.0
-  dlq:
-    enabled: true
-    stream-key: hamalog:notifications:dlq
-```
-
-### 7.1.3 메시지 큐 점검 체크리스트
+### 7.1.2 비동기 이벤트 점검 체크리스트
 
 | 점검 항목 | 상태 | 점검 방법 | 심각도 |
 |-----------|:----:|----------|:------:|
-| Redis Stream 설정됨 | ☐ | application.yml 확인 | 🟠 High |
-| Consumer Group 생성됨 | ☐ | Redis CLI 확인 | 🟠 High |
-| 재시도 정책 설정됨 | ☐ | retry 설정 확인 | 🟡 Medium |
-| DLQ 활성화됨 | ☐ | dlq.enabled 확인 | 🟡 Medium |
+| 이벤트용 스레드 풀 설정됨 | ☐ | `AsyncConfig`의 `eventExecutor` 확인 | 🟠 High |
+| 스레드 풀 종료 시 남은 작업 대기 | ☐ | `setWaitForTasksToCompleteOnShutdown(true)` 확인 | 🟡 Medium |
+| 이벤트 핸들러가 커밋 후 실행 | ☐ | `@TransactionalEventListener(phase = AFTER_COMMIT)` 확인 | 🟠 High |
+| 핸들러 실패가 원래 요청을 깨지 않음 | ☐ | 핸들러 예외 로그 확인 | 🟡 Medium |
 
 ---
 
-## 7.2 Producer / Consumer 구현
-
-### 7.2.1 Producer 패턴
-
-```java
-@Service
-@RequiredArgsConstructor
-public class MessageQueueService {
-
-    private final StringRedisTemplate redisTemplate;
-    private final MessageQueueProperties properties;
-
-    public String publish(NotificationMessage message) {
-        Map<String, String> messageMap = Map.of(
-            "memberId", String.valueOf(message.getMemberId()),
-            "title", message.getTitle(),
-            "body", message.getBody(),
-            "type", message.getType().name(),
-            "timestamp", Instant.now().toString()
-        );
-
-        RecordId recordId = redisTemplate.opsForStream()
-            .add(properties.getStreamKey(), messageMap);
-
-        return recordId.getValue();
-    }
-}
-```
-
-### 7.2.2 Consumer 패턴
-
-```java
-@Component
-@RequiredArgsConstructor
-public class NotificationConsumerService {
-
-    private final FcmPushService fcmService;
-    private final MessageQueueProperties properties;
-
-    @Scheduled(fixedDelay = 1000)
-    public void consume() {
-        List<MapRecord<String, String, String>> messages = redisTemplate.opsForStream()
-            .read(
-                Consumer.from(properties.getConsumerGroup(), consumerId),
-                StreamReadOptions.empty()
-                    .count(properties.getBatchSize())
-                    .block(Duration.ofMillis(properties.getPollTimeout())),
-                StreamOffset.create(properties.getStreamKey(), ReadOffset.lastConsumed())
-            );
-
-        for (MapRecord<String, String, String> message : messages) {
-            try {
-                processMessage(message);
-                acknowledge(message.getId());
-            } catch (Exception e) {
-                handleFailure(message, e);
-            }
-        }
-    }
-}
-```
-
-### 7.2.3 Producer/Consumer 점검 체크리스트
+## 7.2 Discord 서버 에러 알림
 
 | 점검 항목 | 상태 | 점검 방법 | 심각도 |
 |-----------|:----:|----------|:------:|
-| Producer 서비스 존재 | ☐ | MessageQueueService 확인 | 🟠 High |
-| Consumer 서비스 존재 | ☐ | ConsumerService 확인 | 🟠 High |
-| 메시지 ACK 처리 구현 | ☐ | acknowledge() 확인 | 🟡 Medium |
-| 배치 처리 설정 | ☐ | batch-size 확인 | 🟡 Medium |
+| Discord 에러 알림 구현 | ☐ | `DiscordAlertService` 확인 | 🟠 High |
+| Webhook URL 설정 | ☐ | `hamalog.alert.discord.error-webhook-url` 확인 | 🟡 Medium |
+| 알림 폭주 제한 | ☐ | `hamalog.alert.rate-limit.*` 확인 | 🟡 Medium |
 
 ---
 
-## 7.3 재시도 및 DLQ 처리
+## 7.3 Part 7 종합 점검
 
-### 7.3.1 재시도 로직
-
-```java
-private void handleFailure(MapRecord<String, String, String> message, Exception e) {
-    int retryCount = getRetryCount(message);
-
-    if (retryCount < properties.getRetry().getMaxAttempts()) {
-        // 재시도
-        long delay = calculateBackoff(retryCount);
-        scheduleRetry(message, delay);
-    } else {
-        // DLQ로 이동
-        moveToDeadLetterQueue(message, e);
-        discordAlertService.sendDlqAlert(message, e);
-    }
-}
-
-private long calculateBackoff(int retryCount) {
-    return (long) (properties.getRetry().getDelayMs() * 
-           Math.pow(properties.getRetry().getMultiplier(), retryCount));
-}
-```
-
-### 7.3.2 Discord 알림
-
-```java
-@Service
-@RequiredArgsConstructor
-public class DiscordWebhookService {
-
-    @Value("${alert.discord.webhook-url}")
-    private String webhookUrl;
-
-    public void sendDlqAlert(MapRecord<String, String, String> message, Exception e) {
-        String content = String.format(
-            "🚨 **DLQ Alert**\n" +
-            "Message ID: %s\n" +
-            "Error: %s\n" +
-            "Timestamp: %s",
-            message.getId(),
-            e.getMessage(),
-            Instant.now()
-        );
-
-        restTemplate.postForEntity(webhookUrl, 
-            Map.of("content", content), String.class);
-    }
-}
-```
-
-### 7.3.3 재시도/DLQ 점검 체크리스트
-
-| 점검 항목 | 상태 | 점검 방법 | 심각도 |
-|-----------|:----:|----------|:------:|
-| Exponential Backoff 구현 | ☐ | calculateBackoff 확인 | 🟡 Medium |
-| DLQ 이동 로직 구현 | ☐ | moveToDeadLetterQueue 확인 | 🟡 Medium |
-| Discord 알림 구현 | ☐ | DiscordWebhookService 확인 | 🟠 High |
-| 최대 재시도 횟수 설정 | ☐ | max-attempts 확인 | 🟡 Medium |
-
----
-
-## 7.4 Part 7 종합 점검
-
-### 7.4.1 Quick Check
+### 7.3.1 Quick Check
 
 ```bash
 #!/bin/bash
-echo "=== Part 7: 메시지 큐 Quick Check ==="
+echo "=== Part 7: 비동기 처리 Quick Check ==="
 
-echo -e "\n[1] message-queue 설정"
-grep -rn "message-queue:" src/main/resources/application*.yml && echo "✅ 설정됨" || echo "⚠️ 미설정"
+echo -e "\n[1] 이벤트 스레드 풀"
+grep -rn "eventExecutor" src/main/java/com/Hamalog/config && echo "✅ 설정됨" || echo "⚠️ 미설정"
 
-echo -e "\n[2] Producer 구현"
-find src/main/java -name "*QueueService*" -o -name "*Producer*" | head -3
+echo -e "\n[2] 커밋 후 이벤트 핸들러 수"
+grep -rln "@TransactionalEventListener" src/main/java | wc -l
 
-echo -e "\n[3] Consumer 구현"
-find src/main/java -name "*Consumer*" | head -3
-
-echo -e "\n[4] Discord Webhook 설정"
-grep -rn "discord.*webhook" src/main/resources/application*.yml && echo "✅ 설정됨" || echo "⚠️ 미설정"
+echo -e "\n[3] Discord 에러 알림 설정"
+grep -rn "hamalog.alert.discord" src/main/resources/application*.properties && echo "✅ 설정됨" || echo "⚠️ 미설정"
 
 echo -e "\n=== Quick Check 완료 ==="
 ```
 
-### 7.4.2 점검 요약표
+### 7.3.2 점검 요약표
 
 | 영역 | 점검 항목 수 | Critical | High | Medium | Low |
 |------|:-----------:|:--------:|:----:|:------:|:---:|
-| Redis Stream 설정 | 4 | 0 | 2 | 2 | 0 |
-| Producer/Consumer | 4 | 0 | 2 | 2 | 0 |
-| 재시도/DLQ | 4 | 0 | 1 | 3 | 0 |
-| **총계** | **12** | **0** | **5** | **7** | **0** |
+| 비동기 이벤트 처리 | 4 | 0 | 2 | 2 | 0 |
+| Discord 서버 에러 알림 | 3 | 0 | 1 | 2 | 0 |
+| **총계** | **7** | **0** | **3** | **4** | **0** |
 
 ---
 
@@ -3474,7 +3321,6 @@ echo -e "\n=== Quick Check 완료 ==="
 | 보안 패턴 | `docs/internal/patterns/SECURITY-PATTERNS.md` | ☐ |
 | 캐싱 패턴 | `docs/internal/patterns/CACHING-PATTERNS.md` | ☐ |
 | JPA 성능 | `docs/internal/patterns/JPA-PERFORMANCE.md` | ☐ |
-| 메시지 큐 패턴 | `docs/internal/patterns/MESSAGE-QUEUE-PATTERNS.md` | ☐ |
 
 ### 9.1.2 문서 현행화 점검
 
@@ -3522,7 +3368,7 @@ cat docs/internal/API-reference.md | grep "^\| " | grep -E "GET|POST|PUT|DELETE"
 | ADR-0001 | 프로젝트 구조 결정 | ☐ |
 | ADR-0002 | JWT + CSRF 이중 보호 | ☐ |
 | ADR-0003 | Redis 캐싱 전략 | ☐ |
-| ADR-0007 | Redis Stream 메시지 큐 선택 | ☐ |
+| ADR-0007 | Redis Stream 메시지 큐 선택 (Superseded, 2026-11-29) | ☐ |
 
 ### 9.3.2 ADR 작성 템플릿
 
@@ -3861,7 +3707,7 @@ git-cliff -o CHANGELOG.md
 | 4 | JPA/DB | ☐/☐ | ☐/☐ | ☐/☐ | -% |
 | 5 | 트랜잭션 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
 | 6 | 캐싱 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
-| 7 | 메시지 큐 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
+| 7 | 비동기 처리 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
 | 8 | 테스트 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
 | 9 | 문서화 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
 | 10 | 인프라 | ☐/☐ | ☐/☐ | ☐/☐ | -% |
@@ -3921,7 +3767,7 @@ Part 1~5 핵심 항목 점검
 4. Part 4: JPA/DB (1시간)
 5. Part 1: 아키텍처 (1시간)
 6. Part 8: 테스트 (1시간)
-7. Part 6-7: 캐싱/메시지큐 (30분)
+7. Part 6-7: 캐싱/비동기 처리 (30분)
 8. Part 9-10: 문서/인프라 (30분)
 
 ---

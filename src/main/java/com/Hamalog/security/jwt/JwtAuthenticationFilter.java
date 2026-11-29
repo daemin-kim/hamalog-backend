@@ -1,5 +1,6 @@
 package com.Hamalog.security.jwt;
 
+import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.security.filter.TrustedProxyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -54,6 +55,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (jwtTokenProvider.validateToken(token)) {
                     String loginId = jwtTokenProvider.getLoginIdFromToken(token);
                     UserDetails userDetails = userDetailsService.loadUserByUsername(loginId);
+                    if (userDetails instanceof CustomUserDetails customUserDetails) {
+                        // 컨트롤러가 "이 기기" 세션을 알 수 있게 sid 를 주체에 싣는다
+                        userDetails = customUserDetails.withSessionId(jwtTokenProvider.getSessionIdFromToken(token));
+                    }
 
                     UsernamePasswordAuthenticationToken authentication =
                             new UsernamePasswordAuthenticationToken(

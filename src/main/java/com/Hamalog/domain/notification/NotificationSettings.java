@@ -8,13 +8,26 @@ import lombok.*;
 
 /**
  * 알림 설정 엔티티
- * 사용자별 푸시 알림 설정을 관리합니다.
+ *
+ * 알림은 앱이 기기 로컬 알림(expo-notifications)으로 예약·발송하고, 서버는 회원의 여러 기기가
+ * 같은 설정을 쓰도록 값만 저장한다 (ux/decisions.md D3·D40, ux/gaps.md G17).
+ * 복용 시간 알림의 시각은 스케줄의 복용 시간을 그대로 쓰므로 여기엔 켜기·끄기만 있다.
+ * 항목 사이 의존(복용 시간 알림을 끄면 리마인드·약 이름 토글 비활성)은 앱이 처리하고, 서버는 각 값을 그대로 둔다.
  */
 @Entity
 @Table(name = "notification_settings")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class NotificationSettings {
+
+    /** 일기 작성 알림 기본 시각 (D3) */
+    public static final LocalTime DEFAULT_DIARY_REMINDER_TIME = LocalTime.of(21, 0);
+
+    /** 증상 기록 알림 기본 시각 (D3) */
+    public static final LocalTime DEFAULT_SYMPTOM_REMINDER_TIME = LocalTime.of(20, 0);
+
+    /** 수면 기록 알림 기본 시각 (D3) */
+    public static final LocalTime DEFAULT_SLEEP_REMINDER_TIME = LocalTime.of(9, 0);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -25,37 +38,38 @@ public class NotificationSettings {
     @JoinColumn(name = "member_id", nullable = false, unique = true)
     private Member member;
 
-    // 전체 알림 활성화 여부
-    @Column(name = "push_enabled", nullable = false)
-    private boolean pushEnabled;
+    // 복용 시간 알림 전체 켜기·끄기 (D40) — 끄면 앱이 복용 시간 알림·리마인드를 모두 취소
+    @Column(name = "dose_alarm_enabled", nullable = false)
+    private boolean doseAlarmEnabled;
 
-    // 복약 알림 활성화
+    // 복약 리마인드: 복용 시간에 기록하지 않으면 30분 뒤 한 번 더 알림
     @Column(name = "medication_reminder_enabled", nullable = false)
     private boolean medicationReminderEnabled;
 
-    // 복약 알림 사전 알림 시간 (분 단위)
-    @Column(name = "medication_reminder_minutes_before")
-    private Integer medicationReminderMinutesBefore;
+    // 알림(잠금화면 포함)에 약 이름 보이기 — 끄면 시각과 약 개수만
+    @Column(name = "show_medication_name", nullable = false)
+    private boolean showMedicationName;
 
-    // 일기 작성 리마인더 활성화
+    // 일기 작성 알림
     @Column(name = "diary_reminder_enabled", nullable = false)
     private boolean diaryReminderEnabled;
 
-    // 일기 작성 리마인더 시간
-    @Column(name = "diary_reminder_time")
+    @Column(name = "diary_reminder_time", nullable = false)
     private LocalTime diaryReminderTime;
 
-    // 방해 금지 모드 활성화
-    @Column(name = "quiet_hours_enabled", nullable = false)
-    private boolean quietHoursEnabled;
+    // 증상 기록 알림
+    @Column(name = "symptom_reminder_enabled", nullable = false)
+    private boolean symptomReminderEnabled;
 
-    // 방해 금지 시작 시간
-    @Column(name = "quiet_hours_start")
-    private LocalTime quietHoursStart;
+    @Column(name = "symptom_reminder_time", nullable = false)
+    private LocalTime symptomReminderTime;
 
-    // 방해 금지 종료 시간
-    @Column(name = "quiet_hours_end")
-    private LocalTime quietHoursEnd;
+    // 수면 시간 기록 알림
+    @Column(name = "sleep_reminder_enabled", nullable = false)
+    private boolean sleepReminderEnabled;
+
+    @Column(name = "sleep_reminder_time", nullable = false)
+    private LocalTime sleepReminderTime;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
@@ -68,42 +82,45 @@ public class NotificationSettings {
     private Long version;
 
     /**
-     * 새 알림 설정 생성 (기본값으로 초기화)
+     * 새 알림 설정 생성 (기본값: 복용 시간 알림·리마인드 켬, 약 이름 숨김, 기록 알림 끔 + D3 기본 시각)
      */
     public NotificationSettings(Member member) {
         this.member = member;
-        this.pushEnabled = true;
+        this.doseAlarmEnabled = true;
         this.medicationReminderEnabled = true;
-        this.medicationReminderMinutesBefore = 10;
+        this.showMedicationName = false;
         this.diaryReminderEnabled = false;
-        this.diaryReminderTime = LocalTime.of(21, 0); // 기본 저녁 9시
-        this.quietHoursEnabled = false;
-        this.quietHoursStart = LocalTime.of(23, 0);
-        this.quietHoursEnd = LocalTime.of(7, 0);
+        this.diaryReminderTime = DEFAULT_DIARY_REMINDER_TIME;
+        this.symptomReminderEnabled = false;
+        this.symptomReminderTime = DEFAULT_SYMPTOM_REMINDER_TIME;
+        this.sleepReminderEnabled = false;
+        this.sleepReminderTime = DEFAULT_SLEEP_REMINDER_TIME;
         this.createdAt = LocalDateTime.now();
     }
 
     /**
-     * 알림 설정 업데이트
+     * 알림 설정 부분 수정 — null 인 값은 바꾸지 않는다.
+     * 알림을 꺼도 시각은 남겨 두어 다시 켤 때 이전 시각으로 열 수 있다.
      */
     public void updateSettings(
-            Boolean pushEnabled,
+            Boolean doseAlarmEnabled,
             Boolean medicationReminderEnabled,
-            Integer medicationReminderMinutesBefore,
+            Boolean showMedicationName,
             Boolean diaryReminderEnabled,
             LocalTime diaryReminderTime,
-            Boolean quietHoursEnabled,
-            LocalTime quietHoursStart,
-            LocalTime quietHoursEnd
+            Boolean symptomReminderEnabled,
+            LocalTime symptomReminderTime,
+            Boolean sleepReminderEnabled,
+            LocalTime sleepReminderTime
     ) {
-        if (pushEnabled != null) {
-            this.pushEnabled = pushEnabled;
+        if (doseAlarmEnabled != null) {
+            this.doseAlarmEnabled = doseAlarmEnabled;
         }
         if (medicationReminderEnabled != null) {
             this.medicationReminderEnabled = medicationReminderEnabled;
         }
-        if (medicationReminderMinutesBefore != null) {
-            this.medicationReminderMinutesBefore = medicationReminderMinutesBefore;
+        if (showMedicationName != null) {
+            this.showMedicationName = showMedicationName;
         }
         if (diaryReminderEnabled != null) {
             this.diaryReminderEnabled = diaryReminderEnabled;
@@ -111,32 +128,18 @@ public class NotificationSettings {
         if (diaryReminderTime != null) {
             this.diaryReminderTime = diaryReminderTime;
         }
-        if (quietHoursEnabled != null) {
-            this.quietHoursEnabled = quietHoursEnabled;
+        if (symptomReminderEnabled != null) {
+            this.symptomReminderEnabled = symptomReminderEnabled;
         }
-        if (quietHoursStart != null) {
-            this.quietHoursStart = quietHoursStart;
+        if (symptomReminderTime != null) {
+            this.symptomReminderTime = symptomReminderTime;
         }
-        if (quietHoursEnd != null) {
-            this.quietHoursEnd = quietHoursEnd;
+        if (sleepReminderEnabled != null) {
+            this.sleepReminderEnabled = sleepReminderEnabled;
+        }
+        if (sleepReminderTime != null) {
+            this.sleepReminderTime = sleepReminderTime;
         }
         this.updatedAt = LocalDateTime.now();
-    }
-
-    /**
-     * 현재 시간이 방해 금지 시간대인지 확인
-     */
-    public boolean isQuietTime(LocalTime currentTime) {
-        if (!quietHoursEnabled || quietHoursStart == null || quietHoursEnd == null) {
-            return false;
-        }
-
-        // 자정을 넘어가는 경우 (예: 23:00 ~ 07:00)
-        if (quietHoursStart.isAfter(quietHoursEnd)) {
-            return currentTime.isAfter(quietHoursStart) || currentTime.isBefore(quietHoursEnd);
-        }
-
-        // 같은 날 내 (예: 13:00 ~ 15:00)
-        return currentTime.isAfter(quietHoursStart) && currentTime.isBefore(quietHoursEnd);
     }
 }

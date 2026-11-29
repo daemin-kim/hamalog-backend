@@ -1,0 +1,294 @@
+{
+  "canvas": {
+    "width": 240,
+    "height": 240
+  },
+  "layerOrder": [
+    "background",
+    "body",
+    "clothes",
+    "head",
+    "face",
+    "accessory"
+  ],
+  "base": {
+    "body": "base/hippo-body.svg",
+    "head": "base/hippo-head.svg"
+  },
+  "anchors": {
+    "feetBaseline": 214,
+    "centerX": 120,
+    "headCenter": [
+      120,
+      96
+    ],
+    "eyeL": [
+      104,
+      92
+    ],
+    "eyeR": [
+      136,
+      92
+    ],
+    "nostrilL": [
+      112,
+      120
+    ],
+    "nostrilR": [
+      128,
+      120
+    ],
+    "cheekL": [
+      88,
+      108
+    ],
+    "cheekR": [
+      152,
+      108
+    ],
+    "headTop": 46,
+    "neckY": 140
+  },
+  "items": [
+    {
+      "code": "face_basic",
+      "name": "기본 얼굴",
+      "slot": "face",
+      "slotName": "얼굴",
+      "price": 0,
+      "isDefault": true,
+      "sortOrder": 0,
+      "file": "face/face-basic.svg"
+    },
+    {
+      "code": "face_smile",
+      "name": "웃는 얼굴",
+      "slot": "face",
+      "slotName": "얼굴",
+      "price": 10,
+      "isDefault": false,
+      "sortOrder": 1,
+      "file": "face/face-smile.svg"
+    },
+    {
+      "code": "face_blush",
+      "name": "발그레",
+      "slot": "face",
+      "slotName": "얼굴",
+      "price": 10,
+      "isDefault": false,
+      "sortOrder": 2,
+      "file": "face/face-blush.svg"
+    },
+    {
+      "code": "face_wink",
+      "name": "윙크",
+      "slot": "face",
+      "slotName": "얼굴",
+      "price": 10,
+      "isDefault": false,
+      "sortOrder": 3,
+      "file": "face/face-wink.svg"
+    },
+    {
+      "code": "face_sleepy",
+      "name": "졸린 얼굴",
+      "slot": "face",
+      "slotName": "얼굴",
+      "price": 10,
+      "isDefault": false,
+      "sortOrder": 4,
+      "file": "face/face-sleepy.svg"
+    },
+    {
+      "code": "face_sparkle",
+      "name": "반짝 눈",
+      "slot": "face",
+      "slotName": "얼굴",
+      "price": 10,
+      "isDefault": false,
+      "sortOrder": 5,
+      "file": "face/face-sparkle.svg"
+    },
+    {
+      "code": "acc_sprout",
+      "name": "새싹",
+      "slot": "accessory",
+      "slotName": "액세서리",
+      "price": 0,
+      "isDefault": true,
+      "sortOrder": 0,
+      "file": "accessory/acc-sprout.svg"
+    },
+    {
+      "code": "acc_ribbon",
+      "name": "리본",
+      "slot": "accessory",
+      "slotName": "액세서리",
+      "price": 15,
+      "isDefault": false,
+      "sortOrder": 1,
+      "file": "accessory/acc-ribbon.svg"
+    },
+    {
+      "code": "acc_glasses",
+      "name": "동그란 안경",
+      "slot": "accessory",
+      "slotName": "액세서리",
+      "price": 15,
+      "isDefault": false,
+      "sortOrder": 2,
+      "file": "accessory/acc-glasses.svg"
+    },
+    {
+      "code": "acc_cap",
+      "name": "야구 모자",
+      "slot": "accessory",
+      "slotName": "액세서리",
+      "price": 15,
+      "isDefault": false,
+      "sortOrder": 3,
+      "file": "accessory/acc-cap.svg"
+    },
+    {
+      "code": "acc_flower",
+      "name": "꽃 화관",
+      "slot": "accessory",
+      "slotName": "액세서리",
+      "price": 15,
+      "isDefault": false,
+      "sortOrder": 4,
+      "file": "accessory/acc-flower.svg"
+    },
+    {
+      "code": "acc_crown",
+      "name": "왕관",
+      "slot": "accessory",
+      "slotName": "액세서리",
+      "price": 15,
+      "isDefault": false,
+      "sortOrder": 5,
+      "file": "accessory/acc-crown.svg"
+    },
+    {
+      "code": "clothes_tshirt",
+      "name": "기본 티셔츠",
+      "slot": "clothes",
+      "slotName": "옷",
+      "price": 0,
+      "isDefault": true,
+      "sortOrder": 0,
+      "file": "clothes/clothes-tshirt.svg"
+    },
+    {
+      "code": "clothes_pajama",
+      "name": "잠옷 세트",
+      "slot": "clothes",
+      "slotName": "옷",
+      "price": 20,
+      "isDefault": false,
+      "sortOrder": 1,
+      "file": "clothes/clothes-pajama.svg"
+    },
+    {
+      "code": "clothes_stripe",
+      "name": "줄무늬 티",
+      "slot": "clothes",
+      "slotName": "옷",
+      "price": 20,
+      "isDefault": false,
+      "sortOrder": 2,
+      "file": "clothes/clothes-stripe.svg"
+    },
+    {
+      "code": "clothes_raincoat",
+      "name": "노란 우비",
+      "slot": "clothes",
+      "slotName": "옷",
+      "price": 20,
+      "isDefault": false,
+      "sortOrder": 3,
+      "file": "clothes/clothes-raincoat.svg"
+    },
+    {
+      "code": "clothes_overall",
+      "name": "멜빵바지",
+      "slot": "clothes",
+      "slotName": "옷",
+      "price": 20,
+      "isDefault": false,
+      "sortOrder": 4,
+      "file": "clothes/clothes-overall.svg"
+    },
+    {
+      "code": "clothes_hoodie",
+      "name": "초록 후드티",
+      "slot": "clothes",
+      "slotName": "옷",
+      "price": 20,
+      "isDefault": false,
+      "sortOrder": 5,
+      "file": "clothes/clothes-hoodie.svg"
+    },
+    {
+      "code": "bg_sky",
+      "name": "하늘",
+      "slot": "background",
+      "slotName": "배경",
+      "price": 0,
+      "isDefault": true,
+      "sortOrder": 0,
+      "file": "background/bg-sky.svg"
+    },
+    {
+      "code": "bg_room",
+      "name": "아늑한 방",
+      "slot": "background",
+      "slotName": "배경",
+      "price": 30,
+      "isDefault": false,
+      "sortOrder": 1,
+      "file": "background/bg-room.svg"
+    },
+    {
+      "code": "bg_park",
+      "name": "공원",
+      "slot": "background",
+      "slotName": "배경",
+      "price": 30,
+      "isDefault": false,
+      "sortOrder": 2,
+      "file": "background/bg-park.svg"
+    },
+    {
+      "code": "bg_night",
+      "name": "밤하늘",
+      "slot": "background",
+      "slotName": "배경",
+      "price": 30,
+      "isDefault": false,
+      "sortOrder": 3,
+      "file": "background/bg-night.svg"
+    },
+    {
+      "code": "bg_beach",
+      "name": "바닷가",
+      "slot": "background",
+      "slotName": "배경",
+      "price": 30,
+      "isDefault": false,
+      "sortOrder": 4,
+      "file": "background/bg-beach.svg"
+    },
+    {
+      "code": "bg_blossom",
+      "name": "벚꽃",
+      "slot": "background",
+      "slotName": "배경",
+      "price": 30,
+      "isDefault": false,
+      "sortOrder": 5,
+      "file": "background/bg-blossom.svg"
+    }
+  ]
+}

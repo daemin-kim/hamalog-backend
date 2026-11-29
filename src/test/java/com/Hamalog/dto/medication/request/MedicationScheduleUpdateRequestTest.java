@@ -141,8 +141,8 @@ class MedicationScheduleUpdateRequestTest {
     }
 
     @Test
-    @DisplayName("Should fail validation with null hospital name")
-    void validation_NullHospitalName_FailsValidation() {
+    @DisplayName("hospitalName 는 선택값이라 null 이어도 통과한다")
+    void validation_NullHospitalName_Passes() {
         // given
         MedicationScheduleUpdateRequest request = new MedicationScheduleUpdateRequest(
                 "TestMedicine", null, LocalDate.of(2023, 10, 1),
@@ -153,8 +153,7 @@ class MedicationScheduleUpdateRequestTest {
         Set<ConstraintViolation<MedicationScheduleUpdateRequest>> violations = validator.validate(request);
 
         // then
-        assertThat(violations).hasSize(1);
-        assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("hospitalName");
+        assertThat(violations).isEmpty();
     }
 
     @Test
@@ -176,8 +175,8 @@ class MedicationScheduleUpdateRequestTest {
     }
 
     @Test
-    @DisplayName("Should fail validation with null prescription date")
-    void validation_NullPrescriptionDate_FailsValidation() {
+    @DisplayName("prescriptionDate 는 선택값이라 null 이어도 통과한다")
+    void validation_NullPrescriptionDate_Passes() {
         // given
         MedicationScheduleUpdateRequest request = new MedicationScheduleUpdateRequest(
                 "TestMedicine", "TestHospital", null,
@@ -188,8 +187,7 @@ class MedicationScheduleUpdateRequestTest {
         Set<ConstraintViolation<MedicationScheduleUpdateRequest>> violations = validator.validate(request);
 
         // then
-        assertThat(violations).hasSize(1);
-        assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("prescriptionDate");
+        assertThat(violations).isEmpty();
     }
 
     @Test

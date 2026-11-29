@@ -3,6 +3,7 @@ package com.Hamalog.domain.medication;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -36,10 +37,10 @@ public class MedicationSchedule {
     @Column(length = 20, nullable = false)
     private String name;
 
-    @Column(name = "hospital_name", length = 20, nullable = false)
+    @Column(name = "hospital_name", length = 20)
     private String hospitalName;
 
-    @Column(name = "prescription_date", nullable = false)
+    @Column(name = "prescription_date")
     private LocalDate prescriptionDate;
 
     @Column(columnDefinition = "TEXT")
@@ -63,6 +64,13 @@ public class MedicationSchedule {
 
     @Column(name = "is_active")
     private Boolean isActive = true;
+
+    /** 복용을 끝낸 시각. 이 시각 전에 예정됐던 회차와 기록은 통계에 그대로 남는다. */
+    @Column(name = "finished_at")
+    private LocalDateTime finishedAt;
+
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
 
     @Version
     @Column(name = "version")
@@ -115,6 +123,45 @@ public class MedicationSchedule {
      */
     public boolean isExpiredAt(LocalDate referenceDate) {
         return referenceDate.isAfter(getEndDate());
+    }
+
+    /**
+     * 날짜가 복약 기간 [startOfAd, 종료일] 안인지 확인
+     * @param date 논리적 날짜
+     * @return 기간 안이면 true
+     */
+    public boolean isWithinPeriod(LocalDate date) {
+        return !date.isBefore(this.startOfAd) && !date.isAfter(getEndDate());
+    }
+
+    /**
+     * 처방 전체 회차 수 = 처방 일수 × 현재 복용 시각 수 (홈 '(n/전체)' 표시용, D22)
+     */
+    public int getTotalDoseCount() {
+        return this.prescriptionDays * currentTimesInDayOrder().size();
+    }
+
+    /**
+     * 이 스케줄에서 몇 번째 예정 회차인지 (1부터). 기록 여부와 무관한 순번이며
+     * 복용 시작일과 하루 안 복용 순서(04:00 이전 시각은 하루의 마지막)로 센다.
+     * 복용 시각이 바뀌면 현재 시각 목록 기준으로 다시 계산된다 (D22).
+     */
+    public int doseIndexOf(LocalDate logicalDate, MedicationTime time) {
+        List<MedicationTime> times = currentTimesInDayOrder();
+        LocalDateTime target = DosePolicy.plannedAt(LocalDate.EPOCH, time.getTakeTime());
+        int position = (int) times.stream()
+                .filter(t -> DosePolicy.plannedAt(LocalDate.EPOCH, t.getTakeTime()).isBefore(target))
+                .count() + 1;
+        long dayIndex = ChronoUnit.DAYS.between(this.startOfAd, logicalDate);
+        return (int) (dayIndex * times.size()) + position;
+    }
+
+    private List<MedicationTime> currentTimesInDayOrder() {
+        return this.medicationTimes.stream()
+                .filter(t -> !t.isDeleted())
+                .sorted(java.util.Comparator.comparing(
+                        (MedicationTime t) -> DosePolicy.plannedAt(LocalDate.EPOCH, t.getTakeTime())))
+                .toList();
     }
 
     /**
@@ -202,12 +249,43 @@ public class MedicationSchedule {
         this.imagePath = null;
     }
 
+    @PrePersist
+    void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = LocalDateTime.now();
+        }
+    }
+
+    /**
+     * 다시 복용. 복용을 끝낸 기간의 회차는 기록이 없으면 놓친 회차로 보인다.
+     */
     public void activate() {
         this.isActive = true;
+        this.finishedAt = null;
     }
 
     public void deactivate() {
+        finish(LocalDateTime.now());
+    }
+
+    /**
+     * 복용 끝내기. 삭제와 달리 끝낸 시각 전의 회차·기록·통계는 보존된다.
+     */
+    public void finish(LocalDateTime at) {
         this.isActive = false;
+        if (this.finishedAt == null) {
+            this.finishedAt = at;
+        }
+    }
+
+    /** 회차 계산 대상인지 (복용 중이거나, 언제 끝냈는지 아는 스케줄) */
+    public boolean isDoseTarget() {
+        return Boolean.TRUE.equals(this.isActive) || this.finishedAt != null;
+    }
+
+    /** 해당 일시에 이미 복용을 끝낸 상태인지 */
+    public boolean isFinishedAt(LocalDateTime dateTime) {
+        return !Boolean.TRUE.equals(this.isActive) && this.finishedAt != null && !dateTime.isBefore(this.finishedAt);
     }
 
     public void setActive(boolean isActive) {

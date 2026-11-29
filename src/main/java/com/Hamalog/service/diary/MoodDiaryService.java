@@ -9,12 +9,14 @@ import com.Hamalog.dto.diary.request.MoodDiaryCreateRequest;
 import com.Hamalog.dto.diary.request.MoodDiaryUpdateRequest;
 import com.Hamalog.dto.diary.response.MoodDiaryListResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryResponse;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.exception.diary.DiaryAlreadyExistsException;
 import com.Hamalog.exception.diary.InvalidDiaryTypeException;
 import com.Hamalog.exception.diary.MoodDiaryNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.diary.MoodDiaryRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.service.hama.MissionRewardService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -24,6 +26,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -35,8 +38,15 @@ public class MoodDiaryService {
     private final MoodDiaryRepository moodDiaryRepository;
     private final MemberRepository memberRepository;
     private final DomainEventPublisher domainEventPublisher;
+    private final MissionRewardService missionRewardService;
 
-    @Transactional(rollbackFor = {Exception.class})
+    /**
+     * 마음 일기 생성
+     *
+     * 오늘(04:00 기준 논리적 날짜) 일기면 '기분 기록' 미션 코인을 같은 트랜잭션에서 지급하고 응답 rewards 에 담는다.
+     * 코인 확인이 다른 요청의 커밋을 보도록 READ_COMMITTED 로 연다 ({@link MissionRewardService}).
+     */
+    @Transactional(rollbackFor = {Exception.class}, isolation = Isolation.READ_COMMITTED)
     public MoodDiaryResponse createMoodDiary(Long memberId, MoodDiaryCreateRequest request) {
         log.info("마음 일기 생성 시작 - memberId: {}, diaryDate: {}", memberId, request.diaryDate());
 
@@ -72,7 +82,8 @@ public class MoodDiaryService {
         domainEventPublisher.publish(event);
         log.debug("Published MoodDiaryCreated event for diary ID: {}", savedDiary.getMoodDiaryId());
 
-        return MoodDiaryResponse.from(savedDiary);
+        List<MissionRewardResponse> rewards = missionRewardService.rewardMoodRecorded(memberId, savedDiary.getDiaryDate());
+        return MoodDiaryResponse.from(savedDiary).withRewards(rewards);
     }
 
     /**
@@ -167,6 +178,8 @@ public class MoodDiaryService {
                     request.templateAnswer3(),
                     request.templateAnswer4()
             );
+        } else if (request.diaryType() == DiaryType.MOOD_ONLY) {
+            moodDiary.updateAsMoodOnlyType(request.moodType());
         } else {
             moodDiary.updateAsFreeFormType(
                     request.moodType(),
@@ -187,7 +200,7 @@ public class MoodDiaryService {
             if (!request.isValidFreeFormType()) {
                 throw new InvalidDiaryTypeException();
             }
-        } else {
+        } else if (request.diaryType() != DiaryType.MOOD_ONLY) {
             throw new InvalidDiaryTypeException();
         }
     }
@@ -201,7 +214,7 @@ public class MoodDiaryService {
             if (!request.isValidFreeFormType()) {
                 throw new InvalidDiaryTypeException();
             }
-        } else {
+        } else if (request.diaryType() != DiaryType.MOOD_ONLY) {
             throw new InvalidDiaryTypeException();
         }
     }
@@ -217,6 +230,8 @@ public class MoodDiaryService {
                     request.templateAnswer3(),
                     request.templateAnswer4()
             );
+        } else if (request.diaryType() == DiaryType.MOOD_ONLY) {
+            return MoodDiary.createMoodOnlyType(member, request.diaryDate(), request.moodType());
         } else {
             return MoodDiary.createFreeFormType(
                     member,

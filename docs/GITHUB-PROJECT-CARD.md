@@ -18,7 +18,7 @@
 - 💊 **복약 관리** | 스케줄 CRUD, 이미지 업로드, 이행률 통계
 - 📝 **마음 일기** | 템플릿/자유 형식, 기분 통계, 캘린더
 - ⚠️ **부작용 추적** | 다중 기록, Redis 캐싱
-- 🔔 **푸시 알림** | Redis Stream 메시지 큐, FCM, DLQ
+- 🔔 **푸시 알림** | Redis Stream 메시지 큐, FCM, DLQ (2026-11-29 제거됨 → 앱 기기 로컬 알림, 서버는 설정 동기화만)
 
 ---
 
@@ -42,7 +42,7 @@
 | 코드 중복 제거 | AOP `@RequireResourceOwnership` 어노테이션 |
 | N+1 쿼리 문제 | @EntityGraph + DTO Projection (95% 쿼리 감소) |
 | 민감 정보 보호 | AES-256-GCM 필드 단위 암호화 |
-| 알림 응답 지연 | Redis Stream 비동기 메시지 큐 |
+| 알림 응답 지연 | Redis Stream 비동기 메시지 큐 (2026-11-29 제거됨) |
 
 ---
 

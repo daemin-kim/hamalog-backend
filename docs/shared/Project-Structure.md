@@ -54,25 +54,37 @@ Hamalog/
 │   │   │       └── StringExtensions.kt      # 문자열 확장 함수
 │   │   └── resources/
 │   │       ├── application.properties       # 기본 설정
-│   │       ├── application-prod.properties  # 프로덕션 설정
+│   │       ├── application-prod.properties  # 운영 설정 (비밀값 없음, 서버 .env 의 환경변수만 참조)
 │   │       ├── db/migration/                # Flyway 마이그레이션 스크립트
 │   │       ├── logback-spring.xml           # 로깅 설정
 │   │       ├── messages.properties          # 메시지 리소스 (영어)
 │   │       ├── messages_ko.properties       # 메시지 리소스 (한국어)
 │   │       └── ValidationMessages.properties # 유효성 검사 메시지
-│   └── test/
-│       └── java/com/Hamalog/
-│           ├── architecture/                # ArchUnit 아키텍처 테스트
-│           └── ...                          # 기타 테스트 코드
+│   ├── test/
+│   │   └── java/com/Hamalog/
+│   │       ├── architecture/                # ArchUnit 아키텍처 테스트
+│   │       └── ...                          # 기타 테스트 코드
+│   └── mysqlTest/java/com/Hamalog/migration/ # 실제 MySQL 마이그레이션 검증 (opt-in, ./gradlew test 에 미포함)
 ├── .github/
 │   ├── workflows/
-│   │   └── ci.yml                           # GitHub Actions CI 파이프라인
+│   │   ├── ci.yml                           # CI (테스트·커버리지·MySQL 마이그레이션 검증·아키텍처)
+│   │   ├── deploy-main.yml                  # main → GHCR 이미지 → Lightsail SSH 배포 (자동 롤백)
+│   │   └── release.yml                      # 태그 릴리스·CHANGELOG
 │   └── copilot-instructions.md              # GitHub Copilot 지시 파일
+├── deploy/                                  # 운영 서버 /opt/hamalog 와 같은 구조 (docs/deploy/DEPLOY.md)
+│   ├── docker-compose.yml                   # 운영 스택 (cloudflared·nginx·app·mysql·redis)
+│   ├── .env.example                         # 운영 환경변수 템플릿 (실제 .env 는 서버에만)
+│   ├── nginx/default.conf                   # Nginx (실제 IP 복원·요청 제한·업로드 6MB)
+│   ├── mysql/conf.d/hamalog.cnf             # MySQL 8.4 설정 (2 GB 서버용)
+│   └── scripts/                             # deploy.sh (배포·롤백), backup.sh (매일 백업)
 ├── scripts/
-│   ├── generate-crud.sh                     # CRUD 스캐폴딩 스크립트
-│   └── benchmark/                           # 벤치마크 스크립트
+│   ├── server-bootstrap.sh                  # 운영 서버 초기 설정 (Ubuntu 24.04)
+│   ├── verify-mysql-migrations.sh           # 실제 MySQL 8 에서 Flyway·엔티티·E2E 검증
+│   ├── dev-up.sh / seed-local.py            # 로컬 개발 서버·시드
+│   └── generate-crud.sh                     # CRUD 스캐폴딩 스크립트
 ├── docs/
 │   ├── README.md                            # 문서 가이드
+│   ├── deploy/DEPLOY.md                     # 운영 배포 가이드 (Lightsail + Cloudflare Tunnel)
 │   ├── PORTFOLIO.md                         # 메인 포트폴리오
 │   ├── PORTFOLIO-SUMMARY.md                 # 포트폴리오 요약
 │   ├── GITHUB-PROJECT-CARD.md               # GitHub 프로젝트 카드
@@ -93,14 +105,13 @@ Hamalog/
 │   │   │   ├── 0004-domain-event-pattern.md
 │   │   │   ├── 0005-redis-cache-strategy.md
 │   │   │   ├── 0006-sensitive-data-encryption.md
-│   │   │   └── 0007-message-queue-redis-stream.md
+│   │   │   └── 0007-message-queue-redis-stream.md  (Superseded)
 │   │   └── patterns/                        # 선언적 패턴 가이드
 │   │       ├── ANNOTATION-GUIDE.md
 │   │       ├── ERROR-HANDLING.md
 │   │       ├── SECURITY-PATTERNS.md
 │   │       ├── CACHING-PATTERNS.md
-│   │       ├── JPA-PERFORMANCE.md
-│   │       └── MESSAGE-QUEUE-PATTERNS.md
+│   │       └── JPA-PERFORMANCE.md
 │   ├── portfolio/                           # 기술적 도전 심층 분석 (9개)
 │   │   ├── README.md
 │   │   └── 01~09-*.md
@@ -109,10 +120,8 @@ Hamalog/
 ├── .cursorrules                             # Cursor IDE 컨텍스트
 ├── CHANGELOG.md                             # 변경 이력
 ├── build.gradle                             # Gradle 빌드 설정
-├── docker-compose.yml                       # Docker 컴포즈 (프로덕션)
 ├── docker-compose-dev.yml                   # Docker 컴포즈 (개발)
-├── Dockerfile                               # Docker 이미지 빌드
-├── nginx-docker.conf                        # Nginx 설정
+├── Dockerfile                               # 운영 Docker 이미지 (ghcr.io/daemin-kim/hamalog-backend)
 └── README.md                                # 프로젝트 소개
 ```
 
@@ -138,8 +147,7 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | `controller/oauth2/` | `OAuth2Controller.java` | 카카오 OAuth2 로그인 처리 |
 | `controller/sideEffect/` | `SideEffectController.java` | 부작용 기록 CRUD, 목록 조회 |
 | `controller/export/` | `ExportController.java` | 데이터 내보내기 (JSON/CSV) |
-| `controller/notification/` | `NotificationController.java` | 알림 설정 및 FCM 토큰 관리 |
-| `controller/benchmark/` | `BenchmarkController.java` | 성능 벤치마크 전용 (개발/테스트 환경만) |
+| `controller/notification/` | `NotificationController.java` | 알림 설정 조회·수정 (발송은 앱 기기 로컬 알림) |
 
 ---
 
@@ -149,10 +157,14 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 
 | 패키지 | 파일 | 설명 |
 |--------|------|------|
-| `service/auth/` | `MemberRegistrationService.java` | 회원가입 비즈니스 로직 |
-| | `AuthenticationService.java` | 로그인/로그아웃/토큰 관리 |
+| `service/auth/` | `MemberRegistrationService.java` | 회원가입(약관 동의 포함), 이메일 가입 여부 확인 |
+| | `AuthenticationService.java` | 로그인/로그아웃/토큰 관리 (로그인 응답 발급 공통) |
 | | `MemberDeletionService.java` | 회원 탈퇴 및 관련 데이터 삭제 |
-| | `KakaoOAuth2AuthService.java` | 카카오 OAuth2 인증 처리 |
+| | `MemberConsentService.java` | 약관 동의 기록·선택 동의 변경·동의 필요 여부 |
+| | `KakaoOAuth2AuthService.java` | 카카오 앱 로그인 (SDK 토큰 → 하마로그 토큰) |
+| | `AppleOAuth2AuthService.java` | Apple로 로그인 (identity token → 하마로그 토큰) |
+| | `AppleNotificationService.java` | Apple 서버 간 알림 처리 |
+| | `AppleTokenRevocationHandler.java` | 탈퇴 접수 시 Apple 토큰 폐기 |
 | | `MemberCacheService.java` | 회원 정보 캐싱 서비스 |
 | | `MemberProfileService.java` | 회원 프로필 조회/수정, 비밀번호 변경 |
 | | `MemberDeletedEventHandler.java` | 회원 탈퇴 이벤트 처리 |
@@ -166,27 +178,27 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `MedicationScheduleGroupService.java` | 복약 스케줄 그룹 관리 |
 | | `FileStorageService.java` | 파일 저장/조회/삭제 서비스 |
 | | `MedicationScheduleEventHandler.java` | 복약 스케줄 이벤트 처리 |
-| `service/sideEffect/` | `SideEffectService.java` | 부작용 비즈니스 로직 |
-| | `RecentSideEffectCacheService.java` | 최근 부작용 캐싱 서비스 |
-| `service/oauth2/` | `KakaoOAuth2UserService.java` | 카카오 OAuth2 사용자 서비스 |
-| | `StatePersistenceService.java` | OAuth2 State 관리 |
+| `service/sideEffect/` | `SideEffectService.java` | 증상(부작용) 기록 생성·조회·삭제 |
+| | `SideEffectCatalogService.java` | 증상 목록(카탈로그)·직접 입력 증상 |
+| | `RecentSideEffectService.java` | 최근 & MY 증상 (14일), 최근에서 숨기기 |
+| | `SideEffectMasterDataService.java` | 시스템 증상 마스터 동기화 (시작 시 `SideEffectMasterDataInitializer`) |
+| `service/sleep/` | `SleepRecordService.java` | 수면 기록 CRUD (기상 날짜당 1건) |
+| `service/oauth2/` | `KakaoOAuth2UserService.java` | 웹 카카오 OAuth2 사용자 서비스 |
+| | `KakaoMemberService.java` | 카카오 회원 조회·생성 (웹·앱 공통) |
+| | `KakaoApiClient.java` / `RestTemplateKakaoApiClient.java` | 카카오 API (토큰 정보·사용자 정보) |
+| | `AppleTokenVerifier.java` | Apple JWT(identity token·알림) 서명·클레임 검증, 공개키 캐시 |
+| | `ApplePublicKeyClient.java` / `RestTemplateApplePublicKeyClient.java` | Apple JWKS 조회 |
+| | `AppleAuthClient.java` / `UnconfiguredAppleAuthClient.java` | Apple 토큰 교환·폐기 (팀 키 설정 전엔 미동작) |
+| | `AppleMemberService.java` | Apple 회원 조회·생성·상태 변경 |
 | `service/security/` | `RateLimitingService.java` | 요청 제한 서비스 |
 | | `RefreshTokenService.java` | 리프레시 토큰 관리 |
 | `service/i18n/` | `MessageService.java` | 다국어 메시지 서비스 |
 | `service/monitoring/` | `TransactionMetricsService.java` | 트랜잭션 메트릭 서비스 |
 | `service/export/` | `ExportService.java` | 데이터 내보내기 서비스 |
-| `service/notification/` | `NotificationSettingsService.java` | 알림 설정 및 FCM 토큰 관리 |
-| | `FcmPushService.java` | FCM 푸시 알림 발송 |
-| | `NotificationSchedulerService.java` | 알림 스케줄러 |
+| `service/notification/` | `NotificationSettingsService.java` | 알림 설정 조회·부분 수정 (기기 간 동기화용 저장) |
 | | `NotificationSettingsEventHandler.java` | 알림 설정 이벤트 핸들러 |
-| `service/queue/` | `MessageQueueService.java` | 메시지 발행 (Producer) |
-| | `NotificationConsumerService.java` | 메시지 소비 및 FCM 발송 |
-| | `QueuedNotificationService.java` | 큐 활성화 여부에 따른 Facade |
-| | `DiscordWebhookService.java` | DLQ 알림 발송 |
-| `service/queue/message/` | `NotificationMessage.java` | 알림 메시지 DTO |
 | | `NotificationType.java` | 알림 유형 상수 |
 | `service/alert/` | `DiscordAlertService.java` | Discord Webhook 알림 서비스 |
-| `service/benchmark/` | `BenchmarkService.java` | 성능 벤치마크 서비스 (개발/테스트 환경만) |
 
 ---
 
@@ -213,7 +225,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `domain/security/` | `RefreshToken.java` | 리프레시 토큰 엔티티 |
 | | `LoginHistory.java` | 로그인 이력 엔티티 **(신규)** |
 | `domain/notification/` | `NotificationSettings.java` | 알림 설정 엔티티 **(신규)** |
-| | `FcmDeviceToken.java` | FCM 디바이스 토큰 엔티티 **(신규)** |
 | | `DeviceType.java` | 디바이스 타입 Enum **(신규)** |
 | | `NotificationType.java` | 알림 타입 Enum **(신규)** |
 | `domain/events/` | `DomainEvent.java` | 도메인 이벤트 인터페이스 |
@@ -241,7 +252,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `repository/security/` | `RefreshTokenRepository.java` | 리프레시 토큰 데이터 접근 |
 | | `LoginHistoryRepository.java` | 로그인 이력 데이터 접근 **(신규)** |
 | `repository/notification/` | `NotificationSettingsRepository.java` | 알림 설정 데이터 접근 **(신규)** |
-| | `FcmDeviceTokenRepository.java` | FCM 토큰 데이터 접근 **(신규)** |
 
 ---
 
@@ -281,11 +291,8 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `dto/sideEffect/response/` | Response | `RecentSideEffectResponse.java` | 최근 부작용 응답 |
 | | | `SideEffectRecordResponse.java` | 부작용 기록 상세 응답 **(신규)** |
 | | | `SideEffectRecordListResponse.java` | 부작용 기록 목록 응답 **(신규)** |
-| `dto/notification/request/` | Request | `FcmTokenRegisterRequest.java` | FCM 토큰 등록 요청 **(신규)** |
-| | | `NotificationSettingsUpdateRequest.java` | 알림 설정 수정 요청 **(신규)** |
+| `dto/notification/request/` | Request | `NotificationSettingsUpdateRequest.java` | 알림 설정 부분 수정 요청 |
 | `dto/notification/response/` | Response | `NotificationSettingsResponse.java` | 알림 설정 응답 **(신규)** |
-| | | `FcmDeviceTokenResponse.java` | FCM 토큰 응답 **(신규)** |
-| | | `FcmDeviceTokenListResponse.java` | FCM 토큰 목록 응답 **(신규)** |
 
 ---
 
@@ -332,11 +339,8 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `OpenApiConfig.java` | Swagger/OpenAPI 설정 |
 | `AopConfiguration.java` | AOP 설정 |
 | `TextPlainJsonHttpMessageConverter.java` | 커스텀 HTTP 메시지 변환기 |
-| `MessageQueueConfig.java` | 메시지 큐 설정 **(신규)** |
-| `MessageQueueProperties.java` | 메시지 큐 프로퍼티 **(신규)** |
 | `AlertConfig.java` | Discord 알림 설정 **(신규)** |
 | `AlertProperties.java` | 알림 프로퍼티 **(신규)** |
-| `FirebaseConfig.java` | Firebase Admin SDK 설정 **(신규)** |
 | `AsyncConfig.java` | 비동기 처리 설정 |
 | `SchedulingConfig.java` | 스케줄링 설정 |
 | `QuerydslConfig.java` | QueryDSL 설정 |
@@ -402,7 +406,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | | `TokenExpiredException.java` | 토큰 만료 예외 |
 | | `RefreshTokenException.java` | 리프레시 토큰 예외 |
 | `exception/oauth2/` | `OAuth2Exception.java` | OAuth2 예외 |
-| | `OAuth2TokenExchangeException.java` | OAuth2 토큰 교환 예외 |
 | `exception/file/` | `FileSaveFailException.java` | 파일 저장 실패 예외 |
 | `exception/validation/` | `InvalidInputException.java` | 잘못된 입력 예외 |
 
@@ -459,274 +462,68 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 
 ## 배포 아키텍처
 
-### 인프라 구성도 (Infrastructure Architecture)
+> 절차·운영 방법은 [docs/deploy/DEPLOY.md](../deploy/DEPLOY.md) 가 정본이다. 여기는 구성 요약.
+
+### 인프라 구성도
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                              Internet (사용자)                                   │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                          Cloudflare Edge Network                                 │
-│  ┌─────────────────────────────────────────────────────────────────────────┐   │
-│  │  • DDoS 방어                    • WAF (웹 방화벽)                       │   │
-│  │  • SSL/TLS 종단                 • Bot Management                        │   │
-│  │  • CDN 캐싱                     • Rate Limiting (1차)                   │   │
-│  └─────────────────────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                              Cloudflare Tunnel
-                           (Zero Trust 보안 터널)
-                                        │
-                                        ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                        On-Premise Server (홈 서버)                               │
-│  ┌──────────────────────────────────────────────────────────────────────────┐  │
-│  │                     Docker Compose Network                                │  │
-│  │                                                                           │  │
-│  │   ┌─────────────────┐                                                    │  │
-│  │   │ cloudflared     │◄──── Cloudflare Tunnel 연결                        │  │
-│  │   │ (tunnel)        │      외부 포트 노출 없음                            │  │
-│  │   └────────┬────────┘                                                    │  │
-│  │            │                                                              │  │
-│  │            ▼                                                              │  │
-│  │   ┌─────────────────┐                                                    │  │
-│  │   │     Nginx       │◄──── 리버스 프록시                                  │  │
-│  │   │  (nginx-hamalog)│      • 봇 차단 (User-Agent 필터링)                 │  │
-│  │   │    Port: 80     │      • Rate Limiting (2차)                         │  │
-│  │   │   (내부 전용)    │      • 보안 헤더 추가                              │  │
-│  │   └────────┬────────┘      • 악성 경로 차단                              │  │
-│  │            │                                                              │  │
-│  │            ▼                                                              │  │
-│  │   ┌─────────────────┐      ┌─────────────────┐   ┌─────────────────┐    │  │
-│  │   │  Spring Boot    │      │     Redis       │   │     MySQL       │    │  │
-│  │   │  (hamalog-app)  │◄────►│ (hamalog-redis) │   │ (mysql-hamalog) │    │  │
-│  │   │   Port: 8080    │      │   Port: 6379    │   │   Port: 3306    │    │  │
-│  │   │   (내부 전용)    │      │   (내부 전용)    │   │   (내부 전용)    │    │  │
-│  │   └────────┬────────┘      └─────────────────┘   └─────────────────┘    │  │
-│  │            │                        │                     │              │  │
-│  │            │                        ▼                     ▼              │  │
-│  │            │               ┌─────────────────┐   ┌─────────────────┐    │  │
-│  │            │               │   redis-data    │   │   mysql-data    │    │  │
-│  │            │               │    (Volume)     │   │    (Volume)     │    │  │
-│  │            │               └─────────────────┘   └─────────────────┘    │  │
-│  │            ▼                                                              │  │
-│  │   ┌─────────────────┐                                                    │  │
-│  │   │ hamalog-uploads │                                                    │  │
-│  │   │    (Volume)     │                                                    │  │
-│  │   └─────────────────┘                                                    │  │
-│  └──────────────────────────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────────────────────┘
+앱(iOS·Android) ── HTTPS api.hamalog.shop ──► Cloudflare (TLS·WAF·DDoS)
+                                                 │ Cloudflare Tunnel (서버 → 바깥 연결, 열린 웹 포트 없음)
+                                                 ▼
+AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docker compose, 프로젝트 hamalog)
+  ┌──────────────┐   ┌──────────────┐   ┌──────────────────────┐   ┌──────────────┐
+  │ cloudflared  │──►│ nginx :80    │──►│ app :8080            │──►│ mysql :3306  │ mysql-data
+  │ 2026.11.2    │   │ 1.30-alpine  │   │ Spring Boot (prod)   │   │ 8.4 LTS      │
+  └──────────────┘   │ 실제 IP 복원 │   │ Flyway + validate    │   └──────────────┘
+                     │ 요청 제한    │   │ uploads · app-logs   │──►┌──────────────┐
+                     └──────────────┘   └──────────────────────┘   │ redis :6379  │ redis-data
+                                                                    │ 7.4 (AOF)    │
+                                                                    └──────────────┘
+  매일 03:30 backup.sh → /opt/hamalog/backups (mysqldump + 업로드 이미지, 7일) · Lightsail 자동 스냅샷
 ```
 
----
+- 공개 포트 없음 (SSH 22 만 Lightsail 방화벽·ufw 에서 허용)
+- 비밀값은 서버 `/opt/hamalog/.env` 에만 (템플릿 `deploy/.env.example`), GitHub 에는 SSH 접속 정보만
 
-### CI/CD 파이프라인 (GitHub Actions)
+### CI/CD 파이프라인 (GitHub Actions, 호스티드 러너)
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                            GitHub Repository                                  │
-│                                                                               │
-│   main 브랜치 Push ─────────────────────────────────────────────────────►    │
-│                                                                               │
-└──────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                     Build Job (ubuntu-latest)                                 │
-│  ┌────────────────────────────────────────────────────────────────────────┐  │
-│  │  1. Checkout Repository                                                 │  │
-│  │  2. Setup Java 21 (Temurin)                                            │  │
-│  │  3. Gradle Build (./gradlew clean build -x test)                       │  │
-│  │  4. Docker Login (GHCR)                                                 │  │
-│  │  5. Docker Build & Push                                                 │  │
-│  │     └─► ghcr.io/daemin-kim/hamalog:latest                              │  │
-│  └────────────────────────────────────────────────────────────────────────┘  │
-└──────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                   Deploy Job (self-hosted runner)                             │
-│  ┌────────────────────────────────────────────────────────────────────────┐  │
-│  │  1. Generate docker-compose.prod.yml                                    │  │
-│  │  2. Inject GitHub Secrets (환경 변수)                                   │  │
-│  │  3. Cleanup existing containers                                         │  │
-│  │  4. Pull latest Docker image                                            │  │
-│  │  5. docker compose up -d                                                │  │
-│  │  6. Health Check (20회 재시도, 10초 간격)                               │  │
-│  │  7. Deployment verification                                             │  │
-│  └────────────────────────────────────────────────────────────────────────┘  │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+| 워크플로 | 트리거 | 하는 일 |
+|----------|--------|---------|
+| `ci.yml` | push·PR (main, develop) | Spotless · 테스트 + 커버리지 · 실제 MySQL 8.4 마이그레이션 검증 · 의존성 검사 · 아키텍처 테스트 · (PR) Docker 빌드 |
+| `deploy-main.yml` | main push · 수동 | 테스트 → bootJar → `ghcr.io/daemin-kim/hamalog-backend:{sha,latest}` → `deploy/` 서버 동기화(scp) → SSH 로 `deploy.sh <sha>` → 헬스체크, 실패 시 이전 태그로 자동 롤백. 수동 실행에 `image_tag` 를 주면 그 이미지로 롤백 |
 
-#### 배포 파이프라인 상세
+배포 Secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, (선택) `DEPLOY_SSH_FINGERPRINT` - [GITHUB-SECRETS-GUIDE](../internal/GITHUB-SECRETS-GUIDE.md)
 
-| 단계 | Job | Runner | 설명 |
-|------|-----|--------|------|
-| 1 | Build | `ubuntu-latest` | Gradle 빌드 및 Docker 이미지 생성 |
-| 2 | Push | `ubuntu-latest` | GHCR에 Docker 이미지 푸시 |
-| 3 | Deploy | `self-hosted` | On-Premise 서버에 컨테이너 배포 |
-| 4 | Verify | `self-hosted` | 헬스체크를 통한 배포 검증 |
+### 컨테이너 구성 (`deploy/docker-compose.yml`)
 
-#### 배포 관련 파일
+| 서비스 | 이미지 | 메모리 상한 | 헬스체크 | 볼륨 |
+|--------|--------|-------------|----------|------|
+| `cloudflared` | `cloudflare/cloudflared:2026.11.2` | 96M | - | - |
+| `nginx` | `nginx:1.30-alpine` | 64M | `/nginx-health` | `./nginx/default.conf` |
+| `app` | `ghcr.io/daemin-kim/hamalog-backend:${APP_IMAGE_TAG}` | 900M (힙 60%, SerialGC) | `/actuator/health` (start 180s) | `uploads`, `app-logs` |
+| `mysql` | `mysql:8.4` | 640M (buffer pool 256M) | `mysqladmin ping` (TCP) | `mysql-data`, `./mysql/conf.d` |
+| `redis` | `redis:7.4-alpine` | 160M (maxmemory 128mb, volatile-ttl) | `redis-cli ping` | `redis-data` |
 
-| 파일 | 위치 | 설명 |
-|------|------|------|
-| `deploy-main.yml` | `.github/workflows/` | GitHub Actions 워크플로우 정의 |
-| `deploy.sh` | `.github/scripts/` | 환경 설정 및 배포 스크립트 |
-| `verify-deployment.sh` | `.github/scripts/` | 배포 검증 스크립트 |
-| `setup-ssh-and-copy.sh` | `.github/scripts/` | SSH 설정 및 파일 복사 스크립트 |
+모든 서비스 `restart: unless-stopped`, 로그 json-file 10MB × 5.
 
----
+### Nginx (`deploy/nginx/default.conf`)
 
-### Docker 컨테이너 상세 구성
+- **실제 IP**: `CF-Connecting-IP` 를 Docker 내부 대역(cloudflared)에서만 믿고, 앱에는 `X-Forwarded-For` 를 그 IP 하나로 덮어써 넘긴다
+  (앱 `TrustedProxyService` 는 첫 번째 IP 를 쓰므로 클라이언트가 보낸 값이 남으면 위조된다)
+- **요청 제한**: 앱(Redis, 인증 분 5회·API 분 60회)보다 넉넉한 홍수 방지용 - 인증 30r/m(burst 20), API 20r/s(burst 40), IP 당 동시 연결 30
+- **업로드** 6MB (앱 multipart 5MB), health 외 `/actuator/*` 404, 스캐너 User-Agent·의심 경로 403
+- nginx 가 만드는 403·429·503 도 앱 표준 에러 형식(`code`·`message`)으로 응답
+- `upstream ... resolve` 로 앱 컨테이너를 다시 만들어 IP 가 바뀌어도 따라간다
 
-#### 컨테이너 정보
+### 개발 vs 운영
 
-| 컨테이너 | 이미지 | 포트 | 역할 | 의존성 |
-|----------|--------|------|------|--------|
-| `cloudflare-tunnel` | `cloudflare/cloudflared:latest` | 없음 (outbound only) | Cloudflare 터널 연결 | nginx |
-| `nginx-hamalog` | `nginx:alpine` | 80 (내부) | 리버스 프록시 | hamalog-app |
-| `hamalog-app` | `ghcr.io/daemin-kim/hamalog:latest` | 8080 (내부) | Spring Boot 앱 | mysql, redis |
-| `hamalog-redis` | `redis:7-alpine` | 6379 (내부) | 캐시/세션 저장소 | - |
-| `mysql-hamalog` | `mysql:8.0` | 3306 (내부) | 데이터베이스 | - |
-
-#### 컨테이너 리소스 제한
-
-| 컨테이너 | CPU 제한 | 메모리 제한 | CPU 예약 | 메모리 예약 |
-|----------|----------|-------------|----------|-------------|
-| `hamalog-app` | 2.0 cores | 1536MB | 0.5 cores | 512MB |
-
-#### 볼륨 구성
-
-| 볼륨 | 마운트 경로 | 용도 |
-|------|-------------|------|
-| `mysql-data` | `/var/lib/mysql` | MySQL 데이터 영구 저장 |
-| `redis-data` | `/data` | Redis AOF 영구 저장 |
-| `hamalog-uploads` | `/data/hamalog/images` | 업로드 파일 저장 |
-
-#### 헬스체크 설정
-
-| 컨테이너 | 엔드포인트 | 간격 | 타임아웃 | 시작 대기 | 재시도 |
-|----------|------------|------|----------|-----------|--------|
-| `hamalog-app` | `/actuator/health` | 30s | 10s | 60s | 3 |
-| `hamalog-redis` | `redis-cli ping` | 30s | 10s | - | 3 |
-| `mysql-hamalog` | `mysqladmin ping` | 30s | 10s | - | 3 |
-
----
-
-### Nginx 보안 설정
-
-#### Rate Limiting 구성
-
-| Zone | 제한 | Burst | 적용 대상 |
-|------|------|-------|-----------|
-| `api_limit` | 10 req/s | 20 | 일반 API 요청 |
-| `auth_limit` | 5 req/min | 3 | 인증 관련 엔드포인트 |
-| `conn_limit` | 20 connections | - | 동시 연결 수 |
-
-#### 차단 목록
-
-**악성 봇 User-Agent 차단:**
-```
-l9scan, leakix, zgrab, nuclei, nikto, sqlmap, masscan, nmap, 
-dirbuster, gobuster, wfuzz, burpsuite, acunetix, nessus, 
-censys, shodan, Cortex-Xpanse, cypex.ai
-```
-
-**악성 경로 차단:**
-```
-.env, .git, .svn, .DS_Store, wp-admin, wp-login, 
-phpmyadmin, *.php, *.asp, graphql, server-status
-```
-
-#### 보안 헤더
-
-| 헤더 | 값 | 설명 |
-|------|-----|------|
-| `X-Frame-Options` | DENY | 클릭재킹 방지 |
-| `X-Content-Type-Options` | nosniff | MIME 스니핑 방지 |
-| `X-XSS-Protection` | 1; mode=block | XSS 필터링 |
-| `Referrer-Policy` | strict-origin-when-cross-origin | 리퍼러 정책 |
-| `Permissions-Policy` | geolocation=(), microphone=(), camera=() | 권한 정책 |
-
----
-
-### Cloudflare Tunnel 구성
-
-#### Zero Trust 보안 모델
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    보안 레이어 구조                               │
-├─────────────────────────────────────────────────────────────────┤
-│ Layer 1: Cloudflare Edge                                         │
-│   • DDoS 공격 완화                                               │
-│   • SSL/TLS 암호화                                               │
-│   • WAF (웹 애플리케이션 방화벽)                                  │
-├─────────────────────────────────────────────────────────────────┤
-│ Layer 2: Cloudflare Tunnel                                       │
-│   • 외부 포트 노출 없음 (Zero Inbound Ports)                     │
-│   • 아웃바운드 전용 연결                                          │
-│   • IP 주소 비공개                                               │
-├─────────────────────────────────────────────────────────────────┤
-│ Layer 3: Nginx Reverse Proxy                                     │
-│   • Rate Limiting                                                │
-│   • 봇 차단                                                       │
-│   • 보안 헤더 주입                                               │
-├─────────────────────────────────────────────────────────────────┤
-│ Layer 4: Spring Security                                         │
-│   • JWT 인증                                                      │
-│   • CSRF 보호                                                    │
-│   • 리소스 소유권 검증                                           │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-#### Real IP 복원 설정
-
-Cloudflare를 통해 들어오는 요청에서 실제 클라이언트 IP를 복원합니다:
-
-| 설정 | 값 | 설명 |
-|------|-----|------|
-| `real_ip_header` | `CF-Connecting-IP` | Cloudflare 전용 헤더 |
-| `set_real_ip_from` | Cloudflare IPv4/IPv6 대역 | 신뢰할 수 있는 프록시 IP |
-| `real_ip_recursive` | on | 재귀적 IP 복원 |
-
----
-
-### 개발 vs 프로덕션 환경 비교
-
-| 구분 | 개발 환경 | 프로덕션 환경 |
-|------|-----------|---------------|
-| **구성 파일** | `docker-compose-dev.yml` | `docker-compose.yml` |
-| **Nginx** | ❌ 미사용 | ✅ 리버스 프록시 |
-| **Cloudflare Tunnel** | ❌ 미사용 | ✅ Zero Trust 터널 |
-| **포트 노출** | localhost 바인딩 | 내부 네트워크만 |
-| **SSL/TLS** | ❌ | ✅ (Cloudflare) |
-| **Rate Limiting** | ❌ | ✅ (Nginx + Spring) |
-| **봇 차단** | 선택적 비활성화 가능 | ✅ 활성화 |
-| **헬스체크** | 기본 | 상세 설정 |
-
----
-
-### 환경 변수 (GitHub Secrets)
-
-| 시크릿 | 필수 | 설명 | 예시 |
-|--------|------|------|------|
-| `MYSQL_ROOT_PASSWORD` | ✅ | MySQL root 비밀번호 | 강력한 비밀번호 |
-| `DB_NAME` | ✅ | 데이터베이스 이름 | `hamalog` |
-| `DB_USERNAME` | ✅ | DB 사용자 이름 | `hamalog_user` |
-| `DB_PASSWORD` | ✅ | DB 사용자 비밀번호 | 강력한 비밀번호 |
-| `JWT_SECRET` | ✅ | JWT 서명 키 (Base64) | `openssl rand -base64 32` |
-| `JWT_EXPIRY` | ✅ | Access Token 만료(ms) | `900000` (15분) |
-| `JWT_REFRESH_TOKEN_EXPIRY` | ✅ | Refresh Token 만료(ms) | `604800000` (7일) |
-| `HAMALOG_ENCRYPTION_KEY` | ✅ | 데이터 암호화 키 | `openssl rand -base64 32` |
-| `KAKAO_CLIENT_ID` | ✅ | 카카오 REST API 키 | 카카오 개발자 콘솔 |
-| `KAKAO_CLIENT_SECRET` | ✅ | 카카오 Client Secret | 카카오 개발자 콘솔 |
-| `KAKAO_REDIRECT_URI` | ✅ | OAuth2 콜백 URI | `https://api.hamalog.shop/...` |
-| `SPRING_DATA_REDIS_PASSWORD` | ✅ | Redis 비밀번호 | 강력한 비밀번호 |
-| `CLOUDFLARE_TUNNEL_TOKEN` | ✅ | Cloudflare Tunnel 토큰 | Zero Trust 대시보드 |
+| 구분 | 로컬 개발 | 운영 |
+|------|-----------|------|
+| 실행 | `./gradlew bootRun --args=--spring.profiles.active=local` (H2) 또는 `scripts/dev-up.sh` | `deploy/docker-compose.yml` |
+| DB 스키마 | H2 + `ddl-auto=update` | MySQL 8.4 + Flyway, `ddl-auto=validate` |
+| 프로파일 | `local` / `dev` | `prod` (`application-prod.properties`) |
+| 외부 노출 | localhost | Cloudflare Tunnel 만 |
+| 봇 차단 | 끔 | 켬 |
 
 ---
 
@@ -753,23 +550,15 @@ Cloudflare를 통해 들어오는 요청에서 실제 클라이언트 IP를 복�
 
 ### Dockerfile 구성
 
-```dockerfile
-FROM eclipse-temurin:21-jre-alpine
-
-# JVM 최적화 옵션
-ENV JAVA_OPTS="-XX:+UseContainerSupport \
-    -XX:MaxRAMPercentage=75.0 \
-    -XX:InitialRAMPercentage=50.0 \
-    -XX:+UseG1GC \
-    -XX:MaxGCPauseMillis=200"
-```
-
 | 설정 | 값 | 설명 |
 |------|-----|------|
-| Base Image | `eclipse-temurin:21-jre-alpine` | 경량 JRE 이미지 |
-| GC | G1GC | 짧은 GC 중단 시간 |
-| RAM 사용률 | 75% (Max), 50% (Initial) | 컨테이너 메모리 최적화 |
-| GC Pause | 200ms | 최대 GC 중단 시간 |
+| Base Image | `eclipse-temurin:21-jre-alpine` | 경량 JRE |
+| 실행 계정 | `hamalog` (uid 10001) | 비루트 |
+| 시작 | `exec java $JAVA_OPTS -jar` | java 가 PID 1 → SIGTERM 으로 graceful shutdown |
+| JVM 옵션 | compose 에서 지정 | `MaxRAMPercentage=60`, SerialGC, `MaxMetaspaceSize=256m`, `ExitOnOutOfMemoryError` |
+| 기본 환경 | `SPRING_PROFILES_ACTIVE=prod`, `TZ=Asia/Seoul` | |
+
+`build.gradle` 은 plain jar 를 만들지 않는다 (`build/libs` 에 실행 jar 하나 → `COPY build/libs/*.jar`).
 
 ---
 
@@ -853,10 +642,38 @@ src/test/java/com/Hamalog/
 | 1.3.0 | 2025-12-20 | - | 최종 명세 동기화 및 누락 클래스(MemberCacheService 등) 추가 |
 | 1.4.0 | 2026-01-03 | - | Redis Stream 메시지 큐 시스템 추가 |
 | 1.5.0 | 2026-01-12 | - | 프로젝트 구조 현행화 (Kotlin 소스, alert 패키지, 신규 Config 반영) |
+| 1.6.0 | 2026-11-29 | - | 서버 푸시(FCM)·Redis Stream 큐·알림 스케줄러 제거, 알림 설정을 기기 로컬 알림용으로 재구성 |
+| 1.7.0 | 2026-11-29 | - | 운영을 AWS Lightsail + GHCR + SSH 배포로 이전, Flyway 운영 적용, 실제 MySQL 마이그레이션 검증 추가 |
 
 ---
 
 ## 변경 이력 (Changelog)
+
+### v1.7.0 (2026-11-29) - Lightsail 배포, Flyway 운영 적용
+
+- 운영 서버: 홈 서버(Windows self-hosted 러너) → AWS Lightsail 서울 2 GB 한 대 + Cloudflare Tunnel
+- `deploy/` (compose·nginx·mysql 설정·배포/백업 스크립트), `scripts/server-bootstrap.sh`, `docs/deploy/DEPLOY.md` 추가.
+  루트 `docker-compose.yml`·`nginx-docker.conf`, `.github/scripts/`, `scripts/benchmark/` 제거
+- `application-prod.properties` 저장소에 추가: Flyway 켬, `ddl-auto=validate`, 필수 비밀값 기본값 없음
+- 실제 MySQL 8.4/8.0 검증(`scripts/verify-mysql-migrations.sh`, CI 잡)으로 찾은 스키마 불일치 수정 (V7·V8):
+  `medication_time.version`·`mood_diary.version` 누락, `side_effect_record.created_at` 초 단위 반올림, 미사용 `side_effect_degree` 삭제
+
+---
+
+### v1.6.0 (2026-11-29) - 서버 푸시 제거, 기기 로컬 알림 전환
+
+알림은 앱이 기기 로컬 알림(expo-notifications)으로 예약·발송하고 서버는 알림 설정만 저장한다 (ADR-0007 Superseded).
+
+**제거**
+- `service/notification/FcmPushService`, `NotificationSchedulerService`, `service/medication/MedicationReminderService`
+- `service/queue/**` (Redis Stream Producer/Consumer/Facade, `NotificationMessage`), `config/MessageQueueConfig`·`MessageQueueProperties`, `config/FirebaseConfig`
+- `domain/notification/FcmDeviceToken`·`DeviceType`·`NotificationType`, `repository/notification/FcmDeviceTokenRepository`, FCM 토큰 DTO 3개
+- `/notification/token`, `/notification/devices` API, CORS `X-FCM-Token` 헤더, `fcm_device_token` 테이블 (Flyway V18)
+
+**변경**
+- `NotificationSettings`: 복용 시간 알림 전체·리마인드(30분 뒤)·약 이름 보이기·일기/증상/수면 기록 알림(켜기 + 시각) (Flyway V19)
+
+---
 
 ### v1.5.0 (2026-01-12) - 프로젝트 구조 현행화
 

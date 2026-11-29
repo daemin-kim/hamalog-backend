@@ -7,10 +7,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.dto.auth.request.ConsentUpdateRequest;
 import com.Hamalog.dto.auth.request.PasswordChangeRequest;
 import com.Hamalog.dto.auth.request.ProfileUpdateRequest;
+import com.Hamalog.dto.auth.request.TermsAgreementRequest;
+import com.Hamalog.dto.auth.response.MemberConsentResponse;
 import com.Hamalog.dto.auth.response.MemberProfileResponse;
 import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.service.auth.MemberConsentService;
 import com.Hamalog.service.auth.MemberProfileService;
 import com.Hamalog.service.i18n.MessageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,6 +51,9 @@ class MemberControllerTest {
     @Mock
     private MessageService messageService;
 
+    @Mock
+    private MemberConsentService memberConsentService;
+
     @InjectMocks
     private MemberController memberController;
 
@@ -66,15 +73,20 @@ class MemberControllerTest {
         objectMapper = new ObjectMapper();
         objectMapper.findAndRegisterModules();
 
-        mockProfileResponse = new MemberProfileResponse(
-                1L,
-                "test@example.com",
-                "테스트 사용자",
-                "테스트닉네임",
-                "01012345678",
-                LocalDate.of(1990, 1, 1),
-                LocalDateTime.now()
-        );
+        mockProfileResponse = profileResponse("테스트 사용자", "테스트닉네임", "01012345678");
+    }
+
+    private static MemberProfileResponse profileResponse(String name, String nickName, String phoneNumber) {
+        Member member = Member.builder()
+                .memberId(1L)
+                .loginId("test@example.com")
+                .name(name)
+                .nickName(nickName)
+                .phoneNumber(phoneNumber)
+                .birth(LocalDate.of(1990, 1, 1))
+                .createdAt(LocalDateTime.now())
+                .build();
+        return MemberProfileResponse.from(member, MemberConsentResponse.from(null, "v2"));
     }
 
     private static class MockCustomUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
@@ -111,7 +123,8 @@ class MemberControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.memberId").value(1))
                     .andExpect(jsonPath("$.loginId").value("test@example.com"))
-                    .andExpect(jsonPath("$.name").value("테스트 사용자"));
+                    .andExpect(jsonPath("$.name").value("테스트 사용자"))
+                    .andExpect(jsonPath("$.accountType").value("EMAIL"));
 
             verify(memberProfileService).getProfile(1L);
         }
@@ -131,15 +144,7 @@ class MemberControllerTest {
                     null
             );
 
-            MemberProfileResponse updatedResponse = new MemberProfileResponse(
-                    1L,
-                    "test@example.com",
-                    "수정된 사용자",
-                    "수정닉네임",
-                    "01098765432",
-                    LocalDate.of(1990, 1, 1),
-                    LocalDateTime.now()
-            );
+            MemberProfileResponse updatedResponse = profileResponse("수정된 사용자", "수정닉네임", "01098765432");
 
             when(memberProfileService.updateProfile(eq(1L), any(ProfileUpdateRequest.class)))
                     .thenReturn(updatedResponse);
@@ -179,6 +184,62 @@ class MemberControllerTest {
                     .andExpect(status().isOk());
 
             verify(memberProfileService).changePassword(eq(1L), any(PasswordChangeRequest.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("약관 동의")
+    class AgreeTerms {
+
+        private final MemberConsentResponse agreed = new MemberConsentResponse(
+                "v2", LocalDateTime.of(2026, 11, 29, 10, 0), false, "v2", java.util.List.of(),
+                new MemberConsentResponse.OptionalConsents(
+                        new MemberConsentResponse.ConsentStatus(true, LocalDateTime.of(2026, 11, 29, 10, 0)),
+                        new MemberConsentResponse.ConsentStatus(false, null),
+                        new MemberConsentResponse.ConsentStatus(false, null)));
+
+        @Test
+        @DisplayName("성공: POST /member/terms 는 로그인한 회원의 동의를 기록하고 상태를 돌려준다")
+        void success() throws Exception {
+            when(memberConsentService.agreeTerms(eq(1L), any(TermsAgreementRequest.class))).thenReturn(agreed);
+
+            mockMvc.perform(post("/member/terms")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"required":{"ageOver14":true,"termsOfService":true,"privacyPolicy":true, "sensitiveInfo": true},
+                                     "optional":{"nightNotification":true,"marketing":false,"marketingThirdParty":false},
+                                     "version":"v2"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.termsVersion").value("v2"))
+                    .andExpect(jsonPath("$.termsConsentRequired").value(false))
+                    .andExpect(jsonPath("$.optionalConsents.nightNotification.agreed").value(true));
+        }
+
+        @Test
+        @DisplayName("실패: 필수 약관 하나라도 false 면 400, 서비스는 호출하지 않는다")
+        void requiredFalse_returns400() throws Exception {
+            mockMvc.perform(post("/member/terms")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"required":{"ageOver14":true,"termsOfService":false,"privacyPolicy":true, "sensitiveInfo": true},"version":"v2"}
+                                    """))
+                    .andExpect(status().isBadRequest());
+
+            verify(memberConsentService, never()).agreeTerms(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("성공: PUT /member/consents 로 선택 동의만 바꾼다")
+        void updateConsents() throws Exception {
+            when(memberConsentService.updateOptionalConsents(eq(1L), eq(new ConsentUpdateRequest(true, null, null))))
+                    .thenReturn(agreed);
+
+            mockMvc.perform(put("/member/consents")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"nightNotification\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.optionalConsents.nightNotification.agreedAt").exists());
         }
     }
 }

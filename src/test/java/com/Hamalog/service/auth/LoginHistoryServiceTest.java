@@ -1,7 +1,6 @@
 package com.Hamalog.service.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -10,14 +9,11 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.security.LoginHistory;
 import com.Hamalog.domain.security.LoginHistory.DeviceType;
 import com.Hamalog.domain.security.LoginHistory.LoginStatus;
-import com.Hamalog.dto.auth.response.ActiveSessionsResponse;
 import com.Hamalog.dto.auth.response.LoginHistoryListResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.security.LoginHistoryRepository;
+import com.Hamalog.security.LoginClient;
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,16 +21,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("LoginHistoryService 테스트")
 class LoginHistoryServiceTest {
+
+    private static final String IPHONE_SAFARI =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 "
+                    + "(KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
 
     @Mock
     private LoginHistoryRepository loginHistoryRepository;
@@ -42,68 +42,14 @@ class LoginHistoryServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
-    @InjectMocks
     private LoginHistoryService loginHistoryService;
 
-    private Member mockMember;
-    private LoginHistory mockLoginHistory;
+    private Member member;
 
     @BeforeEach
     void setUp() {
-        // Mock Member 설정
-        mockMember = mock(Member.class);
-        lenient().when(mockMember.getMemberId()).thenReturn(1L);
-        lenient().when(mockMember.getLoginId()).thenReturn("test@example.com");
-
-        // Mock LoginHistory 설정
-        mockLoginHistory = mock(LoginHistory.class);
-        lenient().when(mockLoginHistory.getLoginHistoryId()).thenReturn(1L);
-        lenient().when(mockLoginHistory.getMember()).thenReturn(mockMember);
-        lenient().when(mockLoginHistory.getSessionId()).thenReturn("test-session-id");
-        lenient().when(mockLoginHistory.getIpAddress()).thenReturn("127.0.0.1");
-        lenient().when(mockLoginHistory.getUserAgent()).thenReturn("Mozilla/5.0");
-        lenient().when(mockLoginHistory.getDeviceType()).thenReturn(DeviceType.DESKTOP);
-        lenient().when(mockLoginHistory.getLoginStatus()).thenReturn(LoginStatus.SUCCESS);
-        lenient().when(mockLoginHistory.getLoginTime()).thenReturn(LocalDateTime.now());
-    }
-
-    @Nested
-    @DisplayName("로그인 성공 기록")
-    class RecordLoginSuccess {
-
-        @Test
-        @DisplayName("성공: 로그인 성공 기록 저장")
-        void success() {
-            // given
-            Long memberId = 1L;
-            String ipAddress = "192.168.1.1";
-            String userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
-
-            when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-            when(loginHistoryRepository.save(any(LoginHistory.class))).thenReturn(mockLoginHistory);
-
-            // when
-            String sessionId = loginHistoryService.recordLoginSuccess(memberId, ipAddress, userAgent);
-
-            // then
-            assertThat(sessionId).isNotNull();
-            verify(loginHistoryRepository).save(any(LoginHistory.class));
-        }
-
-        @Test
-        @DisplayName("실패: 존재하지 않는 회원")
-        void fail_memberNotFound() {
-            // given
-            Long memberId = 999L;
-
-            when(memberRepository.findById(memberId)).thenReturn(Optional.empty());
-
-            // when & then
-            assertThatThrownBy(() ->
-                loginHistoryService.recordLoginSuccess(memberId, "127.0.0.1", "Mozilla/5.0"))
-                    .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
-        }
+        loginHistoryService = new LoginHistoryService(loginHistoryRepository, memberRepository, 90);
+        member = Member.builder().memberId(1L).loginId("test@example.com").build();
     }
 
     @Nested
@@ -111,203 +57,101 @@ class LoginHistoryServiceTest {
     class RecordLoginFailure {
 
         @Test
-        @DisplayName("성공: 로그인 실패 기록 저장")
+        @DisplayName("성공: 비밀번호가 틀리면 기기 이름과 함께 실패 기록을 남긴다 (세션 없음)")
         void success() {
-            // given
-            Long memberId = 1L;
-            String ipAddress = "192.168.1.1";
-            String userAgent = "Mozilla/5.0";
-            String failureReason = "비밀번호 불일치";
+            when(memberRepository.findByLoginId("test@example.com")).thenReturn(Optional.of(member));
 
-            when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
+            loginHistoryService.recordLoginFailure("test@example.com",
+                    new LoginClient("192.168.1.1", IPHONE_SAFARI, null), "BAD_CREDENTIALS");
 
-            // when
-            loginHistoryService.recordLoginFailure(memberId, ipAddress, userAgent, failureReason);
-
-            // then
-            verify(loginHistoryRepository).save(any(LoginHistory.class));
+            ArgumentCaptor<LoginHistory> captor = ArgumentCaptor.forClass(LoginHistory.class);
+            verify(loginHistoryRepository).save(captor.capture());
+            LoginHistory saved = captor.getValue();
+            assertThat(saved.getLoginStatus()).isEqualTo(LoginStatus.FAILED);
+            assertThat(saved.getFailureReason()).isEqualTo("BAD_CREDENTIALS");
+            assertThat(saved.getSessionId()).isNull();
+            assertThat(saved.getIsActive()).isFalse();
+            assertThat(saved.getDeviceName()).isEqualTo("Safari · iPhone");
+            assertThat(saved.getDeviceType()).isEqualTo(DeviceType.MOBILE);
         }
 
         @Test
-        @DisplayName("경고: 존재하지 않는 회원은 기록 생략")
-        void skip_unknownMember() {
-            // given
-            Long memberId = 999L;
+        @DisplayName("없는 이메일은 기록하지 않는다")
+        void unknownLoginId() {
+            when(memberRepository.findByLoginId("nobody@example.com")).thenReturn(Optional.empty());
 
-            when(memberRepository.findById(memberId)).thenReturn(Optional.empty());
+            loginHistoryService.recordLoginFailure("nobody@example.com", LoginClient.UNKNOWN, "BAD_CREDENTIALS");
 
-            // when
-            loginHistoryService.recordLoginFailure(memberId, "127.0.0.1", "Mozilla/5.0", "이유");
-
-            // then
             verify(loginHistoryRepository, never()).save(any());
         }
     }
 
     @Nested
-    @DisplayName("로그인 이력 조회")
+    @DisplayName("로그인 기록 조회")
     class GetLoginHistory {
 
         @Test
-        @DisplayName("성공: 페이지네이션으로 이력 조회")
+        @DisplayName("성공: 보관 기간(90일) 안의 기록과 최근 7일 실패 횟수를 준다")
         void success() {
-            // given
-            Long memberId = 1L;
-            int page = 0;
-            int size = 10;
+            LoginHistory history = LoginHistory.builder()
+                    .member(member).ipAddress("127.0.0.1").userAgent(IPHONE_SAFARI)
+                    .loginStatus(LoginStatus.FAILED).build();
+            when(loginHistoryRepository
+                    .findByMember_MemberIdAndLoginTimeGreaterThanEqualOrderByLoginTimeDescLoginHistoryIdDesc(
+                            eq(1L), any(LocalDateTime.class), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(history), PageRequest.of(0, 20), 1));
+            when(loginHistoryRepository.countByStatusSince(eq(1L), eq(LoginStatus.FAILED), any(LocalDateTime.class)))
+                    .thenReturn(4L);
 
-            Page<LoginHistory> historyPage = new PageImpl<>(
-                    Arrays.asList(mockLoginHistory),
-                    PageRequest.of(page, size),
-                    1
-            );
+            LoginHistoryListResponse response = loginHistoryService.getLoginHistory(1L, 0, 20);
 
-            when(loginHistoryRepository.findByMember_MemberIdOrderByLoginTimeDesc(eq(memberId), any()))
-                    .thenReturn(historyPage);
+            assertThat(response.histories()).hasSize(1);
+            assertThat(response.histories().get(0).loginStatus()).isEqualTo("FAILED");
+            // 저장된 기기 이름이 없던 행은 User-Agent 로 만든다
+            assertThat(response.histories().get(0).deviceName()).isEqualTo("Safari · iPhone");
+            assertThat(response.recentFailedCount()).isEqualTo(4L);
+            assertThat(response.retentionDays()).isEqualTo(90);
 
-            // when
-            LoginHistoryListResponse result = loginHistoryService.getLoginHistory(memberId, page, size);
-
-            // then
-            assertThat(result.totalElements()).isEqualTo(1);
-            assertThat(result.histories()).hasSize(1);
+            ArgumentCaptor<LocalDateTime> since = ArgumentCaptor.forClass(LocalDateTime.class);
+            verify(loginHistoryRepository).countByStatusSince(eq(1L), eq(LoginStatus.FAILED), since.capture());
+            assertThat(since.getValue()).isBetween(LocalDateTime.now().minusDays(7).minusMinutes(1),
+                    LocalDateTime.now().minusDays(7).plusMinutes(1));
         }
 
         @Test
-        @DisplayName("성공: 최대 사이즈 제한 적용")
-        void success_sizeLimit() {
-            // given
-            Long memberId = 1L;
-            int page = 0;
-            int size = 200; // 100 초과
+        @DisplayName("페이지 크기는 1~100 으로 맞춘다")
+        void pageSizeClamped() {
+            when(loginHistoryRepository
+                    .findByMember_MemberIdAndLoginTimeGreaterThanEqualOrderByLoginTimeDescLoginHistoryIdDesc(
+                            eq(1L), any(LocalDateTime.class), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of()));
 
-            Page<LoginHistory> historyPage = new PageImpl<>(
-                    List.of(mockLoginHistory),
-                    PageRequest.of(page, 100),
-                    1
-            );
+            loginHistoryService.getLoginHistory(1L, 0, 500);
 
-            when(loginHistoryRepository.findByMember_MemberIdOrderByLoginTimeDesc(eq(memberId), any()))
-                    .thenReturn(historyPage);
-
-            // when
-            LoginHistoryListResponse result = loginHistoryService.getLoginHistory(memberId, page, size);
-
-            // then
-            assertThat(result).isNotNull();
-            verify(loginHistoryRepository).findByMember_MemberIdOrderByLoginTimeDesc(
-                    eq(memberId),
-                    eq(PageRequest.of(0, 100))
-            );
+            ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+            verify(loginHistoryRepository)
+                    .findByMember_MemberIdAndLoginTimeGreaterThanEqualOrderByLoginTimeDescLoginHistoryIdDesc(
+                            eq(1L), any(LocalDateTime.class), pageable.capture());
+            assertThat(pageable.getValue().getPageSize()).isEqualTo(100);
         }
     }
 
     @Nested
-    @DisplayName("활성 세션 조회")
-    class GetActiveSessions {
+    @DisplayName("보관 기간 정리")
+    class PurgeExpiredHistory {
 
         @Test
-        @DisplayName("성공: 활성 세션 목록 조회")
-        void success() {
-            // given
-            Long memberId = 1L;
-            String currentSessionId = "test-session-id";
-
-            when(loginHistoryRepository.findActiveSessionsByMemberId(memberId))
-                    .thenReturn(Arrays.asList(mockLoginHistory));
-
-            // when
-            ActiveSessionsResponse result = loginHistoryService.getActiveSessions(memberId, currentSessionId);
-
-            // then
-            assertThat(result.totalActiveSessions()).isEqualTo(1);
-            assertThat(result.sessions().get(0).isCurrentSession()).isTrue();
-        }
-
-        @Test
-        @DisplayName("성공: 활성 세션 없음")
-        void success_noActiveSessions() {
-            // given
-            Long memberId = 1L;
-
-            when(loginHistoryRepository.findActiveSessionsByMemberId(memberId))
-                    .thenReturn(List.of());
-
-            // when
-            ActiveSessionsResponse result = loginHistoryService.getActiveSessions(memberId, "any-session");
-
-            // then
-            assertThat(result.totalActiveSessions()).isEqualTo(0);
-            assertThat(result.sessions()).isEmpty();
-        }
-    }
-
-    @Nested
-    @DisplayName("세션 종료")
-    class TerminateSession {
-
-        @Test
-        @DisplayName("성공: 특정 세션 종료")
-        void success_terminateSession() {
-            // given
-            Long memberId = 1L;
-            String sessionId = "test-session-id";
-
-            when(loginHistoryRepository.findBySessionIdAndMember_MemberId(sessionId, memberId))
-                    .thenReturn(Optional.of(mockLoginHistory));
-
-            // when
-            loginHistoryService.terminateSession(memberId, sessionId);
-
-            // then
-            verify(mockLoginHistory).deactivateSession();
-        }
-
-        @Test
-        @DisplayName("실패: 존재하지 않는 세션")
-        void fail_sessionNotFound() {
-            // given
-            Long memberId = 1L;
-            String sessionId = "invalid-session";
-
-            when(loginHistoryRepository.findBySessionIdAndMember_MemberId(sessionId, memberId))
-                    .thenReturn(Optional.empty());
-
-            // when & then
-            assertThatThrownBy(() -> loginHistoryService.terminateSession(memberId, sessionId))
-                    .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_TOKEN);
-        }
-
-        @Test
-        @DisplayName("성공: 모든 세션 종료")
-        void success_terminateAllSessions() {
-            // given
-            Long memberId = 1L;
-
-            when(loginHistoryRepository.deactivateAllSessionsByMemberId(eq(memberId), any()))
+        @DisplayName("90일 지난 기록을 지운다 (살아 있는 세션 조건은 쿼리가 거른다)")
+        void purge() {
+            when(loginHistoryRepository.deleteExpiredHistory(any(LocalDateTime.class), any(LocalDateTime.class)))
                     .thenReturn(3);
 
-            // when
-            loginHistoryService.terminateAllSessions(memberId);
+            int deleted = loginHistoryService.purgeExpiredHistory();
 
-            // then
-            verify(loginHistoryRepository).deactivateAllSessionsByMemberId(eq(memberId), any());
-        }
-
-        @Test
-        @DisplayName("성공: 세션 ID로 세션 종료")
-        void success_terminateSessionById() {
-            // given
-            String sessionId = "test-session-id";
-
-            when(loginHistoryRepository.deactivateSession(eq(sessionId), any())).thenReturn(1);
-
-            // when
-            loginHistoryService.terminateSessionById(sessionId);
-
-            // then
-            verify(loginHistoryRepository).deactivateSession(eq(sessionId), any());
+            assertThat(deleted).isEqualTo(3);
+            ArgumentCaptor<LocalDateTime> before = ArgumentCaptor.forClass(LocalDateTime.class);
+            verify(loginHistoryRepository).deleteExpiredHistory(before.capture(), any(LocalDateTime.class));
+            assertThat(before.getValue()).isBefore(LocalDateTime.now().minusDays(89));
         }
     }
 }

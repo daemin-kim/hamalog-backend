@@ -1,9 +1,8 @@
 package com.Hamalog.dto.auth.request;
 
+import com.Hamalog.validation.ValidPassword;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 
 @Schema(description = "비밀번호 변경 요청")
 public record PasswordChangeRequest(
@@ -12,12 +11,8 @@ public record PasswordChangeRequest(
         String currentPassword,
 
         @NotBlank(message = "{password.new.notBlank}")
-        @Size(min = 8, max = 20, message = "{password.new.size}")
-        @Pattern(
-                regexp = "^(?=.*[A-Za-z])(?=.*\\d)(?=.*[@$!%*#?&])[A-Za-z\\d@$!%*#?&]{8,20}$",
-                message = "{password.new.pattern}"
-        )
-        @Schema(description = "새 비밀번호 (영문+숫자+특수문자 8-20자)", example = "newPassword123!", requiredMode = Schema.RequiredMode.REQUIRED)
+        @ValidPassword
+        @Schema(description = "새 비밀번호 (영문·숫자·특수문자 각 1자 이상, 8~20자 — 회원가입과 같은 규칙)", example = "newPassword123!", requiredMode = Schema.RequiredMode.REQUIRED)
         String newPassword,
 
         @NotBlank(message = "{password.confirm.notBlank}")

@@ -8,6 +8,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 인증/인가 E2E 통합 테스트
@@ -100,6 +102,38 @@ class AuthE2ETest extends BaseE2ETest {
             mockMvc.perform(get("/member/profile")
                     .header("Authorization", "Bearer invalid-token"))
                 .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Nested
+    @DisplayName("시나리오 3: 이메일 가입 여부 확인 (2단계 로그인)")
+    class CheckEmail {
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("가입된 이메일은 exists=true, 없는 이메일은 false, 인증 없이 호출 가능")
+        void checkEmailWithoutTestTransaction() throws Exception {
+            mockMvc.perform(post("/auth/check-email")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"loginId\":\"" + testLoginId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exists").value(true));
+
+            mockMvc.perform(post("/auth/check-email")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"loginId\":\"nobody-" + testLoginId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exists").value(false));
+        }
+
+        @Test
+        @DisplayName("이메일 형식이 아니면 400")
+        void invalidEmail() throws Exception {
+            mockMvc.perform(post("/auth/check-email")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"loginId\":\"hamalog\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.violations.loginId").exists());
         }
     }
 }

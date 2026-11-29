@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.Hamalog.dto.auth.request.LoginRequest;
 import com.Hamalog.dto.auth.request.SignupRequest;
+import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
+import com.Hamalog.dto.auth.response.EmailCheckResponse;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.handler.ExceptionHandlerUtils;
 import com.Hamalog.handler.GlobalExceptionHandler;
@@ -107,11 +109,12 @@ class AuthControllerTest {
 
         signupRequest = new SignupRequest(
                 "test@example.com",
-                "password123",
+                "Password123!",
                 "테스트유저",
                 "테스터",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
         );
 
         loginRequest = new LoginRequest("test@example.com", "password123");
@@ -139,11 +142,12 @@ class AuthControllerTest {
         // Given - 빈 이메일로 유효하지 않은 요청 생성
         SignupRequest invalidRequest = new SignupRequest(
                 "", // 빈 이메일
-                "password123",
+                "Password123!",
                 "테스트유저",
                 "테스터",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
         );
 
         // When & Then
@@ -153,6 +157,30 @@ class AuthControllerTest {
                 .andExpect(status().isBadRequest());
 
         verify(memberRegistrationService, never()).registerMember(any(SignupRequest.class));
+    }
+
+    @Test
+    @DisplayName("이메일 가입 여부 확인 - 가입된 이메일이면 exists=true")
+    void checkEmail_Exists() throws Exception {
+        given(memberRegistrationService.checkLoginIdExists("test@example.com"))
+                .willReturn(new EmailCheckResponse(true));
+
+        mockMvc.perform(post("/auth/check-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginId\":\"test@example.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exists").value(true));
+    }
+
+    @Test
+    @DisplayName("이메일 가입 여부 확인 - 이메일 형식이 아니면 400")
+    void checkEmail_InvalidFormat() throws Exception {
+        mockMvc.perform(post("/auth/check-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginId\":\"not-an-email\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(memberRegistrationService, never()).checkLoginIdExists(anyString());
     }
 
     @Test

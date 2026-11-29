@@ -188,6 +188,13 @@ public class MedicationRecordController {
             @Valid @RequestBody MedicationRecordBatchCreateRequest request,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
+        // 일괄 API 는 단건과 달리 애스펙트 소유권 검사가 없어, 모든 대상 스케줄이 본인 것인지 직접 확인한다
+        String loginId = userDetails.getUsername();
+        boolean allOwned = request.records().stream()
+                .allMatch(item -> medicationRecordService.isOwnerOfSchedule(item.medicationScheduleId(), loginId));
+        if (!allOwned) {
+            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+        }
         List<MedicationRecord> createdRecords = medicationRecordService.createMedicationRecordsBatch(request.records());
         List<MedicationRecordResponse> responses = createdRecords.stream()
                 .map(MedicationRecordResponse::from)
@@ -211,6 +218,12 @@ public class MedicationRecordController {
             @Valid @RequestBody MedicationRecordBatchUpdateRequest request,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
+        String loginId = userDetails.getUsername();
+        boolean allOwned = request.records().stream()
+                .allMatch(item -> medicationRecordService.isOwnerOfRecord(item.medicationRecordId(), loginId));
+        if (!allOwned) {
+            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+        }
         List<MedicationRecord> updatedRecords = medicationRecordService.updateMedicationRecordsBatch(request.records());
         List<MedicationRecordResponse> responses = updatedRecords.stream()
                 .map(MedicationRecordResponse::from)

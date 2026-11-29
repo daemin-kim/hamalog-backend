@@ -43,7 +43,8 @@ public class MoodDiaryController {
     private final MoodDiaryStatsService moodDiaryStatsService;
 
     @Operation(summary = "마음 일기 생성",
-            description = "하루에 1번 작성 가능한 마음 일기를 생성합니다. 템플릿 형식 또는 자유 형식 중 선택 가능합니다.")
+            description = "하루에 1번 작성 가능한 마음 일기를 생성합니다. 템플릿 형식 또는 자유 형식 중 선택 가능합니다. "
+                    + "오늘 날짜 일기면 '기분 기록' 미션 코인을 지급하고 rewards 에 담습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "마음 일기 생성 성공",
                     content = @Content(mediaType = "application/json",

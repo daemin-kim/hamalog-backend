@@ -20,15 +20,12 @@ flowchart LR
 (Spring Boot)]
     DB[(MySQL)]
     Cache[(Redis Cache)]
-    MQ[(Redis Stream)]
-    FCM[FCM Push]
     CF[Cloudflare Tunnel]
     Nginx[Nginx]
 
     Client --> CF --> Nginx --> API
     API --> DB
     API --> Cache
-    API --> MQ --> FCM
 ```
 
 - 인프라/배포 상세: `docs/shared/Project-Structure.md`
@@ -48,7 +45,6 @@ flowchart TB
         DTO[DTO / Mapper]
         Security[Security / AOP]
         CacheLayer[Cache Layer]
-        Queue[Redis Stream Producer/Consumer]
     end
 
     Controller --> Service
@@ -56,13 +52,11 @@ flowchart TB
     Repository --> Domain
     Service --> DTO
     Service --> CacheLayer
-    Service --> Queue
     Security -.-> Controller
     Security -.-> Service
 
     Repository --> DB[(MySQL)]
     CacheLayer --> Cache[(Redis)]
-    Queue --> MQ[(Redis Stream)]
 ```
 
 - 레이어 규칙: `docs/internal/CODING-CONVENTIONS.md`
@@ -98,19 +92,22 @@ sequenceDiagram
 - 예외 처리: `docs/internal/patterns/ERROR-HANDLING.md`
 - 캐싱: `docs/internal/patterns/CACHING-PATTERNS.md`
 
-### 4.2 알림 비동기 흐름
+### 4.2 알림 흐름
 
 ```mermaid
 flowchart LR
-    Service[알림 트리거 서비스]
-    Stream[(Redis Stream)]
-    Consumer[알림 Consumer]
-    FCM[FCM Push]
+    App[앱]
+    Local["기기 로컬 알림 (expo-notifications)"]
+    API[Hamalog API]
+    DB[(MySQL)]
 
-    Service --> Stream --> Consumer --> FCM
+    App -->|예약·발송| Local
+    App -->|설정 조회·저장| API --> DB
 ```
 
-- 메시지 큐 패턴: `docs/internal/patterns/MESSAGE-QUEUE-PATTERNS.md`
+- 알림은 앱이 기기 로컬 알림으로 예약·발송합니다. 서버는 푸시를 보내지 않습니다.
+- 서버는 여러 기기가 같은 설정을 쓰도록 알림 설정(`GET/PUT /notification/settings`)만 저장합니다.
+- 서버 푸시(FCM)·Redis Stream 큐는 2026-11-29에 제거됨 (ADR-0007 Superseded)
 
 ---
 
@@ -131,7 +128,7 @@ flowchart LR
 - **마음 일기**: 일기 CRUD, 캘린더/통계
 - **부작용 기록**: 부작용 및 기록, 조회/통계
 - **회원/보안**: 인증/인가, 토큰, 로그인 이력
-- **알림**: FCM, Redis Stream 기반 비동기 처리
+- **알림**: 앱 기기 로컬 알림, 서버는 설정 동기화만
 
 상세 API는 `docs/shared/API-specification.md`를 참고하세요.
 
@@ -143,8 +140,8 @@ flowchart LR
   - 상세: `docs/internal/patterns/SECURITY-PATTERNS.md`
 - **운영**: Docker, Nginx, Cloudflare Tunnel
   - 상세: `docs/shared/Project-Structure.md`
-- **성능**: N+1 방지, 캐싱 전략, Redis Stream 비동기화
-  - 상세: `docs/internal/patterns/JPA-PERFORMANCE.md`, `docs/internal/patterns/CACHING-PATTERNS.md`, `docs/internal/patterns/MESSAGE-QUEUE-PATTERNS.md`
+- **성능**: N+1 방지, 캐싱 전략
+  - 상세: `docs/internal/patterns/JPA-PERFORMANCE.md`, `docs/internal/patterns/CACHING-PATTERNS.md`
 
 ---
 
@@ -196,7 +193,7 @@ flowchart LR
 | `docs/internal/adr/0004-domain-event-pattern.md` | Domain Event 패턴 |
 | `docs/internal/adr/0005-redis-cache-strategy.md` | Redis 캐시 전략 |
 | `docs/internal/adr/0006-sensitive-data-encryption.md` | 민감 데이터 암호화 |
-| `docs/internal/adr/0007-message-queue-redis-stream.md` | Redis Stream 메시지 큐 |
+| `docs/internal/adr/0007-message-queue-redis-stream.md` | Redis Stream 메시지 큐 (Superseded, 2026-11-29) |
 
 ### 8.5 `internal/patterns/` (선언적 패턴)
 
@@ -207,7 +204,6 @@ flowchart LR
 | `docs/internal/patterns/SECURITY-PATTERNS.md` | 보안 패턴 |
 | `docs/internal/patterns/CACHING-PATTERNS.md` | 캐싱 패턴 |
 | `docs/internal/patterns/JPA-PERFORMANCE.md` | JPA 성능 최적화 |
-| `docs/internal/patterns/MESSAGE-QUEUE-PATTERNS.md` | 메시지 큐 패턴 |
 
 ### 8.6 성능/벤치마크 문서
 
@@ -228,7 +224,7 @@ flowchart LR
 | `docs/portfolio/03-jpa-n-plus-one.md` | 쿼리 최적화 |
 | `docs/portfolio/04-sensitive-data-encryption.md` | 민감 데이터 암호화 |
 | `docs/portfolio/05-optimistic-locking.md` | 낙관적 락 |
-| `docs/portfolio/06-redis-stream-queue.md` | Redis Stream 큐 |
+| `docs/portfolio/06-redis-stream-queue.md` | Redis Stream 큐 (제거됨) |
 | `docs/portfolio/07-redis-cache-consistency.md` | 캐시 정합성 |
 | `docs/portfolio/08-rate-limiting.md` | 요청 제한 |
 | `docs/portfolio/09-archunit-architecture-test.md` | 아키텍처 테스트 |
@@ -269,3 +265,4 @@ flowchart LR
 ## 11. 변경 이력
 
 - 2026-01-29: 내부 종합 가이드 최초 작성
+- 2026-11-29: 서버 푸시(FCM)·Redis Stream 큐 제거 반영 (알림은 앱 기기 로컬 알림, 서버는 설정 동기화만)

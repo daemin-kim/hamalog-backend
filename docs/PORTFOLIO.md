@@ -105,13 +105,15 @@
 
 > Redis Stream 기반 비동기 메시지 큐, FCM 푸시 알림
 
+> 2026-11-29: 알림을 앱의 기기 로컬 알림으로 바꾸면서 서버 푸시(FCM)·Redis Stream 큐는 제거됨 (ADR-0007 Superseded)
+
 | 기능 | 구현 내용 |
 |------|----------|
-| 메시지 큐 | Redis Stream Producer/Consumer 패턴 |
-| FCM 연동 | Firebase Cloud Messaging 푸시 알림 |
-| 재시도/DLQ | 3회 재시도 후 Dead Letter Queue 적재 |
-| Discord 알림 | DLQ 발생 시 운영팀 Webhook 알림 |
-| 알림 설정 | 복약 알림, 일기 알림, 방해 금지 시간 |
+| 메시지 큐 | Redis Stream Producer/Consumer 패턴 (제거됨) |
+| FCM 연동 | Firebase Cloud Messaging 푸시 알림 (제거됨) |
+| 재시도/DLQ | 3회 재시도 후 Dead Letter Queue 적재 (제거됨) |
+| Discord 알림 | DLQ 발생 시 운영팀 Webhook 알림 (제거됨) |
+| 알림 설정 | 복약 알림, 일기 알림, 방해 금지 시간 (방해 금지는 제거됨) |
 
 ### 2.6 데이터 내보내기
 
@@ -330,6 +332,8 @@ public void updateRecord(UpdateRequest request) {
 
 ### 3.6 알림 발송의 응답 시간 영향
 
+> 2026-11-29: 알림을 앱의 기기 로컬 알림으로 바꾸면서 서버 푸시(FCM)·Redis Stream 큐는 제거됨 (ADR-0007 Superseded)
+
 #### 🔴 문제 상황
 FCM 푸시 알림을 동기로 발송하면 외부 API 호출로 인해 API 응답 시간이 증가합니다 (평균 200~500ms 추가).
 
@@ -516,7 +520,7 @@ static final ArchRule service_should_not_depend_on_controller =
 | 부작용 (`/side-effect`) | 5개 | CRUD, 캐시 |
 | 마음 일기 (`/mood-diary`) | 9개 | CRUD, 통계, 캘린더 |
 | 내보내기 (`/export`) | 3개 | JSON, CSV |
-| 알림 (`/notification`) | 6개 | 설정, FCM 토큰 |
+| 알림 (`/notification`) | 2개 | 설정 (FCM 토큰 API 4개는 제거됨) |
 
 ### 5.3 문서화 현황
 

@@ -30,6 +30,11 @@ public final class ApiVersion {
     public static final String MEDICATION_RECORD = "/medication-record";
 
     /**
+     * 복용 회차 API 경로
+     */
+    public static final String MEDICATION_DOSE = "/medication-doses";
+
+    /**
      * 마음 일기 API 경로
      */
     public static final String MOOD_DIARY = "/mood-diary";
@@ -38,6 +43,11 @@ public final class ApiVersion {
      * 부작용 API 경로
      */
     public static final String SIDE_EFFECT = "/side-effect";
+
+    /**
+     * 수면 기록 API 경로
+     */
+    public static final String SLEEP_RECORD = "/sleep-record";
 
     /**
      * OAuth2 API 경로
@@ -68,4 +78,9 @@ public final class ApiVersion {
      * 알림 설정 API 경로
      */
     public static final String NOTIFICATION = "/notification";
+
+    /**
+     * 하마씨 꾸미기 · 코인 · 미션 API 경로
+     */
+    public static final String HAMA = "/hama";
 }

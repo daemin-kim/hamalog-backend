@@ -1,6 +1,8 @@
 package com.Hamalog.domain.medication;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -22,15 +24,60 @@ public class MedicationTime {
     @Column(name = "take_time", nullable = false)
     private LocalTime takeTime;
 
+    /**
+     * 삭제 시각 (soft delete)
+     * 삭제 이후 예정 회차는 만들지 않고, 삭제 전 회차와 그 복약 기록·통계는 그대로 보존한다.
+     */
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     @Version
     private Long version;
+
+    /**
+     * 이 복용 시각이 적용되기 시작하는 논리적 날짜. null 이면 스케줄 시작일부터 적용(기존 데이터).
+     * 복용 중에 시각을 새로 추가해도 지난 날짜가 '놓친 회차'로 생기지 않게 한다.
+     */
+    @Column(name = "effective_from")
+    private LocalDate effectiveFrom;
 
     public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime) {
         this.medicationSchedule = medicationSchedule;
         this.takeTime = takeTime;
     }
 
+    public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime, LocalDate effectiveFrom) {
+        this(medicationSchedule, takeTime);
+        this.effectiveFrom = effectiveFrom;
+    }
+
+    /** 논리적 날짜에 이 복용 시각이 적용되는지 */
+    public boolean isEffectiveOn(LocalDate logicalDate) {
+        return this.effectiveFrom == null || !logicalDate.isBefore(this.effectiveFrom);
+    }
+
     public void updateTime(LocalTime takeTime) {
         this.takeTime = takeTime;
+    }
+
+    /**
+     * 복용 시간 삭제 (soft delete). 이미 삭제된 경우 처음 삭제 시각을 유지한다.
+     */
+    public void delete(LocalDateTime deletedAt) {
+        if (this.deletedAt == null) {
+            this.deletedAt = deletedAt;
+        }
+    }
+
+    public boolean isDeleted() {
+        return this.deletedAt != null;
+    }
+
+    /**
+     * 주어진 일시에 이미 삭제된 상태인지 확인
+     * 예정 일시가 삭제 시각 이후인 회차는 존재하지 않는 회차로 본다.
+     */
+    public boolean isDeletedAt(LocalDateTime dateTime) {
+        return this.deletedAt != null && !dateTime.isBefore(this.deletedAt);
     }
 }

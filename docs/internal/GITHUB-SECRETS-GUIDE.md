@@ -1,167 +1,76 @@
 # GitHub Secrets 설정 가이드
 
-> **목적**: GitHub Actions CI/CD 및 프로덕션 배포에 필요한 환경변수 설정
-> 
+> **목적**: GitHub Actions CI/CD 에 필요한 Secrets 정리
+>
 > **위치**: GitHub Repository → Settings → Secrets and variables → Actions
+>
+> 전체 배포 절차는 [docs/deploy/DEPLOY.md](../deploy/DEPLOY.md) 를 본다.
 
 ---
 
-## 📋 필수 Secrets 목록
+## 원칙
 
-### 데이터베이스 (Database)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `DB_NAME` | 데이터베이스 이름 | `Hamalog` | - |
-| `DB_USERNAME` | DB 사용자명 | `hamalog_user` | - |
-| `DB_PASSWORD` | DB 비밀번호 | `StrongP@ss!2026` | `openssl rand -base64 24` |
-| `MYSQL_ROOT_PASSWORD` | MySQL root 비밀번호 | `RootP@ss!2026` | `openssl rand -base64 24` |
-
-### JWT 인증 (Authentication)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `JWT_SECRET` | JWT 서명 키 (Base64, 32바이트 이상) | `YWJjZGVm...` | `openssl rand -base64 32` |
-| `JWT_EXPIRY` | Access Token 만료 시간 (ms) | `900000` (15분) | - |
-| `JWT_REFRESH_TOKEN_EXPIRY` | Refresh Token 만료 시간 (ms) | `604800000` (7일) | - |
-
-### 데이터 암호화 (Encryption)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `HAMALOG_ENCRYPTION_KEY` | AES-256 암호화 키 (Base64) | `YWJjZGVm...` | `openssl rand -base64 32` |
-
-### OAuth2 (Kakao)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `KAKAO_CLIENT_ID` | Kakao REST API 키 | `abc123...` | [Kakao Developers](https://developers.kakao.com) |
-| `KAKAO_CLIENT_SECRET` | Kakao 보안 키 | `xyz789...` | [Kakao Developers](https://developers.kakao.com) |
-
-### Redis
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `SPRING_DATA_REDIS_PASSWORD` | Redis 비밀번호 (선택) | `RedisP@ss!` | `openssl rand -base64 16` |
-
-### Discord 알림 (Monitoring)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `DISCORD_ERROR_WEBHOOK_URL` | 에러 알림 웹훅 URL | `https://discord.com/api/webhooks/...` | Discord 서버 설정 |
-| `DISCORD_DLQ_WEBHOOK_URL` | DLQ 알림 웹훅 URL | `https://discord.com/api/webhooks/...` | Discord 서버 설정 |
-
-### Firebase (Push 알림)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `FIREBASE_CREDENTIALS` | Firebase 서비스 계정 JSON | `{"type":"service_account",...}` | Firebase Console |
-
-### 코드 커버리지 (Code Coverage)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `CODECOV_TOKEN` | Codecov 업로드 토큰 | `abc123-def456-...` | [Codecov 설정](https://app.codecov.io/gh/{owner}/{repo}/settings) |
-
-### 배포 서버 (Deployment)
-
-| Secret Name | 설명 | 예시 값 | 생성 방법 |
-|-------------|------|---------|----------|
-| `SERVER_HOST` | 서버 IP/도메인 | `123.45.67.89` | - |
-| `SERVER_USER` | SSH 사용자명 | `ubuntu` | - |
-| `SERVER_SSH_KEY` | SSH 개인 키 | `-----BEGIN OPENSSH PRIVATE KEY-----...` | `ssh-keygen -t ed25519` |
+- **앱 비밀값(DB·Redis 비밀번호, JWT_SECRET, HAMALOG_ENCRYPTION_KEY, 터널 토큰, 카카오·Apple 값)은 GitHub 에 두지 않는다.**
+  운영 서버 `/opt/hamalog/.env` 에만 있다 (템플릿: [deploy/.env.example](../../deploy/.env.example)).
+- GitHub 에는 서버에 SSH 로 접속해 배포하는 데 필요한 값만 둔다.
+- 이미지 푸시(GHCR)와 서버의 이미지 pull 은 워크플로의 `GITHUB_TOKEN` 으로 한다 (별도 토큰 불필요).
 
 ---
 
-## 🔧 키 생성 명령어
+## 📋 Secrets 목록
 
-### Base64 인코딩 256비트 키 생성 (JWT_SECRET, ENCRYPTION_KEY)
+### 배포 (`.github/workflows/deploy-main.yml`)
+
+| Secret Name | 설명 | 예시 값 | 필수 |
+|-------------|------|---------|------|
+| `DEPLOY_HOST` | Lightsail 고정 IP | `3.38.x.x` | ✅ |
+| `DEPLOY_USER` | SSH 계정 | `ubuntu` | ✅ |
+| `DEPLOY_SSH_KEY` | 배포 전용 SSH 개인 키 전체 | `-----BEGIN OPENSSH PRIVATE KEY-----...` | ✅ |
+| `DEPLOY_SSH_FINGERPRINT` | 서버 호스트 키 SHA256 지문 (중간자 공격 방지) | `SHA256:AbC...` | 선택 |
+
+### CI (`.github/workflows/ci.yml`)
+
+| Secret Name | 설명 | 생성 방법 |
+|-------------|------|----------|
+| `CODECOV_TOKEN` | Codecov 업로드 토큰 | [Codecov 설정](https://app.codecov.io/gh/{owner}/{repo}/settings) |
+
+### 더 이상 쓰지 않는 Secrets (삭제해도 됨)
+
+예전 self-hosted(Windows) 러너 배포에서 쓰던 값들: `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
+`JWT_SECRET`, `JWT_EXPIRY`, `JWT_REFRESH_TOKEN_EXPIRY`, `HAMALOG_ENCRYPTION_KEY`, `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET`,
+`KAKAO_REDIRECT_URI`, `KAKAO_APP_ID`, `APPLE_CLIENT_ID`, `SPRING_DATA_REDIS_PASSWORD`, `CLOUDFLARE_TUNNEL_TOKEN`,
+`SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, `DISCORD_ERROR_WEBHOOK_URL`, `FIREBASE_*`.
+
+---
+
+## 🔧 생성 명령어
 
 ```bash
-# macOS / Linux
+# 배포 전용 SSH 키 (공개 키는 서버 ~/.ssh/authorized_keys 에 추가)
+ssh-keygen -t ed25519 -f ~/.ssh/hamalog_deploy -C "github-actions@hamalog" -N ""
+cat ~/.ssh/hamalog_deploy        # → DEPLOY_SSH_KEY
+cat ~/.ssh/hamalog_deploy.pub    # → 서버 authorized_keys
+
+# 서버 호스트 키 지문 → DEPLOY_SSH_FINGERPRINT
+ssh-keyscan -t ed25519 <서버IP> 2>/dev/null | ssh-keygen -lf - | awk '{print $2}'
+
+# (서버 .env 용) JWT_SECRET · HAMALOG_ENCRYPTION_KEY
 openssl rand -base64 32
-
-# 예시 출력: YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=
 ```
-
-### 강력한 비밀번호 생성 (DB_PASSWORD 등)
-
-```bash
-# 24바이트 Base64 (약 32자)
-openssl rand -base64 24
-
-# 예시 출력: abc123XYZ789def456GHI012
-```
-
-### SSH 키 생성 (SERVER_SSH_KEY)
-
-```bash
-# Ed25519 키 생성 (권장)
-ssh-keygen -t ed25519 -C "github-actions@hamalog" -f ~/.ssh/hamalog_deploy
-
-# 개인 키 내용 확인 (GitHub Secret에 저장)
-cat ~/.ssh/hamalog_deploy
-
-# 공개 키 (서버의 ~/.ssh/authorized_keys에 추가)
-cat ~/.ssh/hamalog_deploy.pub
-```
-
----
-
-## 📝 GitHub Secrets 설정 방법
-
-1. GitHub 저장소로 이동
-2. **Settings** → **Secrets and variables** → **Actions** 클릭
-3. **New repository secret** 클릭
-4. Name과 Secret 값 입력
-5. **Add secret** 클릭
-
----
-
-## 🔐 환경별 설정
-
-### Production (`prod`)
-
-```yaml
-# GitHub Actions workflow에서 사용
-env:
-  SPRING_PROFILES_ACTIVE: prod
-  JWT_SECRET: ${{ secrets.JWT_SECRET }}
-  DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-  # ...
-```
-
-### Development (`dev`)
-
-로컬 개발 시 `.env.dev` 파일 사용:
-
-```bash
-# .env.dev 파일 생성 (git에 커밋하지 않음)
-cp .env.example .env.dev
-# 값 채우기
-```
-
-### Benchmark (`benchmark`)
-
-`docker-compose-benchmark.yml`에 이미 테스트용 값 설정됨.
 
 ---
 
 ## ⚠️ 보안 주의사항
 
-1. **절대 Git에 커밋하지 않기**: `.env`, `.env.prod`, `.env.dev` 파일
-2. **주기적 갱신**: 3-6개월마다 키 교체
-3. **최소 권한 원칙**: 각 서비스에 필요한 최소 권한만 부여
-4. **로그 확인**: 키가 로그에 노출되지 않는지 확인
-5. **접근 제한**: GitHub Secrets는 필요한 사용자만 접근 가능하도록 설정
+1. `.env`, `.env.*` 파일은 커밋하지 않는다 (`deploy/.env.example` 만 예외, 값 없음).
+2. 운영 `.env` 는 서버 밖 안전한 곳(비밀번호 관리자)에도 보관한다. 특히 `HAMALOG_ENCRYPTION_KEY` 를 잃으면 암호화된 개인정보를 읽을 수 없다.
+3. 배포용 SSH 키는 배포 전용으로 따로 만들고, 사람이 쓰는 키와 섞지 않는다.
 
 ---
 
 ## 📎 관련 파일
 
-- `.env.example` - 환경변수 템플릿
-- `docker-compose.yml` - 프로덕션 Docker 설정
-- `docker-compose-dev.yml` - 개발 Docker 설정
-- `docker-compose-benchmark.yml` - 벤치마크 Docker 설정
-- `.github/workflows/deploy.yml` - 배포 워크플로우
-
+- `deploy/.env.example` - 운영 서버 환경변수 템플릿
+- `deploy/docker-compose.yml` - 운영 Docker Compose
+- `docker-compose-dev.yml`, `.env.example` - 개발 환경
+- `.github/workflows/deploy-main.yml` - 배포 워크플로

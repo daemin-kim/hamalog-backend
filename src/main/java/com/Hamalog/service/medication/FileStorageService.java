@@ -45,7 +45,9 @@ public class FileStorageService {
     private static final long MAX_FILE_SIZE = 5L * 1024 * 1024;
 
     public FileStorageService(@Value("${hamalog.upload.image-dir:/data/hamalog/images}") String uploadDir) {
-        this.uploadDir = uploadDir.endsWith(File.separator) ? uploadDir : uploadDir + File.separator;
+        // 상대 경로를 그대로 두면 MultipartFile.transferTo() 가 서블릿 컨테이너 임시 폴더 기준으로 해석한다
+        String absolute = Paths.get(uploadDir).toAbsolutePath().normalize().toString();
+        this.uploadDir = absolute.endsWith(File.separator) ? absolute : absolute + File.separator;
         log.info("FileStorageService initialized with upload directory: {}", this.uploadDir);
     }
 
@@ -265,6 +267,37 @@ public class FileStorageService {
     /**
      * 파일 삭제
      */
+    /**
+     * 저장된 파일을 새 이름(UUID)으로 복사한다. '기존 약에서 가져오기'로 새 스케줄을 만들 때 사진을 옮기는 데 쓴다.
+     * 원본과 독립적인 파일이라 한쪽을 지우거나 바꿔도 다른 쪽에 영향이 없다.
+     *
+     * @return 새 파일 이름
+     * @throws FileSaveFailException 원본이 없거나 이름이 올바르지 않거나 복사에 실패했을 때
+     */
+    public String copy(String sourceFileName) {
+        if (sourceFileName == null || sourceFileName.isBlank()
+                || sourceFileName.contains("..") || sourceFileName.contains("/") || sourceFileName.contains("\\")) {
+            log.warn("Invalid source file name for copy: {}", sourceFileName);
+            throw new FileSaveFailException();
+        }
+        Path source = Paths.get(uploadDir, sourceFileName);
+        if (!source.toFile().isFile()) {
+            log.warn("Source file not found for copy: {}", sourceFileName);
+            throw new FileSaveFailException();
+        }
+        int dot = sourceFileName.lastIndexOf('.');
+        String extension = dot >= 0 ? sourceFileName.substring(dot) : "";
+        String newFileName = UUID.randomUUID() + extension;
+        try {
+            java.nio.file.Files.copy(source, Paths.get(uploadDir, newFileName));
+            log.info("File copied: {} -> {}", sourceFileName, newFileName);
+            return newFileName;
+        } catch (java.io.IOException e) {
+            log.error("Failed to copy file: {}", sourceFileName, e);
+            throw new FileSaveFailException();
+        }
+    }
+
     public boolean delete(String fileName) {
         if (fileName == null || fileName.isBlank()) {
             log.warn("Attempt to delete file with null or blank filename");

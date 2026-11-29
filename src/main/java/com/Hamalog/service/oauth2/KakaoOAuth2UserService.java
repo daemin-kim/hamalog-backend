@@ -1,9 +1,5 @@
 package com.Hamalog.service.oauth2;
 
-import com.Hamalog.domain.member.Member;
-import com.Hamalog.repository.member.MemberRepository;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -16,15 +12,19 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * 웹 OAuth2 로그인(Spring Security oauth2Login)용 카카오 사용자 로더
+ * 회원 조회·생성 규칙은 {@link KakaoMemberService} 와 앱 SDK 로그인이 공유한다.
+ */
 @Service
 public class KakaoOAuth2UserService extends DefaultOAuth2UserService {
 
     private static final Logger log = LoggerFactory.getLogger(KakaoOAuth2UserService.class);
 
-    protected final MemberRepository memberRepository;
+    protected final KakaoMemberService kakaoMemberService;
 
-    public KakaoOAuth2UserService(MemberRepository memberRepository) {
-        this.memberRepository = memberRepository;
+    public KakaoOAuth2UserService(KakaoMemberService kakaoMemberService) {
+        this.kakaoMemberService = kakaoMemberService;
     }
 
     @Override
@@ -56,35 +56,7 @@ public class KakaoOAuth2UserService extends DefaultOAuth2UserService {
     }
 
     protected void createOrUpdateMember(Long kakaoId, String nickname) {
-        String loginId = "kakao_" + kakaoId + "@oauth2.internal";
-        Optional<Member> optionalMember = memberRepository.findByLoginId(loginId);
-        if (optionalMember.isEmpty()) {
-            String name = (nickname != null && !nickname.isBlank()) ? 
-                    (nickname.length() > 15 ? nickname.substring(0, 15) : nickname) : 
-                    "OAuth2_" + kakaoId.toString().substring(0, Math.min(kakaoId.toString().length(), 8));
-            // Use placeholder phone number for OAuth2 users to meet validation requirements
-            String phoneNumber = "01012345678";
-            LocalDate birth = LocalDate.of(2000, 1, 1); // Default birth date for OAuth2 users
-
-            String nickName = (nickname != null && !nickname.isBlank()) ? nickname : "카카오유저";
-            
-            Member member = Member.builder()
-                    .loginId(loginId)
-                    .password("{oauth2}") // Mark as OAuth2 account, not regular password
-                    .name(name)
-                    .nickName(nickName)
-                    .phoneNumber(phoneNumber)
-                    .birth(birth)
-                    .createdAt(LocalDateTime.now())
-                    .build();
-            memberRepository.save(member);
-            log.info("Created new OAuth2 member for Kakao id {} as loginId {} - Profile completion required", kakaoId, loginId);
-        } else {
-            Member existing = optionalMember.get();
-            if (nickname != null && !nickname.isBlank() && !nickname.equals(existing.getName())) {
-                log.debug("Nickname provided '{}' differs from stored name '{}', but Member is immutable; skipping update.", nickname, existing.getName());
-            }
-        }
+        kakaoMemberService.findOrCreate(kakaoId, nickname);
     }
 
     protected Map<String, Object> safeAsMap(Object obj, String fieldName) {

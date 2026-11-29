@@ -2,6 +2,7 @@ package com.Hamalog.handler;
 
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.hama.InsufficientCoinsException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
@@ -33,11 +34,14 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 전역 예외 처리기
@@ -107,8 +111,11 @@ public class GlobalExceptionHandler {
         securityLog.warn("인증 실패: IP={}, Path={}, Error={}",
                         clientIp, sanitizedPath, ex.getMessage());
 
+        String message = ex instanceof org.springframework.security.authentication.BadCredentialsException
+                ? "아이디 또는 비밀번호가 올바르지 않습니다."
+                : "인증에 실패했습니다.";
         return handleSimpleException(ex, request, HttpStatus.UNAUTHORIZED,
-                "UNAUTHORIZED", "Authentication failed", "AUTHENTICATION_ERROR");
+                "UNAUTHORIZED", message, "AUTHENTICATION_ERROR");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -208,6 +215,16 @@ public class GlobalExceptionHandler {
                 "UNSUPPORTED_MEDIA_TYPE", errorMessage, "MEDIA_TYPE_ERROR");
     }
 
+    /**
+     * 쿼리·경로 파라미터 형식 오류 (예: date=2025-13-40) 와 필수 파라미터 누락은 400 으로 응답한다.
+     */
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
+    public ResponseEntity<ErrorResponse> handleInvalidRequestParameter(Exception ex, HttpServletRequest request) {
+        return handleSimpleException(ex, request, HttpStatus.BAD_REQUEST,
+                ErrorCode.INVALID_PARAMETER.getCode(),
+                ErrorCode.INVALID_PARAMETER.getMessage(), "PARAMETER_ERROR");
+    }
+
     @ExceptionHandler(MissingServletRequestPartException.class)
     public ResponseEntity<ErrorResponse> handleMissingPart(MissingServletRequestPartException ex, HttpServletRequest request) {
         String errorMessage = String.format("Required request part '%s' is missing.", ex.getRequestPartName());
@@ -239,9 +256,10 @@ public class GlobalExceptionHandler {
                 "METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다", "METHOD_ERROR");
     }
 
-    @ExceptionHandler(NoHandlerFoundException.class)
+    // 없는 경로 (Spring 6.1+ 는 정적 리소스 핸들러가 NoResourceFoundException 을 던진다 — 제거된 API 포함 404)
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ErrorResponse> handleNoHandlerFound(
-            NoHandlerFoundException ex, HttpServletRequest request) {
+            Exception ex, HttpServletRequest request) {
         String sanitizedPath = inputValidationUtil.sanitizeForLog(request.getRequestURI());
 
         log.info("리소스를 찾을 수 없음: {}", sanitizedPath);
@@ -251,6 +269,26 @@ public class GlobalExceptionHandler {
     }
 
     // ==================== 범용 CustomException 처리 ====================
+
+    /**
+     * 코인 부족 - 부족한 코인(shortfall)을 details 에 담아 409
+     */
+    @ExceptionHandler(InsufficientCoinsException.class)
+    public ResponseEntity<ErrorResponse> handleInsufficientCoins(
+            InsufficientCoinsException ex, HttpServletRequest request) {
+        ErrorResponse error = ErrorResponse.of(
+                HttpStatus.CONFLICT,
+                ex.getErrorCode().getCode(),
+                ex.getErrorCode().getMessage(),
+                request.getRequestURI(),
+                null,
+                ex.details()
+        );
+
+        log.info("[BUSINESS_ERROR] Insufficient coins - path={} shortfall={}", request.getRequestURI(), ex.getShortfall());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
 
     @ExceptionHandler(CustomException.class)
     public ResponseEntity<ErrorResponse> handleCustomException(CustomException ex, HttpServletRequest request) {
@@ -374,6 +412,12 @@ public class GlobalExceptionHandler {
      */
     private HttpStatus determineHttpStatus(ErrorCode errorCode) {
         return switch (errorCode) {
+            // 수면 기록 (G13)
+            case SLEEP_RECORD_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case SLEEP_RECORD_ALREADY_EXISTS -> HttpStatus.CONFLICT;
+            // 하마씨 꾸미기 · 코인 (H)
+            case AVATAR_ITEM_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case ITEM_NOT_OWNED, INSUFFICIENT_COINS -> HttpStatus.CONFLICT;
             case MEMBER_NOT_FOUND, MEDICATION_SCHEDULE_NOT_FOUND, MEDICATION_RECORD_NOT_FOUND,
                  MEDICATION_TIME_NOT_FOUND, SIDE_EFFECT_NOT_FOUND, FILE_NOT_FOUND,
                  MOOD_DIARY_NOT_FOUND -> HttpStatus.NOT_FOUND;
@@ -381,9 +425,18 @@ public class GlobalExceptionHandler {
                  INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED, REFRESH_TOKEN_REVOKED -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
             case OPTIMISTIC_LOCK_FAILED, RESOURCE_CONFLICT, DUPLICATE_MEMBER,
-                 DIARY_ALREADY_EXISTS -> HttpStatus.CONFLICT;
+                 DIARY_ALREADY_EXISTS, DUPLICATE_MEDICATION_RECORD -> HttpStatus.CONFLICT;
             case EXTERNAL_API_TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
             case FILE_SIZE_EXCEEDED -> HttpStatus.PAYLOAD_TOO_LARGE;
+            // 계정·약관 동의·카카오 앱 로그인
+            case KAKAO_TOKEN_INVALID, APPLE_TOKEN_INVALID -> HttpStatus.UNAUTHORIZED;
+            case KAKAO_API_ERROR, APPLE_API_ERROR -> HttpStatus.BAD_GATEWAY;
+            case KAKAO_LOGIN_NOT_CONFIGURED, APPLE_LOGIN_NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
+            case TERMS_NOT_AGREED -> HttpStatus.CONFLICT;
+            // 로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 (G-I·G3)
+            case SESSION_NOT_FOUND, MEDICATION_GROUP_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case DUPLICATE_GROUP_NAME -> HttpStatus.CONFLICT;
+            case TERMS_CONSENT_REQUIRED -> HttpStatus.FORBIDDEN;
             default -> HttpStatus.BAD_REQUEST;
         };
     }

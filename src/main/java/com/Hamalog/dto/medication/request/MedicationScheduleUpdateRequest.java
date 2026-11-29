@@ -6,8 +6,8 @@ import java.time.LocalDate;
 
 public record MedicationScheduleUpdateRequest(
         @NotBlank @Size(max = 20) String name,
-        @NotBlank @Size(max = 20) String hospitalName,
-        @NotNull LocalDate prescriptionDate,
+        @Size(max = 20) String hospitalName,
+        LocalDate prescriptionDate,
         @Size(max = 500) String memo,
         @NotNull LocalDate startOfAd,
         @NotNull @Min(1) Integer prescriptionDays,

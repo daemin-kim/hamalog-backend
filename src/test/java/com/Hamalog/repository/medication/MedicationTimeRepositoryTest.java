@@ -53,6 +53,30 @@ class MedicationTimeRepositoryTest {
     }
 
     @Test
+    @DisplayName("삭제(soft delete)된 복용 시간은 활성 목록 조회에서 제외되지만 행은 남는다")
+    void findActiveTimes_ExcludesSoftDeleted() {
+        // given
+        MedicationTime morning = entityManager.persistAndFlush(createTestMedicationTime(testSchedule, LocalTime.of(8, 0)));
+        MedicationTime evening = entityManager.persistAndFlush(createTestMedicationTime(testSchedule, LocalTime.of(20, 0)));
+        evening.delete(LocalDateTime.of(2026, 11, 29, 12, 0));
+        entityManager.persistAndFlush(evening);
+        entityManager.clear();
+
+        // when
+        List<MedicationTime> active = medicationTimeRepository
+                .findByMedicationSchedule_MedicationScheduleIdAndDeletedAtIsNullOrderByTakeTimeAsc(
+                        testSchedule.getMedicationScheduleId());
+
+        // then
+        assertThat(active).extracting(MedicationTime::getMedicationTimeId)
+                .containsExactly(morning.getMedicationTimeId());
+        assertThat(medicationTimeRepository.findById(evening.getMedicationTimeId()))
+                .get()
+                .extracting(MedicationTime::getDeletedAt)
+                .isEqualTo(LocalDateTime.of(2026, 11, 29, 12, 0));
+    }
+
+    @Test
     @DisplayName("Should save medication time successfully")
     void save_ValidMedicationTime_SavesSuccessfully() {
         // given

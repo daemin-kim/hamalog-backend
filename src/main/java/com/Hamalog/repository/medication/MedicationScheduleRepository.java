@@ -38,10 +38,15 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
     @Query("SELECT ms FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
     List<MedicationSchedule> findAllByMemberIdNaive(@Param("memberId") Long memberId);
 
-    // ⚠️ 벤치마크용: 최적화된 쿼리 (Member fetch 없이 - 암호화 필드 문제 우회)
-    // MedicationTime만 fetch하여 N+1 해결
+    // MedicationTime 을 함께 fetch (Member 는 암호화 필드가 있어 fetch 하지 않음)
     @Query("SELECT DISTINCT ms FROM MedicationSchedule ms LEFT JOIN FETCH ms.medicationTimes WHERE ms.member.memberId = :memberId")
     List<MedicationSchedule> findAllByMemberIdOptimizedForBenchmark(@Param("memberId") Long memberId);
+
+    // 복용 회차 계산용: 복용 중이거나 복용을 끝낸(끝낸 시각을 아는) 스케줄과 복용 시각(삭제된 시각 포함)을 한 번에 조회
+    @Query("SELECT DISTINCT ms FROM MedicationSchedule ms " +
+           "LEFT JOIN FETCH ms.medicationTimes " +
+           "WHERE ms.member.memberId = :memberId AND (ms.isActive = true OR ms.finishedAt IS NOT NULL)")
+    List<MedicationSchedule> findDoseTargetsWithTimesByMemberId(@Param("memberId") Long memberId);
 
     // DTO Projection: 엔티티 전체가 아닌 필요한 필드만 조회하여 성능 최적화
     @Query("SELECT new com.Hamalog.dto.medication.projection.MedicationScheduleProjection(" +
@@ -58,6 +63,10 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
            "ms.alarmType, ms.isActive) " +
            "FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
     Page<MedicationScheduleProjection> findProjectionsByMemberId(@Param("memberId") Long memberId, Pageable pageable);
+
+    // 회원 최종 삭제용: 엔티티를 올리지 않고 ID 만 (영속성 컨텍스트에 회원을 참조하는 스케줄이 남지 않게)
+    @Query("SELECT ms.medicationScheduleId FROM MedicationSchedule ms WHERE ms.member.memberId = :memberId")
+    List<Long> findIdsByMemberId(@Param("memberId") Long memberId);
 
     // Efficient batch delete for member deletion
     @Modifying

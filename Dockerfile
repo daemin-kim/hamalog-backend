@@ -1,37 +1,29 @@
+# Hamalog 운영 이미지
+# CI(.github/workflows/deploy-main.yml)가 ./gradlew bootJar 로 만든 jar 를 담아 ghcr.io/daemin-kim/hamalog-backend 로 올린다.
+# 실행 설정(메모리·비밀값)은 deploy/docker-compose.yml 과 서버 .env 가 넣는다.
 FROM eclipse-temurin:21-jre-alpine
 
-# Install curl for healthcheck
-RUN apk add --no-cache curl
+# curl: 헬스체크, tzdata: 컨테이너 시간대
+RUN apk add --no-cache curl tzdata \
+    && addgroup -S -g 10001 hamalog \
+    && adduser -S -D -H -u 10001 -G hamalog hamalog \
+    && mkdir -p /app/logs /data/hamalog/images \
+    && chown -R hamalog:hamalog /app /data/hamalog
 
 WORKDIR /app
+COPY --chown=hamalog:hamalog build/libs/*.jar /app/app.jar
 
-# Copy the built jar from Gradle build (expected to exist in CI before docker build)
-COPY build/libs/*.jar app.jar
+ENV TZ=Asia/Seoul \
+    SPRING_PROFILES_ACTIVE=prod \
+    LOG_DIR=/app/logs \
+    FILE_UPLOAD_DIR=/data/hamalog/images \
+    JAVA_OPTS="-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
 
-# Default runtime configuration (override in deployment)
-ENV SPRING_PROFILES_ACTIVE=prod
-ENV JWT_EXPIRY=1800000
-ENV SPRING_DATASOURCE_URL=""
-ENV SPRING_DATASOURCE_USERNAME=""
-ENV SPRING_DATASOURCE_PASSWORD=""
-ENV SPRING_DATA_REDIS_HOST=localhost
-ENV SPRING_DATA_REDIS_PORT=6379
-
+USER hamalog
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -fsS http://localhost:8080/actuator/health || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=4 \
+    CMD curl -fsS http://127.0.0.1:8080/actuator/health || exit 1
 
-# JVM options environment variable (can be overridden at runtime)
-ENV JAVA_OPTS="-XX:+UseContainerSupport \
-    -XX:MaxRAMPercentage=75.0 \
-    -XX:InitialRAMPercentage=50.0 \
-    -XX:+UseG1GC \
-    -XX:MaxGCPauseMillis=200 \
-    -Djava.security.egd=file:/dev/./urandom"
-
-ENTRYPOINT ["sh", "-c", "\
-    echo 'Starting Hamalog Application...' && \
-    java ${JAVA_OPTS} \
-         -Dspring.profiles.active=${SPRING_PROFILES_ACTIVE} \
-         -jar app.jar"]
+# exec: java 가 PID 1 이 되어 SIGTERM 을 받는다 (graceful shutdown)
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

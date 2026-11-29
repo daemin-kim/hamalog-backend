@@ -23,6 +23,9 @@ public interface MoodDiaryRepository extends JpaRepository<MoodDiary, Long> {
 
     boolean existsByMemberAndDiaryDate(Member member, LocalDate diaryDate);
 
+    /** 소유권 검증용. 연관 엔티티를 로딩하지 않고 한 번의 쿼리로 확인한다. */
+    boolean existsByMoodDiaryIdAndMember_LoginId(Long moodDiaryId, String loginId);
+
     @EntityGraph(attributePaths = {"member"})
     Page<MoodDiary> findByMemberOrderByDiaryDateDesc(Member member, Pageable pageable);
 
@@ -110,4 +113,19 @@ public interface MoodDiaryRepository extends JpaRepository<MoodDiary, Long> {
             @Param("moodType") com.Hamalog.domain.diary.MoodType moodType,
             Pageable pageable
     );
+
+    // 기간 내 일기가 있는 날짜 (홈 캘린더·연속 기록일)
+    @Query("SELECT m.diaryDate FROM MoodDiary m " +
+           "WHERE m.member.memberId = :memberId AND m.diaryDate BETWEEN :startDate AND :endDate")
+    List<LocalDate> findDiaryDatesByMemberId(
+            @Param("memberId") Long memberId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate
+    );
+
+    // 회원의 일기가 하나라도 있는지 (홈 첫 방문 판단)
+    boolean existsByMember_MemberId(Long memberId);
+
+    // 회원·날짜별 일기 (하루 로그 미리보기용, 회원 엔티티는 불러오지 않음)
+    Optional<MoodDiary> findByMember_MemberIdAndDiaryDate(Long memberId, LocalDate diaryDate);
 }

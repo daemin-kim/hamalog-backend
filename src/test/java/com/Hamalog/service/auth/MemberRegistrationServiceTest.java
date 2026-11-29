@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.request.SignupRequest;
+import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
@@ -34,6 +35,9 @@ class MemberRegistrationServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private MemberConsentService memberConsentService;
+
     @InjectMocks
     private MemberRegistrationService memberRegistrationService;
 
@@ -47,7 +51,8 @@ class MemberRegistrationServiceTest {
             "홍길동",
             "길동이",
             "01012345678",
-            LocalDate.of(1990, 1, 1)
+            LocalDate.of(1990, 1, 1),
+            TermsAgreementFixtures.requiredOnly()
         );
     }
 
@@ -79,6 +84,38 @@ class MemberRegistrationServiceTest {
             assertThat(savedMember.getBirth()).isEqualTo(validSignupRequest.birth());
             assertThat(savedMember.getPassword()).isEqualTo("encodedPassword");
             assertThat(savedMember.getCreatedAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("회원가입 시 약관 동의를 같은 트랜잭션에서 기록한다")
+        void registerMember_RecordsConsent() {
+            // given
+            given(memberRepository.findByLoginId(validSignupRequest.loginId())).willReturn(Optional.empty());
+            given(passwordEncoder.encode(any())).willReturn("encodedPassword");
+
+            // when
+            memberRegistrationService.registerMember(validSignupRequest);
+
+            // then
+            ArgumentCaptor<Member> memberCaptor = ArgumentCaptor.forClass(Member.class);
+            verify(memberRepository).save(memberCaptor.capture());
+            verify(memberConsentService).recordConsent(memberCaptor.getValue(), validSignupRequest.agreements());
+            assertThat(memberCaptor.getValue().getAccountType()).isEqualTo(com.Hamalog.domain.member.AccountType.EMAIL);
+        }
+
+        @Test
+        @DisplayName("회원가입 실패 - 약관 검증 실패 예외는 그대로 전달된다 (트랜잭션 롤백)")
+        void registerMember_ConsentFails_Propagates() {
+            // given
+            given(memberRepository.findByLoginId(validSignupRequest.loginId())).willReturn(Optional.empty());
+            given(passwordEncoder.encode(any())).willReturn("encodedPassword");
+            org.mockito.Mockito.doThrow(new CustomException(ErrorCode.TERMS_VERSION_MISMATCH))
+                .when(memberConsentService).recordConsent(any(), any());
+
+            // when & then
+            assertThatThrownBy(() -> memberRegistrationService.registerMember(validSignupRequest))
+                .isInstanceOf(CustomException.class)
+                .hasMessage(ErrorCode.TERMS_VERSION_MISMATCH.getMessage());
         }
 
         @Test
@@ -143,6 +180,21 @@ class MemberRegistrationServiceTest {
     }
 
     @Nested
+    @DisplayName("이메일 가입 여부 확인")
+    class CheckLoginIdExistsTest {
+
+        @Test
+        @DisplayName("저장소 결과를 그대로 exists 로 돌려준다")
+        void checkLoginIdExists() {
+            given(memberRepository.existsByLoginId("a@b.com")).willReturn(true);
+            given(memberRepository.existsByLoginId("new@b.com")).willReturn(false);
+
+            assertThat(memberRegistrationService.checkLoginIdExists("a@b.com").exists()).isTrue();
+            assertThat(memberRegistrationService.checkLoginIdExists("new@b.com").exists()).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("다양한 입력값 테스트")
     class EdgeCaseTest {
 
@@ -156,7 +208,8 @@ class MemberRegistrationServiceTest {
                 "홍",  // 최소 길이 이름
                 "닉",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
             );
 
             given(memberRepository.findByLoginId(request.loginId()))
@@ -185,7 +238,8 @@ class MemberRegistrationServiceTest {
                 "테스트",
                 "테스터",
                 "01012345678",
-                LocalDate.of(1950, 1, 1)  // 과거 날짜
+                LocalDate.of(1950, 1, 1),  // 과거 날짜
+                TermsAgreementFixtures.requiredOnly()
             );
 
             given(memberRepository.findByLoginId(request.loginId()))

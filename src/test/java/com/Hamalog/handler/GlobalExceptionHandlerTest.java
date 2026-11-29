@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.medication.DuplicateMedicationRecordException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
@@ -29,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -36,6 +38,9 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -117,6 +122,20 @@ class GlobalExceptionHandlerTest {
             // then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
             assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.MEMBER_NOT_FOUND.getCode());
+        }
+
+        @Test
+        @DisplayName("없는 경로(NoResourceFoundException, 제거된 API 포함)는 500 이 아니라 404")
+        void handleNoResourceFoundException() {
+            // given
+            NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.POST, "notification/token");
+
+            // when
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleNoHandlerFound(exception, request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody().getCode()).isEqualTo("RESOURCE_NOT_FOUND");
         }
     }
 
@@ -252,6 +271,55 @@ class GlobalExceptionHandlerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
             assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.RESOURCE_CONFLICT.getCode());
             // handleSimpleException은 구조화된 로깅을 하지 않음
+        }
+    }
+
+    @Nested
+    @DisplayName("요청 파라미터 오류 테스트")
+    class RequestParameterExceptionTests {
+
+        @Test
+        @DisplayName("파라미터 형식 오류(MethodArgumentTypeMismatchException)는 400 INVALID_PARAMETER")
+        void handleTypeMismatch() {
+            // given
+            MethodArgumentTypeMismatchException exception = new MethodArgumentTypeMismatchException(
+                    "2025-13-40", java.time.LocalDate.class, "date", null, new IllegalArgumentException());
+
+            // when
+            ResponseEntity<ErrorResponse> response =
+                    globalExceptionHandler.handleInvalidRequestParameter(exception, request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.INVALID_PARAMETER.getCode());
+        }
+
+        @Test
+        @DisplayName("같은 회차 중복 기록(DuplicateMedicationRecordException)은 409")
+        void handleDuplicateMedicationRecord() {
+            // when
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleCustomException(
+                    new DuplicateMedicationRecordException(), request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.DUPLICATE_MEDICATION_RECORD.getCode());
+        }
+
+        @Test
+        @DisplayName("필수 파라미터 누락(MissingServletRequestParameterException)은 400 INVALID_PARAMETER")
+        void handleMissingParameter() {
+            // given
+            MissingServletRequestParameterException exception =
+                    new MissingServletRequestParameterException("startDate", "LocalDate");
+
+            // when
+            ResponseEntity<ErrorResponse> response =
+                    globalExceptionHandler.handleInvalidRequestParameter(exception, request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.INVALID_PARAMETER.getCode());
         }
     }
 

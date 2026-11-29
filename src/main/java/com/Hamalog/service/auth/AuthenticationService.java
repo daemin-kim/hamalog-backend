@@ -7,20 +7,30 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.LoginClient;
+import com.Hamalog.security.SecurityContextUtils;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
-import com.Hamalog.service.security.RefreshTokenService;
+import com.Hamalog.service.auth.LoginSessionService.IssuedSession;
+import com.Hamalog.service.auth.LoginSessionService.RotatedSession;
+import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 인증 관련 서비스
  * 로그인, 로그아웃, 토큰 갱신 등의 책임을 담당합니다.
+ *
+ * <p>모든 로그인 경로(이메일·카카오 앱·Apple·웹 OAuth2)는 로그인 세션(sid)을 만들고,
+ * access token 의 sid 클레임과 refresh token 을 그 세션에 묶는다 ({@link LoginSessionService}).
  */
 @Service
 @Transactional(readOnly = true)
@@ -28,90 +38,145 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class AuthenticationService {
 
-    /**
-     * Access Token 만료 시간 (초 단위)
-     * 30분 = 1800초
-     */
-    private static final long ACCESS_TOKEN_EXPIRY_SECONDS = 1800L;
+    /** 같은 회원의 로그인·갱신이 겹쳐 잠금 경합에 진 갱신을 다시 시도하는 횟수 */
+    private static final int REFRESH_MAX_ATTEMPTS = 3;
+    private static final long REFRESH_RETRY_BACKOFF_MS = 30;
 
     private final MemberRepository memberRepository;
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenBlacklistService tokenBlacklistService;
-    private final RefreshTokenService refreshTokenService;
+    private final LoginSessionService loginSessionService;
+    private final LoginHistoryService loginHistoryService;
     private final AuthenticationManager authenticationManager;
+    private final MemberConsentService memberConsentService;
+    private final SecurityContextUtils securityContextUtils;
 
     /**
-     * 사용자 인증 후 JWT 토큰을 생성합니다.
+     * 사용자 인증 후 JWT 토큰을 생성합니다. 비밀번호가 틀리면 로그인 실패 기록을 남깁니다.
      *
      * @param loginId 로그인 ID (이메일)
      * @param password 비밀번호
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간)
      * @throws CustomException 회원을 찾을 수 없는 경우
      */
-    @Transactional
+    @Transactional(rollbackFor = {Exception.class})
     public LoginResponse authenticateAndGenerateToken(String loginId, String password) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(loginId, password)
-        );
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(loginId, password)
+            );
+        } catch (BadCredentialsException e) {
+            // 따로 커밋된다 (REQUIRES_NEW). 없는 이메일은 기록하지 않는다.
+            loginHistoryService.recordLoginFailure(loginId, securityContextUtils.currentLoginClient(), "BAD_CREDENTIALS");
+            throw e;
+        }
 
         Member member = memberRepository.findByLoginId(loginId)
             .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
 
-        // AccessToken 생성
-        String accessToken = jwtTokenProvider.createToken(authentication.getName(), member.getMemberId(), null);
+        // JWT subject 는 인증된 주체 이름(= 저장된 loginId)을 쓴다
+        return issueLoginTokens(member, authentication.getName());
+    }
 
-        // RefreshToken 생성
-        var refreshToken = refreshTokenService.createRefreshToken(member.getMemberId());
+    /**
+     * 인증을 마친 회원에게 새 로그인 세션을 만들고 AccessToken·RefreshToken 을 발급합니다.
+     * 이메일 로그인·카카오 앱 로그인·Apple로 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
+     *
+     * @param member 인증된 회원
+     * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간, 회원 ID, 약관 동의 필요 여부)
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public LoginResponse issueLoginTokens(Member member) {
+        return issueLoginTokens(member, member.getLoginId());
+    }
+
+    private LoginResponse issueLoginTokens(Member member, String subject) {
+        IssuedSession session = loginSessionService.startSession(member, securityContextUtils.currentLoginClient(), true);
+        String accessToken = jwtTokenProvider.createAccessToken(subject, member.getMemberId(), session.sessionId());
 
         log.info("[AUTH] User logged in - loginId: {}, memberId: {}",
-            SensitiveDataMasker.maskEmail(loginId),
+            SensitiveDataMasker.maskEmail(member.getLoginId()),
             SensitiveDataMasker.maskUserId(member.getMemberId()));
 
         return new LoginResponse(
             accessToken,
-            refreshToken.getTokenValue(),
-            ACCESS_TOKEN_EXPIRY_SECONDS,
-            member.getMemberId()
+            session.refreshToken().getTokenValue(),
+            jwtTokenProvider.getAccessTokenValiditySeconds(),
+            member.getMemberId(),
+            memberConsentService.isTermsConsentRequired(member.getMemberId())
         );
     }
 
     /**
-     * 사용자 로그아웃을 처리합니다.
-     * 토큰을 블랙리스트에 등록하여 즉시 무효화합니다.
+     * 로그아웃: 현재 로그인 세션을 끝낸다. 이 세션의 refresh token 이 폐기되고 access token 은 즉시 막힌다.
+     * 세션 도입 전 토큰(sid 없음)은 그 토큰만 블랙리스트에 올린다.
      *
-     * @param token 무효화할 토큰
+     * @param token 현재 access token (유효성 검증을 마친 것)
      */
+    @Transactional(rollbackFor = {Exception.class})
     public void logoutUser(String token) {
-        if (isValidTokenFormat(token)) {
-            tokenBlacklistService.blacklistToken(token);
-            log.debug("[AUTH] User logged out - token blacklisted");
+        if (!isValidTokenFormat(token)) {
+            return;
         }
+        tokenBlacklistService.blacklistToken(token);
+        Claims claims = jwtTokenProvider.getAllClaims(token);
+        String sessionId = claims.get(JwtTokenProvider.SESSION_ID_CLAIM, String.class);
+        Long memberId = claims.get("memberId") instanceof Number number ? number.longValue() : null;
+        if (sessionId != null && memberId != null) {
+            loginSessionService.endCurrentSession(memberId, sessionId);
+        }
+        log.debug("[AUTH] User logged out - session ended");
     }
 
     /**
-     * RefreshToken을 사용하여 새 AccessToken을 발급합니다.
+     * RefreshToken 로테이션 후 같은 세션의 새 AccessToken 을 발급합니다.
+     * 트랜잭션은 {@link LoginSessionService#rotate} 가 갖고, 잠금 경합(교착 희생 등)에 지면 다시 시도한다.
+     * 재시도에서는 경합 상대가 이미 토큰을 바꿨으므로 보통 401 REFRESH_TOKEN_REVOKED 가 된다.
      *
      * @param refreshTokenValue 현재 RefreshToken 값
      * @return 새 AccessToken과 RefreshToken
-     * @throws CustomException 회원을 찾을 수 없는 경우
+     * @throws CustomException INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED, REFRESH_TOKEN_REVOKED (모두 401)
      */
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS, noRollbackFor = {CustomException.class})
     public TokenRefreshResponse refreshAccessToken(String refreshTokenValue) {
-        var refreshToken = refreshTokenService.rotateToken(refreshTokenValue);
+        LoginClient client = securityContextUtils.currentLoginClient();
+        RotatedSession rotated = rotateWithRetry(refreshTokenValue, client);
+        Member member = rotated.member();
 
-        // 새 AccessToken 생성
-        Member member = memberRepository.findById(refreshToken.getMemberId())
-                .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+        String newAccessToken = jwtTokenProvider.createAccessToken(
+                member.getLoginId(), member.getMemberId(), rotated.sessionId());
 
-        String newAccessToken = jwtTokenProvider.createToken(member.getLoginId(), member.getMemberId(), null);
-
-        log.debug("[AUTH] Access token refreshed - memberId: {}", refreshToken.getMemberId());
+        log.debug("[AUTH] Access token refreshed - memberId: {}", member.getMemberId());
 
         return new TokenRefreshResponse(
             newAccessToken,
-            refreshToken.getTokenValue(),
-            ACCESS_TOKEN_EXPIRY_SECONDS
+            rotated.refreshToken().getTokenValue(),
+            jwtTokenProvider.getAccessTokenValiditySeconds()
         );
+    }
+
+    private RotatedSession rotateWithRetry(String refreshTokenValue, LoginClient client) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return loginSessionService.rotate(refreshTokenValue, client);
+            } catch (ConcurrencyFailureException e) {
+                if (attempt >= REFRESH_MAX_ATTEMPTS) {
+                    log.warn("[AUTH] refresh token 갱신 잠금 경합 {}회 — 거절", attempt);
+                    throw new CustomException(ErrorCode.REFRESH_TOKEN_REVOKED);
+                }
+                log.info("[AUTH] refresh token 갱신 잠금 경합 - 재시도 {}/{}", attempt, REFRESH_MAX_ATTEMPTS);
+                sleepQuietly(REFRESH_RETRY_BACKOFF_MS * attempt);
+            }
+        }
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

@@ -28,6 +28,9 @@ class JwtTokenProviderTest {
     private TokenBlacklistService tokenBlacklistService;
 
     @Mock
+    private RevokedSessionRegistry revokedSessionRegistry;
+
+    @Mock
     private Environment environment;
 
     private JwtTokenProvider jwtTokenProvider;
@@ -52,6 +55,7 @@ class JwtTokenProviderTest {
                 3600000,
                 "test-issuer",
                 tokenBlacklistService,
+                revokedSessionRegistry,
                 environment
         );
     }
@@ -80,6 +84,7 @@ class JwtTokenProviderTest {
                 3600000,
                 "test-issuer",
                 tokenBlacklistService,
+                revokedSessionRegistry,
                 environment
         );
         
@@ -103,6 +108,7 @@ class JwtTokenProviderTest {
                 3600000,
                 "test-issuer",
                 tokenBlacklistService,
+                revokedSessionRegistry,
                 environment
         );
         
@@ -126,6 +132,7 @@ class JwtTokenProviderTest {
                 3600000,
                 "test-issuer",
                 tokenBlacklistService,
+                revokedSessionRegistry,
                 environment
         );
         
@@ -149,6 +156,7 @@ class JwtTokenProviderTest {
                 3600000,
                 "test-issuer",
                 tokenBlacklistService,
+                revokedSessionRegistry,
                 environment
         );
         
@@ -247,6 +255,41 @@ class JwtTokenProviderTest {
         
         // then
         assertThat(isValid).isFalse();
+    }
+
+    @Test
+    @DisplayName("세션 토큰: sid 클레임이 들어가고, 세션이 종료되면 즉시 거부된다")
+    void validateToken_RevokedSession_ShouldReturnFalse() throws Exception {
+        // given
+        initializeProvider();
+        String token = jwtTokenProvider.createAccessToken("testuser", TEST_MEMBER_ID, "sid-1");
+        assertThat(jwtTokenProvider.getSessionIdFromToken(token)).isEqualTo("sid-1");
+        assertThat(jwtTokenProvider.validateToken(token)).isTrue();
+
+        // when
+        when(revokedSessionRegistry.isRevoked("sid-1")).thenReturn(true);
+
+        // then
+        assertThat(jwtTokenProvider.validateToken(token)).isFalse();
+    }
+
+    @Test
+    @DisplayName("세션 도입 전 토큰(sid 없음)은 세션 검사를 건너뛴다")
+    void validateToken_LegacyTokenWithoutSid_ShouldSkipSessionCheck() throws Exception {
+        initializeProvider();
+        String token = createTokenWithMemberId("testuser");
+
+        assertThat(jwtTokenProvider.getSessionIdFromToken(token)).isNull();
+        assertThat(jwtTokenProvider.validateToken(token)).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(revokedSessionRegistry);
+    }
+
+    @Test
+    @DisplayName("세션 토큰은 sid 가 비어 있으면 만들지 않는다")
+    void createAccessToken_BlankSid_ShouldThrow() throws Exception {
+        initializeProvider();
+        assertThatThrownBy(() -> jwtTokenProvider.createAccessToken("testuser", TEST_MEMBER_ID, " "))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

@@ -3,20 +3,31 @@ package com.Hamalog.service.medication;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import com.Hamalog.domain.medication.AlarmType;
+import com.Hamalog.domain.medication.MedicationGroupColor;
+import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationScheduleGroup;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.dto.medication.projection.GroupScheduleCountProjection;
+import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationScheduleGroupResponse;
+import com.Hamalog.dto.medication.response.MedicationScheduleResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.medication.MedicationScheduleGroupRepository;
+import com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository;
+import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
-import java.time.LocalDateTime;
-import java.util.Arrays;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +37,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MedicationScheduleGroupService 테스트")
@@ -35,268 +47,254 @@ class MedicationScheduleGroupServiceTest {
     private MedicationScheduleGroupRepository groupRepository;
 
     @Mock
+    private MedicationScheduleMedicationScheduleGroupRepository linkRepository;
+
+    @Mock
+    private MedicationScheduleRepository scheduleRepository;
+
+    @Mock
     private MemberRepository memberRepository;
 
     @InjectMocks
     private MedicationScheduleGroupService groupService;
 
-    private Member mockMember;
-    private MedicationScheduleGroup mockGroup;
+    private Member me;
+    private Member other;
 
     @BeforeEach
     void setUp() {
-        // Mock Member 설정
-        mockMember = mock(Member.class);
-        lenient().when(mockMember.getMemberId()).thenReturn(1L);
+        me = Member.builder().memberId(1L).loginId("me@example.com").build();
+        other = Member.builder().memberId(2L).loginId("other@example.com").build();
+    }
 
-        // Mock Group 설정
-        mockGroup = mock(MedicationScheduleGroup.class);
-        lenient().when(mockGroup.getMedicationScheduleGroupId()).thenReturn(1L);
-        lenient().when(mockGroup.getMember()).thenReturn(mockMember);
-        lenient().when(mockGroup.getName()).thenReturn("아침약");
-        lenient().when(mockGroup.getDescription()).thenReturn("아침에 먹는 약들");
-        lenient().when(mockGroup.getColor()).thenReturn("#FF5733");
-        lenient().when(mockGroup.getCreatedAt()).thenReturn(LocalDateTime.now());
+    private MedicationScheduleGroup group(Long id, Member owner, String name, MedicationGroupColor color) {
+        MedicationScheduleGroup group = MedicationScheduleGroup.builder()
+                .member(owner).name(name).description(null).color(color).build();
+        ReflectionTestUtils.setField(group, "medicationScheduleGroupId", id);
+        return group;
+    }
+
+    private MedicationSchedule schedule(Long id, Member owner) {
+        MedicationSchedule schedule = new MedicationSchedule(owner, "약" + id, null, null, null,
+                LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
+        ReflectionTestUtils.setField(schedule, "medicationScheduleId", id);
+        return schedule;
     }
 
     @Nested
-    @DisplayName("그룹 목록 조회")
-    class GetGroups {
+    @DisplayName("그룹 목록·상세")
+    class Read {
 
         @Test
-        @DisplayName("성공: 그룹 목록 조회")
-        void success() {
-            // given
-            Long memberId = 1L;
-            MedicationScheduleGroup group2 = mock(MedicationScheduleGroup.class);
-            when(group2.getMedicationScheduleGroupId()).thenReturn(2L);
-            when(group2.getMember()).thenReturn(mockMember);
-            when(group2.getName()).thenReturn("저녁약");
-            when(group2.getDescription()).thenReturn("저녁에 먹는 약들");
-            when(group2.getColor()).thenReturn("#5733FF");
-            when(group2.getCreatedAt()).thenReturn(LocalDateTime.now());
+        @DisplayName("목록은 그룹마다 약 개수(전체·복용 중)를 쿼리 한 번으로 붙인다")
+        void listWithCounts() {
+            when(groupRepository.findByMember_MemberIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(
+                    group(10L, me, "영양제", MedicationGroupColor.GREEN), group(11L, me, "정신과 약", MedicationGroupColor.BLUE)));
+            when(linkRepository.countSchedulesByMemberId(1L))
+                    .thenReturn(List.of(new GroupScheduleCountProjection(10L, 3L, 2L)));
 
-            when(groupRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId))
-                    .thenReturn(Arrays.asList(mockGroup, group2));
+            List<MedicationScheduleGroupResponse> result = groupService.getGroups(1L);
 
-            // when
-            List<MedicationScheduleGroupResponse> result = groupService.getGroups(memberId);
-
-            // then
-            assertThat(result).hasSize(2);
-            assertThat(result.get(0).name()).isEqualTo("아침약");
-            verify(groupRepository).findByMember_MemberIdOrderByCreatedAtDesc(memberId);
+            assertThat(result).extracting(MedicationScheduleGroupResponse::scheduleCount).containsExactly(3L, 0L);
+            assertThat(result).extracting(MedicationScheduleGroupResponse::activeScheduleCount).containsExactly(2L, 0L);
+            assertThat(result.get(0).color()).isEqualTo(MedicationGroupColor.GREEN);
+            verify(linkRepository, times(1)).countSchedulesByMemberId(1L);
         }
 
         @Test
-        @DisplayName("성공: 그룹이 없는 경우 빈 목록 반환")
-        void success_emptyList() {
-            // given
-            Long memberId = 1L;
-            when(groupRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId))
-                    .thenReturn(List.of());
+        @DisplayName("남의 그룹·없는 그룹은 404 MEDICATION_GROUP_NOT_FOUND")
+        void notFound() {
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(99L, 1L)).thenReturn(Optional.empty());
 
-            // when
-            List<MedicationScheduleGroupResponse> result = groupService.getGroups(memberId);
-
-            // then
-            assertThat(result).isEmpty();
-        }
-    }
-
-    @Nested
-    @DisplayName("그룹 상세 조회")
-    class GetGroup {
-
-        @Test
-        @DisplayName("성공: 그룹 상세 조회")
-        void success() {
-            // given
-            Long memberId = 1L;
-            Long groupId = 1L;
-
-            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(groupId, memberId))
-                    .thenReturn(Optional.of(mockGroup));
-
-            // when
-            MedicationScheduleGroupResponse result = groupService.getGroup(memberId, groupId);
-
-            // then
-            assertThat(result.groupId()).isEqualTo(1L);
-            assertThat(result.name()).isEqualTo("아침약");
-        }
-
-        @Test
-        @DisplayName("실패: 존재하지 않는 그룹")
-        void fail_notFound() {
-            // given
-            Long memberId = 1L;
-            Long groupId = 999L;
-
-            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(groupId, memberId))
-                    .thenReturn(Optional.empty());
-
-            // when & then
-            assertThatThrownBy(() -> groupService.getGroup(memberId, groupId))
+            assertThatThrownBy(() -> groupService.getGroup(1L, 99L))
                     .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_GROUP_NOT_FOUND);
         }
     }
 
     @Nested
     @DisplayName("그룹 생성")
-    class CreateGroup {
+    class Create {
 
         @Test
-        @DisplayName("성공: 그룹 생성")
-        void success() {
-            // given
-            Long memberId = 1L;
-            MedicationScheduleGroupCreateRequest request = new MedicationScheduleGroupCreateRequest(
-                    "점심약", "점심에 먹는 약들", "#33FF57"
-            );
+        @DisplayName("색을 생략하면 아직 안 쓴 색을 팔레트 순서로 고른다")
+        void autoAssignsUnusedColor() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
+            when(groupRepository.findByMember_MemberIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(
+                    group(10L, me, "a", MedicationGroupColor.RED), group(11L, me, "b", MedicationGroupColor.ORANGE)));
+            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            MedicationScheduleGroup savedGroup = mock(MedicationScheduleGroup.class);
-            when(savedGroup.getMedicationScheduleGroupId()).thenReturn(2L);
-            when(savedGroup.getMember()).thenReturn(mockMember);
-            when(savedGroup.getName()).thenReturn("점심약");
-            when(savedGroup.getDescription()).thenReturn("점심에 먹는 약들");
-            when(savedGroup.getColor()).thenReturn("#33FF57");
-            when(savedGroup.getCreatedAt()).thenReturn(LocalDateTime.now());
+            MedicationScheduleGroupResponse result =
+                    groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest("영양제", null, null));
 
-            when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-            when(groupRepository.existsByMember_MemberIdAndName(memberId, "점심약")).thenReturn(false);
-            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenReturn(savedGroup);
-
-            // when
-            MedicationScheduleGroupResponse result = groupService.createGroup(memberId, request);
-
-            // then
-            assertThat(result.name()).isEqualTo("점심약");
-            assertThat(result.color()).isEqualTo("#33FF57");
-            verify(groupRepository).save(any(MedicationScheduleGroup.class));
+            assertThat(result.color()).isEqualTo(MedicationGroupColor.YELLOW);
         }
 
         @Test
-        @DisplayName("실패: 존재하지 않는 회원")
-        void fail_memberNotFound() {
-            // given
-            Long memberId = 999L;
-            MedicationScheduleGroupCreateRequest request = new MedicationScheduleGroupCreateRequest(
-                    "점심약", "점심에 먹는 약들", "#33FF57"
-            );
+        @DisplayName("중복 이름은 409 DUPLICATE_GROUP_NAME")
+        void duplicateName() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
+            when(groupRepository.existsByMember_MemberIdAndName(1L, "영양제")).thenReturn(true);
 
-            when(memberRepository.findById(memberId)).thenReturn(Optional.empty());
-
-            // when & then
-            assertThatThrownBy(() -> groupService.createGroup(memberId, request))
-                    .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
+            assertThatThrownBy(() -> groupService.createGroup(1L,
+                    new MedicationScheduleGroupCreateRequest("영양제", null, MedicationGroupColor.BLUE)))
+                    .extracting("errorCode").isEqualTo(ErrorCode.DUPLICATE_GROUP_NAME);
+            verify(groupRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("실패: 중복된 그룹명")
-        void fail_duplicateName() {
-            // given
-            Long memberId = 1L;
-            MedicationScheduleGroupCreateRequest request = new MedicationScheduleGroupCreateRequest(
-                    "아침약", "중복된 이름", "#33FF57"
-            );
+        @DisplayName("scheduleIds 를 주면 그 약들을 넣는다 (다른 그룹에 있던 약은 옮긴다)")
+        void createWithSchedules() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
+            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenAnswer(inv -> {
+                MedicationScheduleGroup saved = inv.getArgument(0);
+                ReflectionTestUtils.setField(saved, "medicationScheduleGroupId", 20L);
+                return saved;
+            });
+            when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(101L, me), schedule(102L, me)));
 
-            when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-            when(groupRepository.existsByMember_MemberIdAndName(memberId, "아침약")).thenReturn(true);
+            groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest(
+                    "영양제", null, MedicationGroupColor.GREEN, List.of(101L, 102L)));
 
-            // when & then
-            assertThatThrownBy(() -> groupService.createGroup(memberId, request))
-                    .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.DUPLICATE_GROUP_NAME);
+            verify(linkRepository).deleteByScheduleIdsOutsideGroup(anyCollection(), eq(20L));
+        }
+
+        @Test
+        @DisplayName("남의 약을 넣으려 하면 403 FORBIDDEN")
+        void createWithOthersSchedule() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
+            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(201L, other)));
+
+            assertThatThrownBy(() -> groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest(
+                    "영양제", null, MedicationGroupColor.GREEN, List.of(201L))))
+                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
         }
     }
 
     @Nested
-    @DisplayName("그룹 수정")
-    class UpdateGroup {
+    @DisplayName("그룹 수정·삭제")
+    class UpdateAndDelete {
 
         @Test
-        @DisplayName("성공: 그룹 수정")
-        void success() {
-            // given
-            Long memberId = 1L;
-            Long groupId = 1L;
-            MedicationScheduleGroupUpdateRequest request = new MedicationScheduleGroupUpdateRequest(
-                    "수정된 아침약", "수정된 설명", "#00FF00"
-            );
+        @DisplayName("이름을 이미 있는 이름으로 바꾸면 409 DUPLICATE_GROUP_NAME (예전엔 DUPLICATE_MEMBER)")
+        void renameToDuplicate() {
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L))
+                    .thenReturn(Optional.of(group(10L, me, "영양제", MedicationGroupColor.GREEN)));
+            when(groupRepository.existsByMember_MemberIdAndName(1L, "정신과 약")).thenReturn(true);
 
-            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(groupId, memberId))
-                    .thenReturn(Optional.of(mockGroup));
-            lenient().when(groupRepository.existsByMember_MemberIdAndName(memberId, "수정된 아침약")).thenReturn(false);
-            lenient().when(mockGroup.getName()).thenReturn("수정된 아침약");
-            lenient().when(mockGroup.getDescription()).thenReturn("수정된 설명");
-            lenient().when(mockGroup.getColor()).thenReturn("#00FF00");
-
-            // when
-            MedicationScheduleGroupResponse result = groupService.updateGroup(memberId, groupId, request);
-
-            // then
-            assertThat(result).isNotNull();
-            verify(mockGroup).update("수정된 아침약", "수정된 설명", "#00FF00");
+            assertThatThrownBy(() -> groupService.updateGroup(1L, 10L,
+                    new MedicationScheduleGroupUpdateRequest("정신과 약", null, null)))
+                    .extracting("errorCode").isEqualTo(ErrorCode.DUPLICATE_GROUP_NAME);
         }
 
         @Test
-        @DisplayName("실패: 존재하지 않는 그룹")
-        void fail_notFound() {
-            // given
-            Long memberId = 1L;
-            Long groupId = 999L;
-            MedicationScheduleGroupUpdateRequest request = new MedicationScheduleGroupUpdateRequest(
-                    "수정된 이름", null, null
-            );
+        @DisplayName("null 필드는 그대로, 색만 바꾼다")
+        void updateColorOnly() {
+            MedicationScheduleGroup group = group(10L, me, "영양제", MedicationGroupColor.GREEN);
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L)).thenReturn(Optional.of(group));
 
-            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(groupId, memberId))
-                    .thenReturn(Optional.empty());
+            MedicationScheduleGroupResponse result = groupService.updateGroup(1L, 10L,
+                    new MedicationScheduleGroupUpdateRequest(null, null, MedicationGroupColor.PINK));
 
-            // when & then
-            assertThatThrownBy(() -> groupService.updateGroup(memberId, groupId, request))
-                    .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
+            assertThat(result.name()).isEqualTo("영양제");
+            assertThat(result.color()).isEqualTo(MedicationGroupColor.PINK);
+            verify(linkRepository, never()).deleteByScheduleIdsOutsideGroup(anyCollection(), anyLong());
+        }
+
+        @Test
+        @DisplayName("scheduleIds 로 구성을 바꾸면 빠진 약은 그룹에서 빠진다")
+        void replaceSchedules() {
+            MedicationScheduleGroup group = group(10L, me, "영양제", MedicationGroupColor.GREEN);
+            group.addSchedule(schedule(101L, me));
+            group.addSchedule(schedule(102L, me));
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L)).thenReturn(Optional.of(group));
+            when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(102L, me), schedule(103L, me)));
+
+            groupService.updateGroup(1L, 10L, new MedicationScheduleGroupUpdateRequest(null, null, null, List.of(102L, 103L)));
+
+            assertThat(group.containsSchedule(101L)).isFalse();
+            assertThat(group.containsSchedule(102L)).isTrue();
+            assertThat(group.containsSchedule(103L)).isTrue();
+        }
+
+        @Test
+        @DisplayName("삭제는 내 그룹만")
+        void deleteOwnGroupOnly() {
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 2L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> groupService.deleteGroup(2L, 10L))
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_GROUP_NOT_FOUND);
+            verify(groupRepository, never()).delete(any());
         }
     }
 
     @Nested
-    @DisplayName("그룹 삭제")
-    class DeleteGroup {
+    @DisplayName("약 하나의 그룹 지정 (PUT /medication-schedule/{id}/group)")
+    class Assign {
 
         @Test
-        @DisplayName("성공: 그룹 삭제")
-        void success() {
-            // given
-            Long memberId = 1L;
-            Long groupId = 1L;
+        @DisplayName("내 약을 내 그룹에 넣으면 이전 그룹 연결을 지우고 새로 연결한다")
+        void assign() {
+            MedicationScheduleGroup group = group(10L, me, "영양제", MedicationGroupColor.GREEN);
+            when(scheduleRepository.findAllById(List.of(101L))).thenReturn(List.of(schedule(101L, me)));
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L)).thenReturn(Optional.of(group));
 
-            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(groupId, memberId))
-                    .thenReturn(Optional.of(mockGroup));
+            MedicationScheduleResponse result = groupService.assignGroup(1L, 101L, 10L);
 
-            // when
-            groupService.deleteGroup(memberId, groupId);
-
-            // then
-            verify(groupRepository).delete(mockGroup);
+            verify(linkRepository).deleteByScheduleId(101L);
+            assertThat(group.containsSchedule(101L)).isTrue();
+            assertThat(result.groupId()).isEqualTo(10L);
+            assertThat(result.groupName()).isEqualTo("영양제");
+            assertThat(result.groupColor()).isEqualTo(MedicationGroupColor.GREEN);
         }
 
         @Test
-        @DisplayName("실패: 존재하지 않는 그룹")
-        void fail_notFound() {
-            // given
-            Long memberId = 1L;
-            Long groupId = 999L;
+        @DisplayName("groupId=null 이면 그룹에서 뺀다")
+        void unassign() {
+            when(scheduleRepository.findAllById(List.of(101L))).thenReturn(List.of(schedule(101L, me)));
 
-            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(groupId, memberId))
-                    .thenReturn(Optional.empty());
+            MedicationScheduleResponse result = groupService.assignGroup(1L, 101L, null);
 
-            // when & then
-            assertThatThrownBy(() -> groupService.deleteGroup(memberId, groupId))
-                    .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
+            verify(linkRepository).deleteByScheduleId(101L);
+            assertThat(result.groupId()).isNull();
+        }
+
+        @Test
+        @DisplayName("남의 약은 403, 없는 약은 404")
+        void othersSchedule() {
+            when(scheduleRepository.findAllById(List.of(201L))).thenReturn(List.of(schedule(201L, other)));
+            when(scheduleRepository.findAllById(List.of(999L))).thenReturn(List.of());
+
+            assertThatThrownBy(() -> groupService.assignGroup(1L, 201L, 10L))
+                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+            assertThatThrownBy(() -> groupService.assignGroup(1L, 999L, 10L))
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
+            verify(linkRepository, never()).deleteByScheduleId(anyLong());
+        }
+
+        @Test
+        @DisplayName("내 약이라도 남의 그룹에는 못 넣는다 (404, 기존 연결도 그대로)")
+        void othersGroup() {
+            when(scheduleRepository.findAllById(List.of(101L))).thenReturn(List.of(schedule(101L, me)));
+            when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(30L, 1L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> groupService.assignGroup(1L, 101L, 30L))
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_GROUP_NOT_FOUND);
+            verify(linkRepository, never()).deleteByScheduleId(anyLong());
+        }
+
+        @Test
+        @DisplayName("스케줄 목록의 그룹 정보는 쿼리 한 번")
+        void findGroupsBySchedules() {
+            when(linkRepository.findGroupsByScheduleIds(List.of(101L, 102L))).thenReturn(List.of(
+                    new ScheduleGroupProjection(101L, 10L, "영양제", MedicationGroupColor.GREEN)));
+
+            Map<Long, ScheduleGroupProjection> result = groupService.findGroupsBySchedules(List.of(101L, 102L));
+
+            assertThat(result).containsOnlyKeys(101L);
+            assertThat(groupService.findGroupsBySchedules(List.of())).isEmpty();
+            verify(linkRepository, times(1)).findGroupsByScheduleIds(any());
         }
     }
 }

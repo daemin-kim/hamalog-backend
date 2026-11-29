@@ -2,12 +2,19 @@ package com.Hamalog.controller.medication;
 
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.domain.medication.MedicationSchedule;
+import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
+import com.Hamalog.dto.medication.request.MedicationScheduleActiveRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
+import com.Hamalog.dto.medication.request.MedicationScheduleGroupAssignRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationScheduleListResponse;
 import com.Hamalog.dto.medication.response.MedicationScheduleResponse;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.FileStorageService;
+import com.Hamalog.service.medication.MedicationScheduleGroupService;
 import com.Hamalog.service.medication.MedicationScheduleService;
 import com.Hamalog.validation.ValidImage;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,6 +27,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -42,6 +50,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class MedicationScheduleController {
 
     private final MedicationScheduleService medicationScheduleService;
+    private final MedicationScheduleGroupService medicationScheduleGroupService;
     private final FileStorageService fileStorageService;
 
     @Operation(summary = "회원의 복약 스케줄 목록 조회",
@@ -71,9 +80,7 @@ public class MedicationScheduleController {
         }
 
         Page<MedicationSchedule> medicationSchedules = medicationScheduleService.getMedicationSchedules(memberId, pageable);
-        Page<MedicationScheduleResponse> medicationScheduleResponses = medicationSchedules.map(MedicationScheduleResponse::from);
-        MedicationScheduleListResponse response = MedicationScheduleListResponse.from(medicationScheduleResponses);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(toListResponse(medicationSchedules));
     }
 
     @Operation(summary = "특정 복약 스케줄 상세 조회",
@@ -96,7 +103,7 @@ public class MedicationScheduleController {
             @AuthenticationPrincipal UserDetails userDetails
     ){
         MedicationSchedule medicationSchedule = medicationScheduleService.getMedicationSchedule(medicationScheduleId);
-        return ResponseEntity.ok(MedicationScheduleResponse.from(medicationSchedule));
+        return ResponseEntity.ok(toResponse(medicationSchedule));
     }
 
     @Operation(summary = "복약 스케줄 생성",
@@ -126,8 +133,21 @@ public class MedicationScheduleController {
             MultipartFile image,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        MedicationSchedule createdMedicationSchedule = medicationScheduleService.createMedicationSchedule(medicationScheduleCreateRequest);
-        return ResponseEntity.status(HttpStatus.CREATED).body(MedicationScheduleResponse.from(createdMedicationSchedule));
+        // 이전에는 image 파트를 받기만 하고 저장하지 않아 등록 직후 사진이 없었다.
+        String imagePath = (image != null && !image.isEmpty()) ? fileStorageService.save(image) : null;
+        if (imagePath == null && medicationScheduleCreateRequest.copyImageFromScheduleId() != null) {
+            imagePath = copyImageFromOwnSchedule(medicationScheduleCreateRequest.copyImageFromScheduleId(), userDetails);
+        }
+        try {
+            MedicationSchedule createdMedicationSchedule =
+                    medicationScheduleService.createMedicationSchedule(medicationScheduleCreateRequest, imagePath);
+            return ResponseEntity.status(HttpStatus.CREATED).body(MedicationScheduleResponse.from(createdMedicationSchedule));
+        } catch (RuntimeException e) {
+            if (imagePath != null) {
+                fileStorageService.delete(imagePath); // 스케줄 생성 실패 시 고아 파일 정리
+            }
+            throw e;
+        }
     }
 
     @Operation(summary = "복약 스케줄 수정",
@@ -153,7 +173,52 @@ public class MedicationScheduleController {
             @AuthenticationPrincipal UserDetails userDetails
     ) {
         MedicationSchedule updatedMedicationSchedule = medicationScheduleService.updateMedicationSchedule(medicationScheduleId, medicationScheduleUpdateRequest);
-        return ResponseEntity.ok(MedicationScheduleResponse.from(updatedMedicationSchedule));
+        return ResponseEntity.ok(toResponse(updatedMedicationSchedule));
+    }
+
+    @Operation(summary = "복용 중/복용 끝 전환",
+            description = "active=false 로 '복용 끝내기'(기록·통계 보존), true 로 다시 복용합니다. 삭제와 달리 복용 기록이 남습니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "전환 성공",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = MedicationScheduleResponse.class))),
+            @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄", content = @Content),
+            @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
+    })
+    @PatchMapping("/{medication-schedule-id}/active")
+    public ResponseEntity<MedicationScheduleResponse> changeActive(
+            @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @Valid @RequestBody MedicationScheduleActiveRequest request
+    ) {
+        // 소유권 검증은 서비스 메서드의 @RequireResourceOwnership 에서 처리
+        MedicationSchedule schedule = medicationScheduleService.changeActive(medicationScheduleId, request.active());
+        return ResponseEntity.ok(toResponse(schedule));
+    }
+
+    @Operation(summary = "약의 복약 그룹 지정",
+            description = "약(스케줄)을 내 그룹에 넣거나(groupId) 그룹에서 뺍니다(groupId=null). 한 약은 그룹 0~1개라 "
+                    + "다른 그룹에 있던 약은 옮겨집니다. 내 약만 내 그룹에 넣을 수 있습니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "지정 성공 (groupId·groupName·groupColor 포함)",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = MedicationScheduleResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN: 다른 회원의 약", content = @Content),
+            @ApiResponse(responseCode = "404", description = "SCHEDULE_NOT_FOUND / MEDICATION_GROUP_NOT_FOUND(없거나 남의 그룹)",
+                    content = @Content)
+    })
+    @PutMapping("/{medication-schedule-id}/group")
+    public ResponseEntity<MedicationScheduleResponse> assignGroup(
+            @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @RequestBody MedicationScheduleGroupAssignRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails
+    ) {
+        if (userDetails == null) {
+            throw new CustomException(ErrorCode.UNAUTHORIZED);
+        }
+        return ResponseEntity.ok(medicationScheduleGroupService.assignGroup(
+                userDetails.getMemberId(), medicationScheduleId, request.groupId()));
     }
 
     @Operation(summary = "복약 스케줄 삭제",
@@ -207,9 +272,7 @@ public class MedicationScheduleController {
         }
 
         Page<MedicationSchedule> schedules = medicationScheduleService.searchMedicationSchedules(memberId, keyword, pageable);
-        Page<MedicationScheduleResponse> scheduleResponses = schedules.map(MedicationScheduleResponse::from);
-        MedicationScheduleListResponse response = MedicationScheduleListResponse.from(scheduleResponses);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(toListResponse(schedules));
     }
 
     // ========== Image Management APIs ==========
@@ -278,7 +341,7 @@ public class MedicationScheduleController {
         String newImagePath = fileStorageService.save(image);
 
         MedicationSchedule updatedSchedule = medicationScheduleService.updateScheduleImage(medicationScheduleId, newImagePath);
-        return ResponseEntity.ok(MedicationScheduleResponse.from(updatedSchedule));
+        return ResponseEntity.ok(toResponse(updatedSchedule));
     }
 
     @Operation(summary = "복약 스케줄 이미지 삭제",
@@ -337,8 +400,31 @@ public class MedicationScheduleController {
         }
 
         Page<MedicationSchedule> schedules = medicationScheduleService.getMedicationSchedulesWithFilter(memberId, active, pageable);
-        Page<MedicationScheduleResponse> scheduleResponses = schedules.map(MedicationScheduleResponse::from);
-        MedicationScheduleListResponse response = MedicationScheduleListResponse.from(scheduleResponses);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(toListResponse(schedules));
+    }
+
+    // ========== 응답 변환 (그룹 정보는 목록당 쿼리 1번) ==========
+
+    private MedicationScheduleResponse toResponse(MedicationSchedule schedule) {
+        return MedicationScheduleResponse.from(schedule,
+                medicationScheduleGroupService.findGroupOfSchedule(schedule.getMedicationScheduleId()));
+    }
+
+    private MedicationScheduleListResponse toListResponse(Page<MedicationSchedule> schedules) {
+        Map<Long, ScheduleGroupProjection> groups = medicationScheduleGroupService.findGroupsBySchedules(
+                schedules.getContent().stream().map(MedicationSchedule::getMedicationScheduleId).toList());
+        return MedicationScheduleListResponse.from(schedules.map(
+                schedule -> MedicationScheduleResponse.from(schedule, groups.get(schedule.getMedicationScheduleId()))));
+    }
+
+    /**
+     * '기존 약에서 가져오기' 사진 복사 (G22). 내 스케줄만 허용하고, 원본에 사진이 없으면 사진 없이 만든다.
+     */
+    private String copyImageFromOwnSchedule(Long sourceScheduleId, UserDetails userDetails) {
+        if (userDetails == null || !medicationScheduleService.isOwnerOfSchedule(sourceScheduleId, userDetails.getUsername())) {
+            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+        }
+        String sourceImage = medicationScheduleService.getScheduleImagePath(sourceScheduleId);
+        return (sourceImage == null || sourceImage.isBlank()) ? null : fileStorageService.copy(sourceImage);
     }
 }

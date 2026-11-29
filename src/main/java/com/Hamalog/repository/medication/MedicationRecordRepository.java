@@ -2,11 +2,15 @@ package com.Hamalog.repository.medication;
 
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.dto.medication.projection.MedicationRecordProjection;
-import java.time.LocalDateTime;
+import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
+import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -62,22 +66,45 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "WHERE ms.medicationScheduleId IN :scheduleIds")
     List<MedicationRecordProjection> findProjectionsByScheduleIds(@Param("scheduleIds") List<Long> scheduleIds);
 
+    // 복용 회차(복약 시간 + 날짜) 기록 존재 여부 (중복 생성 방지)
+    boolean existsByMedicationTime_MedicationTimeIdAndScheduledDate(Long medicationTimeId, LocalDate scheduledDate);
+
+    // 복용 회차(복약 시간 + 날짜) 기록 조회 (회차 기준 upsert)
+    Optional<MedicationRecord> findByMedicationTime_MedicationTimeIdAndScheduledDate(
+            Long medicationTimeId, LocalDate scheduledDate);
+
+    // 복용 회차 기록 잠금 조회 (SELECT … FOR UPDATE) - 같은 회차 동시 덮어쓰기·취소를 줄 세워 낙관적 락 충돌을 막는다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT mr FROM MedicationRecord mr " +
+           "WHERE mr.medicationTime.medicationTimeId = :medicationTimeId AND mr.scheduledDate = :scheduledDate")
+    Optional<MedicationRecord> findDoseRecordForUpdate(
+            @Param("medicationTimeId") Long medicationTimeId,
+            @Param("scheduledDate") LocalDate scheduledDate);
+
+    // 회원의 기간 내 회차 기록 조회 (논리적 날짜 기준, 날짜를 모르는 과거 기록은 제외)
+    @Query("SELECT mr FROM MedicationRecord mr " +
+           "JOIN FETCH mr.medicationTime mt " +
+           "WHERE mr.medicationSchedule.member.memberId = :memberId " +
+           "AND mr.scheduledDate BETWEEN :fromDate AND :toDate")
+    List<MedicationRecord> findByMemberIdAndScheduledDateBetween(
+            @Param("memberId") Long memberId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    // 스케줄별 누적 복용 횟수 (회차 날짜가 있는 복용 완료 기록)
+    @Query("SELECT new com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection(" +
+           "mr.medicationSchedule.medicationScheduleId, COUNT(mr)) " +
+           "FROM MedicationRecord mr " +
+           "WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds " +
+           "AND mr.isTakeMedication = true AND mr.scheduledDate IS NOT NULL " +
+           "GROUP BY mr.medicationSchedule.medicationScheduleId")
+    List<ScheduleTakenCountProjection> countTakenByScheduleIds(@Param("scheduleIds") Collection<Long> scheduleIds);
+
     // Efficient batch delete for member deletion (by schedule IDs)
     @Modifying
     @Query("DELETE FROM MedicationRecord mr WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds")
     void deleteByScheduleIds(@Param("scheduleIds") List<Long> scheduleIds);
-
-    // 회원별 기간 내 복약 기록 조회 (통계용)
-    @Query("SELECT mr FROM MedicationRecord mr " +
-           "JOIN FETCH mr.medicationSchedule ms " +
-           "JOIN FETCH mr.medicationTime mt " +
-           "WHERE ms.member.memberId = :memberId " +
-           "AND mr.realTakeTime BETWEEN :startDateTime AND :endDateTime")
-    List<MedicationRecord> findByMemberIdAndDateRange(
-            @Param("memberId") Long memberId,
-            @Param("startDateTime") LocalDateTime startDateTime,
-            @Param("endDateTime") LocalDateTime endDateTime
-    );
 
     // 회원별 전체 복약 기록 수 조회
     @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
@@ -91,34 +118,16 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "WHERE ms.member.memberId = :memberId AND mr.isTakeMedication = true")
     long countTakenByMemberId(@Param("memberId") Long memberId);
 
-    // 회원별 기간 내 복약 기록 수 조회
-    @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "WHERE ms.member.memberId = :memberId " +
-           "AND mr.realTakeTime BETWEEN :startDateTime AND :endDateTime")
-    long countByMemberIdAndDateRange(
-            @Param("memberId") Long memberId,
-            @Param("startDateTime") LocalDateTime startDateTime,
-            @Param("endDateTime") LocalDateTime endDateTime
-    );
-
-    // 회원별 기간 내 복용 완료 기록 수 조회
-    @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "WHERE ms.member.memberId = :memberId " +
-           "AND mr.isTakeMedication = true " +
-           "AND mr.realTakeTime BETWEEN :startDateTime AND :endDateTime")
-    long countTakenByMemberIdAndDateRange(
-            @Param("memberId") Long memberId,
-            @Param("startDateTime") LocalDateTime startDateTime,
-            @Param("endDateTime") LocalDateTime endDateTime
-    );
-
-    // 스케줄별 복약 기록 통계
-    @Query("SELECT mr.medicationSchedule.medicationScheduleId, COUNT(mr), " +
-           "SUM(CASE WHEN mr.isTakeMedication = true THEN 1 ELSE 0 END) " +
-           "FROM MedicationRecord mr " +
+    // 기간 내 복약 기록(먹음·안 먹음)이 있는 회차 날짜 (홈 캘린더·연속 기록일)
+    @Query("SELECT DISTINCT mr.scheduledDate FROM MedicationRecord mr " +
            "WHERE mr.medicationSchedule.member.memberId = :memberId " +
-           "GROUP BY mr.medicationSchedule.medicationScheduleId")
-    List<Object[]> getScheduleStatsByMemberId(@Param("memberId") Long memberId);
+           "AND mr.scheduledDate BETWEEN :fromDate AND :toDate")
+    List<LocalDate> findRecordedDatesByMemberId(
+            @Param("memberId") Long memberId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    // 회원의 복약 기록이 하나라도 있는지 (홈 첫 방문 판단)
+    boolean existsByMedicationSchedule_Member_MemberId(Long memberId);
 }

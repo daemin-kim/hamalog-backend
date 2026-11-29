@@ -13,22 +13,28 @@ import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
+import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.medication.DuplicateMedicationRecordException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
+import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -51,8 +57,12 @@ class MedicationRecordServiceTest {
     @Mock
     private DomainEventPublisher domainEventPublisher;
 
-    @InjectMocks
     private MedicationRecordService medicationRecordService;
+
+    // 고정 시각: 2026-11-29 12:00 (Asia/Seoul)
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+    private static final Clock FIXED_CLOCK = Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE);
 
     private Member mockMember;
     private MedicationSchedule mockSchedule;
@@ -63,6 +73,15 @@ class MedicationRecordServiceTest {
 
     @BeforeEach
     void setUp() {
+        medicationRecordService = new MedicationRecordService(
+                medicationRecordRepository,
+                medicationScheduleRepository,
+                medicationTimeRepository,
+                memberRepository,
+                domainEventPublisher,
+                FIXED_CLOCK
+        );
+
         // Create mock objects - no stubbing here to avoid unnecessary stubbing exceptions
         mockMember = mock(Member.class);
         mockSchedule = mock(MedicationSchedule.class);
@@ -70,8 +89,8 @@ class MedicationRecordServiceTest {
         mockRecord = mock(MedicationRecord.class);
 
         // Create request objects
-        createRequest = new MedicationRecordCreateRequest(1L, 1L, true, LocalDateTime.now());
-        updateRequest = new MedicationRecordUpdateRequest(true, LocalDateTime.now());
+        createRequest = new MedicationRecordCreateRequest(1L, 1L, true, NOW.minusHours(1), null);
+        updateRequest = new MedicationRecordUpdateRequest(true, NOW.minusHours(1));
     }
 
     @Test
@@ -353,5 +372,153 @@ class MedicationRecordServiceTest {
         // then
         assertThat(result).isFalse();
         verify(medicationRecordRepository).findById(recordId);
+    }
+
+    @Nested
+    @DisplayName("복용 회차 날짜(scheduledDate) 규칙")
+    class ScheduledDateRules {
+
+        private void stubValidScheduleAndTime() {
+            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+            when(medicationTimeRepository.findById(1L)).thenReturn(Optional.of(mockTime));
+            when(mockTime.getMedicationSchedule()).thenReturn(mockSchedule);
+            lenient().when(mockTime.getMedicationTimeId()).thenReturn(1L);
+            when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
+            lenient().when(mockSchedule.getMember()).thenReturn(mockMember);
+            lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+        }
+
+        @Test
+        @DisplayName("성공: 요청한 scheduledDate 로 저장")
+        void success_withRequestedDate() {
+            // given
+            stubValidScheduleAndTime();
+            LocalDate requested = LocalDate.of(2026, 11, 27);
+            var request = new MedicationRecordCreateRequest(1L, 1L, false, null, requested);
+
+            // when
+            MedicationRecord result = medicationRecordService.createMedicationRecord(request);
+
+            // then
+            assertThat(result.getScheduledDate()).isEqualTo(requested);
+        }
+
+        @Test
+        @DisplayName("성공: scheduledDate 생략 시 실제 복용 시간의 논리적 날짜 (04:00 이전이면 전날)")
+        void success_resolvedFromRealTakeTime() {
+            // given
+            stubValidScheduleAndTime();
+            var request = new MedicationRecordCreateRequest(
+                    1L, 1L, true, LocalDateTime.of(2026, 11, 29, 1, 30), null);
+
+            // when
+            MedicationRecord result = medicationRecordService.createMedicationRecord(request);
+
+            // then
+            assertThat(result.getScheduledDate()).isEqualTo(LocalDate.of(2026, 11, 28));
+        }
+
+        @Test
+        @DisplayName("성공: scheduledDate·실제 복용 시간 모두 없으면 오늘")
+        void success_defaultsToToday() {
+            // given
+            stubValidScheduleAndTime();
+            var request = new MedicationRecordCreateRequest(1L, 1L, false, null, null);
+
+            // when
+            MedicationRecord result = medicationRecordService.createMedicationRecord(request);
+
+            // then
+            assertThat(result.getScheduledDate()).isEqualTo(NOW.toLocalDate());
+        }
+
+        @Test
+        @DisplayName("실패: 미래 scheduledDate 는 INVALID_PARAMETER")
+        void fail_futureDate() {
+            // given
+            stubValidScheduleAndTime();
+            var request = new MedicationRecordCreateRequest(1L, 1L, false, null, NOW.toLocalDate().plusDays(1));
+
+            // when & then
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(request))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_PARAMETER);
+            verify(medicationRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("실패: 같은 복약 시간·날짜에 기록이 있으면 DUPLICATE_MEDICATION_RECORD")
+        void fail_duplicate() {
+            // given
+            stubValidScheduleAndTime();
+            LocalDate date = LocalDate.of(2026, 11, 28);
+            when(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(1L, date))
+                    .thenReturn(true);
+            var request = new MedicationRecordCreateRequest(1L, 1L, true, null, date);
+
+            // when & then
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(request))
+                    .isInstanceOf(DuplicateMedicationRecordException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.DUPLICATE_MEDICATION_RECORD);
+            verify(medicationRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("실패: 일괄 생성도 같은 규칙 - 중복 회차가 있으면 409, 미래 날짜면 400")
+        void fail_batchAppliesSameRules() {
+            // given
+            stubValidScheduleAndTime();
+            LocalDate date = LocalDate.of(2026, 11, 28);
+            when(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(1L, date))
+                    .thenReturn(true);
+            var duplicate = new MedicationRecordCreateRequest(1L, 1L, true, null, date);
+            var future = new MedicationRecordCreateRequest(1L, 1L, true, null, NOW.toLocalDate().plusDays(2));
+
+            // when & then
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(duplicate)))
+                    .isInstanceOf(DuplicateMedicationRecordException.class);
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(future)))
+                    .isInstanceOf(InvalidInputException.class);
+            verify(medicationRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("실패: 삭제된 복용 시간은 삭제 이후 회차를 기록할 수 없다 (삭제 전 회차는 가능)")
+        void fail_deletedTimeAfterDeletion() {
+            // given
+            stubValidScheduleAndTime();
+            when(mockTime.isDeleted()).thenReturn(true);
+            when(mockTime.getTakeTime()).thenReturn(java.time.LocalTime.of(8, 0));
+            // 2026-11-28 10:00 에 삭제 → 11-28 08:00 회차는 유효, 11-29 08:00 회차는 없음
+            LocalDateTime deletedAt = LocalDateTime.of(2026, 11, 28, 10, 0);
+            when(mockTime.isDeletedAt(any())).thenAnswer(inv -> !((LocalDateTime) inv.getArgument(0)).isBefore(deletedAt));
+            var afterDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 29));
+            var beforeDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 28));
+
+            // when & then
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(afterDeletion))
+                    .isInstanceOf(MedicationTimeNotFoundException.class);
+            assertThat(medicationRecordService.createMedicationRecord(beforeDeletion).getScheduledDate())
+                    .isEqualTo(LocalDate.of(2026, 11, 28));
+        }
+
+        @Test
+        @DisplayName("실패: 일괄 생성에서 다른 스케줄의 복약 시간이면 INVALID_MEDICATION_SCHEDULE")
+        void fail_batchTimeOfOtherSchedule() {
+            // given
+            MedicationSchedule otherSchedule = mock(MedicationSchedule.class);
+            when(otherSchedule.getMedicationScheduleId()).thenReturn(2L);
+            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+            when(medicationTimeRepository.findById(1L)).thenReturn(Optional.of(mockTime));
+            when(mockTime.getMedicationSchedule()).thenReturn(otherSchedule);
+            when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
+            var request = new MedicationRecordCreateRequest(1L, 1L, true, null, NOW.toLocalDate());
+
+            // when & then
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(request)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_MEDICATION_SCHEDULE);
+        }
     }
 }

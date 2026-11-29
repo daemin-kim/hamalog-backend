@@ -1,185 +1,118 @@
 package com.Hamalog.controller.oauth2;
 
 import com.Hamalog.config.ApiVersion;
+import com.Hamalog.dto.auth.request.AppleNotificationRequest;
+import com.Hamalog.dto.auth.request.AppleTokenLoginRequest;
+import com.Hamalog.dto.auth.request.KakaoTokenLoginRequest;
 import com.Hamalog.dto.auth.response.LoginResponse;
-import com.Hamalog.exception.CustomException;
+import com.Hamalog.service.auth.AppleNotificationService;
+import com.Hamalog.service.auth.AppleOAuth2AuthService;
 import com.Hamalog.service.auth.KakaoOAuth2AuthService;
-import com.Hamalog.service.oauth2.StatePersistenceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "OAuth2 Authentication API", description = "OAuth2 소셜 로그인 관련 API")
+/**
+ * 소셜 로그인 API (카카오·Apple)
+ *
+ * <p>모바일 앱은 네이티브 카카오 SDK 로 로그인한 뒤 받은 카카오 토큰을 {@code POST /oauth2/kakao/token} 으로,
+ * iOS 의 Sign in with Apple 결과(identity token)를 {@code POST /oauth2/apple/token} 으로 보낸다.
+ * 웹은 Spring Security oauth2Login 흐름({@code /oauth2/authorization/kakao} → {@code /login/oauth2/code/kakao})을 쓴다.
+ *
+ * <p>예전 RN 리다이렉트 흐름({@code GET /oauth2/auth/kakao}, {@code /oauth2/auth/kakao/callback} →
+ * {@code hamalog-rn://auth?token=...})은 제거했다. JWT 를 URL 에 실어 로그·브라우저 기록에 남기고
+ * RefreshToken 도 주지 않았으며, 이를 쓰는 클라이언트가 없었다.
+ */
+@Tag(name = "OAuth2 Authentication API", description = "소셜 로그인 API (카카오·Apple)")
 @RestController
 @RequestMapping(ApiVersion.OAUTH2)
 @RequiredArgsConstructor
 public class OAuth2Controller {
 
-    private static final Logger log = LoggerFactory.getLogger(OAuth2Controller.class);
-    
-    private final ClientRegistrationRepository clientRegistrationRepository;
     private final KakaoOAuth2AuthService kakaoOAuth2AuthService;
-    private final StatePersistenceService statePersistenceService;
-
-    @Value("${hamalog.oauth2.rn-app-redirect-scheme:hamalog-rn}")
-    private String rnAppRedirectScheme;
+    private final AppleOAuth2AuthService appleOAuth2AuthService;
+    private final AppleNotificationService appleNotificationService;
 
     @Operation(
-            summary = "카카오 OAuth2 로그인 시작",
-            description = "카카오 OAuth2 인증 과정을 시작합니다. 사용자를 카카오 인증 서버로 리디렉션합니다."
+            summary = "카카오 앱 로그인 (토큰 교환)",
+            description = "네이티브 카카오 SDK 로 받은 카카오 액세스 토큰을 하마로그 토큰으로 교환합니다. "
+                    + "처음 로그인하는 카카오 사용자는 회원으로 자동 가입됩니다. 응답 형식은 /auth/login 과 같습니다."
     )
     @ApiResponses({
-            @ApiResponse(
-                    responseCode = "302",
-                    description = "카카오 인증 서버로 리디렉션",
-                    content = @Content
-            ),
-            @ApiResponse(
-                    responseCode = "500",
-                    description = "OAuth2 설정 오류",
-                    content = @Content(
-                            mediaType = "application/json",
-                            examples = @ExampleObject(
-                                    name = "OAuth2ConfigError",
-                                    value = "{\n  \"error\": \"OAuth2 configuration error\",\n  \"message\": \"카카오 OAuth2 설정을 확인해주세요.\"\n}"
-                            )
-                    )
-            )
+            @ApiResponse(responseCode = "200", description = "로그인 성공",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = LoginResponse.class))),
+            @ApiResponse(responseCode = "400", description = "kakaoAccessToken 누락",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "401", description = "KAKAO_TOKEN_INVALID: 만료·무효 토큰 또는 다른 카카오 앱의 토큰",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "502", description = "KAKAO_API_ERROR: 카카오 서버 오류",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "503", description = "KAKAO_LOGIN_NOT_CONFIGURED: 서버에 카카오 앱 ID 미설정",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    @GetMapping("/auth/kakao")
-    public void kakaoAuth(HttpServletResponse response) throws IOException {
-        try {
-            // Get Kakao client registration
-            ClientRegistration kakaoRegistration = clientRegistrationRepository.findByRegistrationId("kakao");
-            
-            if (kakaoRegistration == null) {
-                log.error("[OAUTH2] Kakao OAuth2 configuration not found");
-                handleOAuth2Error(response, "OAUTH2_CONFIG_ERROR");
-                return;
-            }
-            
-            // ✅ State 생성 및 저장
-            String state = statePersistenceService.generateAndStoreState();
-
-            // Build authorization URL
-            String authorizationUri = UriComponentsBuilder
-                    .fromUriString(kakaoRegistration.getProviderDetails().getAuthorizationUri())
-                    .queryParam(OAuth2ParameterNames.RESPONSE_TYPE, "code")
-                    .queryParam(OAuth2ParameterNames.CLIENT_ID, kakaoRegistration.getClientId())
-                    .queryParam(OAuth2ParameterNames.SCOPE, String.join(" ", kakaoRegistration.getScopes()))
-                    .queryParam(OAuth2ParameterNames.STATE, state)
-                    .queryParam(OAuth2ParameterNames.REDIRECT_URI, kakaoRegistration.getRedirectUri())
-                    .build()
-                    .toUriString();
-            
-            // Redirect to Kakao authorization server
-            log.info("[OAUTH2] Redirecting to Kakao authorization server");
-            response.sendRedirect(authorizationUri);
-            
-        } catch (Exception e) {
-            log.error("[OAUTH2] Error during Kakao authorization initialization", e);
-            handleOAuth2Error(response, "OAUTH2_INIT_ERROR");
-        }
+    @PostMapping("/kakao/token")
+    public ResponseEntity<LoginResponse> loginWithKakaoToken(@Valid @RequestBody KakaoTokenLoginRequest request) {
+        return ResponseEntity.ok(kakaoOAuth2AuthService.loginWithKakaoAccessToken(request.kakaoAccessToken()));
     }
 
     @Operation(
-            summary = "카카오 OAuth2 콜백 처리",
-            description = "카카오에서 전송된 authorization code를 처리하여 JWT 토큰으로 교환하고 RN 앱으로 리다이렉트합니다."
+            summary = "Apple로 로그인 (iOS, 토큰 교환)",
+            description = "iOS Sign in with Apple 의 identity token 을 검증(Apple 공개키 서명, iss, aud=번들 ID, exp, nonce)하고 "
+                    + "하마로그 토큰으로 교환합니다. 처음이면 회원으로 자동 가입됩니다. 이름·이메일은 Apple 이 첫 인증 때만 주므로 "
+                    + "그때 저장하고 이후 요청의 fullName 은 무시합니다. 응답 형식은 /auth/login 과 같습니다."
     )
     @ApiResponses({
-            @ApiResponse(
-                    responseCode = "302",
-                    description = "RN 앱으로 리다이렉트 (JWT 토큰 포함)",
-                    content = @Content
-            ),
-            @ApiResponse(
-                    responseCode = "400",
-                    description = "잘못된 authorization code",
-                    content = @Content
-            ),
-            @ApiResponse(
-                    responseCode = "500",
-                    description = "서버 내부 오류",
-                    content = @Content
-            )
+            @ApiResponse(responseCode = "200", description = "로그인 성공",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = LoginResponse.class))),
+            @ApiResponse(responseCode = "400", description = "identityToken 누락",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "401", description = "APPLE_TOKEN_INVALID: 서명·iss·aud·exp·nonce 검증 실패",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "502", description = "APPLE_API_ERROR: Apple 공개키 조회 실패",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "503", description = "APPLE_LOGIN_NOT_CONFIGURED: 서버에 번들 ID 미설정",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    @GetMapping("/auth/kakao/callback")
-    public void handleKakaoCallback(
-            @RequestParam("code") String code,
-            @RequestParam(value = "state", required = false) String state,
-            @RequestParam(value = "error", required = false) String error,
-            HttpServletResponse response) throws IOException {
-
-        try {
-            // ✅ 에러 처리
-            if (error != null) {
-                log.warn("[OAUTH2] Kakao authorization failed with error: {}", error);
-                handleOAuth2Error(response, "AUTHORIZATION_FAILED");
-                return;
-            }
-
-            // ✅ State 검증 (CSRF 방지)
-            if (state == null || !statePersistenceService.validateAndConsumeState(state)) {
-                log.warn("[OAUTH2] State validation failed - possible CSRF attack");
-                handleOAuth2Error(response, "CSRF_VALIDATION_FAILED");
-                return;
-            }
-
-            log.info("[OAUTH2] Processing Kakao OAuth2 callback with validated state");
-
-            // ✅ Authorization code 검증
-            if (code == null || code.trim().isEmpty()) {
-                log.warn("[OAUTH2] Authorization code is null or empty");
-                handleOAuth2Error(response, "INVALID_AUTH_CODE");
-                return;
-            }
-
-            // Process OAuth2 callback and get JWT token
-            LoginResponse loginResponse = kakaoOAuth2AuthService.processOAuth2Callback(code);
-            String jwtToken = loginResponse.token();
-
-            // Redirect to RN app with JWT token
-            String redirectUri = String.format("%s://auth?token=%s",
-                    rnAppRedirectScheme,
-                    URLEncoder.encode(jwtToken, StandardCharsets.UTF_8));
-
-            log.info("[OAUTH2] Redirecting to RN app with JWT token");
-            response.sendRedirect(redirectUri);
-
-        } catch (CustomException e) {
-            log.error("[OAUTH2] CustomException during callback processing: {}", e.getErrorCode().getMessage());
-            handleOAuth2Error(response, e.getErrorCode().getCode());
-        } catch (Exception e) {
-            log.error("[OAUTH2] Unexpected error during callback processing", e);
-            handleOAuth2Error(response, "TOKEN_EXCHANGE_FAILED");
-        }
+    @PostMapping("/apple/token")
+    public ResponseEntity<LoginResponse> loginWithAppleToken(@Valid @RequestBody AppleTokenLoginRequest request) {
+        return ResponseEntity.ok(appleOAuth2AuthService.login(request));
     }
 
-    /**
-     * OAuth2 에러를 안전하게 처리 (정보 유출 방지)
-     */
-    private void handleOAuth2Error(HttpServletResponse response, String errorCode) throws IOException {
-        String redirectUri = String.format("%s://auth?error=%s",
-            rnAppRedirectScheme,
-            URLEncoder.encode(errorCode, StandardCharsets.UTF_8));
-
-        response.sendRedirect(redirectUri);
+    @Operation(
+            summary = "Apple 서버 간 알림 수신",
+            description = "Apple 이 보내는 이메일 전달 변경(email-disabled/email-enabled)·연결 해제(consent-revoked)·"
+                    + "계정 삭제(account-delete) 알림. payload JWT 를 Apple 공개키로 검증합니다. "
+                    + "Apple Developer 의 Sign in with Apple 설정에 이 주소를 등록합니다. 클라이언트 앱은 호출하지 않습니다."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "처리 완료 (모르는 sub·이벤트도 200)"),
+            @ApiResponse(responseCode = "400", description = "APPLE_NOTIFICATION_INVALID: 서명·형식 검증 실패",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
+    })
+    @PostMapping("/apple/notifications")
+    public ResponseEntity<Void> receiveAppleNotification(@Valid @RequestBody AppleNotificationRequest request) {
+        appleNotificationService.handle(request.payload());
+        return ResponseEntity.ok().build();
     }
 }

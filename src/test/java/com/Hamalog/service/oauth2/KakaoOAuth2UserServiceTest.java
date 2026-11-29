@@ -2,16 +2,12 @@ package com.Hamalog.service.oauth2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-import com.Hamalog.domain.member.Member;
-import com.Hamalog.repository.member.MemberRepository;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +27,7 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 class KakaoOAuth2UserServiceTest {
 
     @Mock
-    private MemberRepository memberRepository;
+    private KakaoMemberService kakaoMemberService;
 
     private KakaoOAuth2UserService service;
     private OAuth2UserRequest kakaoRequest;
@@ -79,7 +75,7 @@ class KakaoOAuth2UserServiceTest {
         );
 
         // Create test service subclass to avoid actual OAuth2 calls
-        service = new KakaoOAuth2UserService(memberRepository) {
+        service = new KakaoOAuth2UserService(kakaoMemberService) {
             @Override
             public OAuth2User loadUser(OAuth2UserRequest userRequest) {
                 if (!"kakao".equalsIgnoreCase(userRequest.getClientRegistration().getRegistrationId())) {
@@ -93,37 +89,14 @@ class KakaoOAuth2UserServiceTest {
     }
 
     @Test
-    @DisplayName("새로운 카카오 사용자 로드 테스트")
-    void loadNewKakaoUser() {
-        // Given
-        when(memberRepository.findByLoginId("kakao_12345@oauth2.internal")).thenReturn(Optional.empty());
-
+    @DisplayName("카카오 사용자 로드 시 회원번호·닉네임으로 회원 조회·생성을 위임한다")
+    void loadKakaoUser_delegatesToKakaoMemberService() {
         // When
         OAuth2User result = service.loadUser(kakaoRequest);
 
         // Then
         assertThat(result).isNotNull();
-        verify(memberRepository).findByLoginId("kakao_12345@oauth2.internal");
-        verify(memberRepository).save(any(Member.class));
-    }
-
-    @Test
-    @DisplayName("기존 카카오 사용자 로드 테스트")
-    void loadExistingKakaoUser() {
-        // Given
-        Member existingMember = Member.builder()
-                .loginId("kakao_12345@oauth2.internal")
-                .name("테스트유저")
-                .build();
-        when(memberRepository.findByLoginId("kakao_12345@oauth2.internal")).thenReturn(Optional.of(existingMember));
-
-        // When
-        OAuth2User result = service.loadUser(kakaoRequest);
-
-        // Then
-        assertThat(result).isNotNull();
-        verify(memberRepository).findByLoginId("kakao_12345@oauth2.internal");
-        verify(memberRepository, never()).save(any(Member.class));
+        verify(kakaoMemberService).findOrCreate(12345L, "테스트유저");
     }
 
     @Test

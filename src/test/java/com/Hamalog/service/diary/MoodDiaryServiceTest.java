@@ -10,17 +10,20 @@ import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodDiary;
 import com.Hamalog.domain.diary.MoodType;
 import com.Hamalog.domain.events.DomainEventPublisher;
+import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.diary.request.MoodDiaryCreateRequest;
 import com.Hamalog.dto.diary.request.MoodDiaryUpdateRequest;
 import com.Hamalog.dto.diary.response.MoodDiaryListResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryResponse;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.exception.diary.DiaryAlreadyExistsException;
 import com.Hamalog.exception.diary.InvalidDiaryTypeException;
 import com.Hamalog.exception.diary.MoodDiaryNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.diary.MoodDiaryRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.service.hama.MissionRewardService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -50,6 +53,9 @@ class MoodDiaryServiceTest {
 
     @Mock
     private DomainEventPublisher domainEventPublisher;
+
+    @Mock
+    private MissionRewardService missionRewardService;
 
     @InjectMocks
     private MoodDiaryService moodDiaryService;
@@ -97,8 +103,32 @@ class MoodDiaryServiceTest {
         assertThat(response.moodDiaryId()).isEqualTo(10L);
         assertThat(response.diaryType()).isEqualTo(DiaryType.TEMPLATE);
         assertThat(response.templateAnswer1()).isEqualTo("A1");
+        assertThat(response.rewards()).isEmpty();
 
         verify(moodDiaryRepository).save(any(MoodDiary.class));
+        verify(missionRewardService).rewardMoodRecorded(1L, request.diaryDate());
+    }
+
+    @Test
+    @DisplayName("마음 일기 생성 시 지급된 기분 기록 보상을 응답에 담는다")
+    void createMoodDiary_IncludesMissionReward() {
+        // given
+        MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
+                1L, LocalDate.of(2025, 12, 3), MoodType.SAD, DiaryType.MOOD_ONLY,
+                null, null, null, null, null);
+        MoodDiary savedDiary = buildFreeFormDiary(12L, request.diaryDate(), null);
+        MissionRewardResponse reward = new MissionRewardResponse(MissionCode.MOOD_RECORDED, "기분 기록", 5, 5);
+
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+        when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
+        when(moodDiaryRepository.save(any(MoodDiary.class))).thenReturn(savedDiary);
+        when(missionRewardService.rewardMoodRecorded(1L, request.diaryDate())).thenReturn(List.of(reward));
+
+        // when
+        MoodDiaryResponse response = moodDiaryService.createMoodDiary(1L, request);
+
+        // then
+        assertThat(response.rewards()).containsExactly(reward);
     }
 
     @Test

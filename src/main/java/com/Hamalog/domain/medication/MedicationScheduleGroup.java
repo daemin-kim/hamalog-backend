@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
+@Table(name = "medication_schedule_group")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MedicationScheduleGroup {
@@ -37,8 +38,10 @@ public class MedicationScheduleGroup {
     @Column(length = 255)
     private String description;
 
-    @Column(length = 7)
-    private String color;
+    /** 디자인 범주 색 8개 중 하나 (키 저장). 예전 hex 값은 읽을 때 가장 가까운 키로 바뀐다 */
+    @Convert(converter = MedicationGroupColorConverter.class)
+    @Column(length = 20)
+    private MedicationGroupColor color;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -52,14 +55,14 @@ public class MedicationScheduleGroup {
     }
 
     @Builder
-    public MedicationScheduleGroup(Member member, String name, String description, String color) {
+    public MedicationScheduleGroup(Member member, String name, String description, MedicationGroupColor color) {
         this.member = member;
         this.name = name;
         this.description = description;
         this.color = color;
     }
 
-    public void update(String name, String description, String color) {
+    public void update(String name, String description, MedicationGroupColor color) {
         this.name = name;
         this.description = description;
         this.color = color;

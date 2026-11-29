@@ -298,6 +298,29 @@ class FileStorageServiceTest {
     }
 
     @Test
+    @DisplayName("상대 경로로 설정해도 절대 경로로 저장한다 (transferTo 가 컨테이너 임시 폴더 기준으로 해석하는 문제 방지)")
+    void save_RelativeUploadDir_TransfersToAbsolutePath() throws IOException {
+        // given
+        FileStorageService relativeDirService = new FileStorageService("build/test-relative-uploads");
+        byte[] validJpegHeader = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0,
+                                 (byte) 0x00, (byte) 0x10, (byte) 0x4A, (byte) 0x46};
+        when(mockFile.isEmpty()).thenReturn(false);
+        when(mockFile.getOriginalFilename()).thenReturn("test.jpg");
+        when(mockFile.getSize()).thenReturn(1024L);
+        when(mockFile.getContentType()).thenReturn("image/jpeg");
+        when(mockFile.getInputStream())
+                .thenReturn(new ByteArrayInputStream(validJpegHeader))
+                .thenReturn(new ByteArrayInputStream(validJpegHeader));
+        doNothing().when(mockFile).transferTo(any(File.class));
+
+        // when
+        relativeDirService.save(mockFile);
+
+        // then
+        verify(mockFile).transferTo(argThat((File dest) -> dest.isAbsolute()));
+    }
+
+    @Test
     @DisplayName("Should successfully save valid PNG file")
     void save_ValidPngFile_Success() throws IOException {
         // given

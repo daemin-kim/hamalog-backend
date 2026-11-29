@@ -36,15 +36,14 @@
 │   │   ├── 📄 0004-domain-event-pattern.md
 │   │   ├── 📄 0005-redis-cache-strategy.md
 │   │   ├── 📄 0006-sensitive-data-encryption.md
-│   │   └── 📄 0007-message-queue-redis-stream.md
+│   │   └── 📄 0007-message-queue-redis-stream.md  (Superseded — 큐·FCM 제거)
 │   │
 │   ├── 📂 patterns/                 선언적 패턴 가이드
 │   │   ├── 📄 ANNOTATION-GUIDE.md   커스텀 어노테이션 사용법
 │   │   ├── 📄 ERROR-HANDLING.md     에러 처리 패턴
 │   │   ├── 📄 SECURITY-PATTERNS.md  보안 패턴
 │   │   ├── 📄 CACHING-PATTERNS.md   캐싱 패턴
-│   │   ├── 📄 JPA-PERFORMANCE.md    JPA 성능 최적화
-│   │   └── 📄 MESSAGE-QUEUE-PATTERNS.md  메시지 큐 패턴
+│   │   └── 📄 JPA-PERFORMANCE.md    JPA 성능 최적화
 │   │
 │   ├── 📂 archive/                  📦 아카이브 (점검 보고서 등)
 │   │   └── 📄 AUDIT-REPORT-20260120.md  프로젝트 점검 보고서
@@ -62,7 +61,7 @@
 │   ├── 📄 03-jpa-n-plus-one.md
 │   ├── 📄 04-sensitive-data-encryption.md
 │   ├── 📄 05-optimistic-locking.md
-│   ├── 📄 06-redis-stream-queue.md
+│   ├── 📄 06-redis-stream-queue.md  (큐는 2026-11-29 제거)
 │   ├── 📄 07-redis-cache-consistency.md
 │   ├── 📄 08-rate-limiting.md
 │   └── 📄 09-archunit-architecture-test.md
@@ -129,7 +128,7 @@
 | `0004-domain-event-pattern.md` | Domain Event 패턴 |
 | `0005-redis-cache-strategy.md` | Redis 캐시 전략 |
 | `0006-sensitive-data-encryption.md` | 민감 데이터 암호화 |
-| `0007-message-queue-redis-stream.md` | 메시지 큐 (Redis Stream) |
+| `0007-message-queue-redis-stream.md` | 메시지 큐 (Redis Stream) — **Superseded**: 알림을 기기 로컬 알림으로 바꾸며 큐·FCM 제거 (2026-11-29) |
 
 #### 📂 `internal/patterns/` - 선언적 패턴
 
@@ -140,7 +139,6 @@
 | `SECURITY-PATTERNS.md` | JWT, CSRF, 리소스 소유권 검증 |
 | `CACHING-PATTERNS.md` | `@Cacheable`, Redis TTL 전략 |
 | `JPA-PERFORMANCE.md` | N+1 해결, DTO Projection, QueryDSL |
-| `MESSAGE-QUEUE-PATTERNS.md` | Redis Stream, Producer/Consumer, DLQ |
 
 #### 📂 `internal/archive/` - 아카이브
 
@@ -173,7 +171,7 @@
 | 03 | `03-jpa-n-plus-one.md` | 쿼리 최적화, 성능 개선 |
 | 04 | `04-sensitive-data-encryption.md` | 개인정보보호법 준수 |
 | 05 | `05-optimistic-locking.md` | 동시 수정 충돌 해결 |
-| 06 | `06-redis-stream-queue.md` | 알림 발송 비동기화 |
+| 06 | `06-redis-stream-queue.md` | 알림 발송 비동기화 (2026-11-29 제거 — 기기 로컬 알림 전환) |
 | 07 | `07-redis-cache-consistency.md` | 캐시-DB 정합성 보장 |
 | 08 | `08-rate-limiting.md` | DDoS/Brute Force 방어 |
 | 09 | `09-archunit-architecture-test.md` | 레이어드 아키텍처 강제 |

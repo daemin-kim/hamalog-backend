@@ -133,7 +133,8 @@ class MoodDiaryControllerTest {
                 request.templateAnswer3(),
                 request.templateAnswer4(),
                 null,
-                LocalDateTime.now()
+                LocalDateTime.now(),
+                List.of()
         );
 
         when(moodDiaryService.createMoodDiary(eq(1L), any(MoodDiaryCreateRequest.class)))
@@ -144,7 +145,8 @@ class MoodDiaryControllerTest {
                         .content(objectMapper.writeValueAsString(request))
                         .requestAttr("__TEST_PRINCIPAL__", userDetails))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.moodDiaryId").value(10L));
+                .andExpect(jsonPath("$.moodDiaryId").value(10L))
+                .andExpect(jsonPath("$.rewards").isArray());
 
         ArgumentCaptor<MoodDiaryCreateRequest> captor = ArgumentCaptor.forClass(MoodDiaryCreateRequest.class);
         verify(moodDiaryService).createMoodDiary(eq(1L), captor.capture());
@@ -183,6 +185,7 @@ class MoodDiaryControllerTest {
                 null,
                 null, null, null, null,
                 null,
+                null,
                 null
         );
 
@@ -191,7 +194,9 @@ class MoodDiaryControllerTest {
         mockMvc.perform(get("/mood-diary/{mood-diary-id}", 5L)
                         .requestAttr("__TEST_PRINCIPAL__", userDetails))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.moodDiaryId").value(5L));
+                .andExpect(jsonPath("$.moodDiaryId").value(5L))
+                // 조회 응답에는 보상 필드가 없다 (생성 응답에만)
+                .andExpect(jsonPath("$.rewards").doesNotExist());
     }
 
     @Test
@@ -237,6 +242,7 @@ class MoodDiaryControllerTest {
                 null,
                 null,
                 null, null, null, null,
+                null,
                 null,
                 null
         );

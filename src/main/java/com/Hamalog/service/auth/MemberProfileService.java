@@ -22,6 +22,7 @@ public class MemberProfileService {
 
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
+    private final MemberConsentService memberConsentService;
 
     /**
      * 회원 프로필 조회
@@ -32,7 +33,7 @@ public class MemberProfileService {
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
 
-        return MemberProfileResponse.from(member);
+        return MemberProfileResponse.from(member, memberConsentService.getConsent(member.getMemberId()));
     }
 
     /**
@@ -44,7 +45,7 @@ public class MemberProfileService {
         Member member = memberRepository.findByLoginId(loginId)
                 .orElseThrow(MemberNotFoundException::new);
 
-        return MemberProfileResponse.from(member);
+        return MemberProfileResponse.from(member, memberConsentService.getConsent(member.getMemberId()));
     }
 
     /**
@@ -69,7 +70,7 @@ public class MemberProfileService {
         );
 
         log.info("회원 프로필 수정 완료 - memberId: {}", memberId);
-        return MemberProfileResponse.from(member);
+        return MemberProfileResponse.from(member, memberConsentService.getConsent(member.getMemberId()));
     }
 
     /**

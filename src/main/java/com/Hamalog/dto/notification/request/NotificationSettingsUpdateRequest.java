@@ -1,36 +1,38 @@
 package com.Hamalog.dto.notification.request;
 
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalTime;
 
 /**
- * 알림 설정 수정 요청 DTO
+ * 알림 설정 수정 요청 (PUT /notification/settings). 바꾸지 않을 항목은 null(생략)로 보낸다.
+ * 시각은 "HH:mm" 또는 "HH:mm:ss".
  */
+@Schema(description = "알림 설정 수정 요청 — 바꿀 값만 보낸다")
 public record NotificationSettingsUpdateRequest(
-        // 전체 푸시 알림 활성화
-        Boolean pushEnabled,
+        @Schema(description = "복용 시간 알림 전체 켜기·끄기", example = "true")
+        Boolean doseAlarmEnabled,
 
-        // 복약 알림 활성화
+        @Schema(description = "복약 리마인드: 복용 시간에 기록하지 않으면 30분 뒤 한 번 더 알림", example = "true")
         Boolean medicationReminderEnabled,
 
-        // 복약 알림 사전 알림 시간 (분 단위, 0~60)
-        @Min(value = 0, message = "사전 알림 시간은 0분 이상이어야 합니다")
-        @Max(value = 60, message = "사전 알림 시간은 60분 이하여야 합니다")
-        Integer medicationReminderMinutesBefore,
+        @Schema(description = "알림에 약 이름 보이기 (끄면 시각과 약 개수만)", example = "false")
+        Boolean showMedicationName,
 
-        // 일기 작성 리마인더 활성화
+        @Schema(description = "일기 작성 알림 켜기", example = "true")
         Boolean diaryReminderEnabled,
 
-        // 일기 작성 리마인더 시간 (HH:mm 형식)
+        @Schema(description = "일기 작성 알림 시각 (HH:mm)", example = "21:00")
         LocalTime diaryReminderTime,
 
-        // 방해 금지 모드 활성화
-        Boolean quietHoursEnabled,
+        @Schema(description = "증상 기록 알림 켜기", example = "false")
+        Boolean symptomReminderEnabled,
 
-        // 방해 금지 시작 시간
-        LocalTime quietHoursStart,
+        @Schema(description = "증상 기록 알림 시각 (HH:mm)", example = "20:00")
+        LocalTime symptomReminderTime,
 
-        // 방해 금지 종료 시간
-        LocalTime quietHoursEnd
+        @Schema(description = "수면 시간 기록 알림 켜기", example = "false")
+        Boolean sleepReminderEnabled,
+
+        @Schema(description = "수면 시간 기록 알림 시각 (HH:mm)", example = "09:00")
+        LocalTime sleepReminderTime
 ) {}

@@ -2,308 +2,142 @@ package com.Hamalog.dto.sideEffect.request;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.LocalDateTime;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-@DisplayName("SideEffectRecordRequest Tests")
+@DisplayName("증상 기록 생성 요청 DTO 테스트")
 class SideEffectRecordRequestTest {
 
-    @Test
-    @DisplayName("Should create valid SideEffectRecordRequest with valid data")
-    void constructor_WithValidData_ShouldCreateValidRequest() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = LocalDateTime.now();
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Arrays.asList(
-                new SideEffectRecordRequest.SideEffectItem(1L, 3),
-                new SideEffectRecordRequest.SideEffectItem(2L, 5)
-        );
+    private static ValidatorFactory validatorFactory;
+    private static Validator validator;
 
-        // when
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-
-        // then
-        assertThat(request.memberId()).isEqualTo(memberId);
-        assertThat(request.createdAt()).isEqualTo(createdAt);
-        assertThat(request.sideEffects()).hasSize(2);
-        assertThat(request.sideEffects().get(0).sideEffectId()).isEqualTo(1L);
-        assertThat(request.sideEffects().get(0).degree()).isEqualTo(3);
-        assertThat(request.sideEffects().get(1).sideEffectId()).isEqualTo(2L);
-        assertThat(request.sideEffects().get(1).degree()).isEqualTo(5);
+    @BeforeAll
+    static void setUpValidator() {
+        validatorFactory = Validation.buildDefaultValidatorFactory();
+        validator = validatorFactory.getValidator();
     }
 
-    @Test
-    @DisplayName("Should create SideEffectRecordRequest with null memberId")
-    void constructor_WithNullMemberId_ShouldCreateRequest() {
-        // given
-        Long memberId = null;
-        LocalDateTime createdAt = LocalDateTime.now();
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Collections.emptyList();
-
-        // when
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-
-        // then
-        assertThat(request.memberId()).isNull();
-        assertThat(request.createdAt()).isEqualTo(createdAt);
-        assertThat(request.sideEffects()).isEmpty();
+    @AfterAll
+    static void closeValidator() {
+        validatorFactory.close();
     }
 
-    @Test
-    @DisplayName("Should create SideEffectRecordRequest with null createdAt")
-    void constructor_WithNullCreatedAt_ShouldCreateRequest() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = null;
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Collections.emptyList();
-
-        // when
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-
-        // then
-        assertThat(request.memberId()).isEqualTo(memberId);
-        assertThat(request.createdAt()).isNull();
-        assertThat(request.sideEffects()).isEmpty();
+    private static SideEffectRecordRequest requestOf(SideEffectRecordRequest.SideEffectItem... items) {
+        return new SideEffectRecordRequest(null, List.of(items));
     }
 
-    @Test
-    @DisplayName("Should create SideEffectRecordRequest with null sideEffects list")
-    void constructor_WithNullSideEffects_ShouldCreateRequest() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = LocalDateTime.now();
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = null;
+    @Nested
+    @DisplayName("검증 성공")
+    class Valid {
 
-        // when
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
+        @Test
+        @DisplayName("성공: 증상 여러 개, 심각도 1-3")
+        void success_withValidItems() {
+            // given
+            SideEffectRecordRequest request = requestOf(
+                    new SideEffectRecordRequest.SideEffectItem(1L, 1),
+                    new SideEffectRecordRequest.SideEffectItem(2L, 2),
+                    new SideEffectRecordRequest.SideEffectItem(3L, 3));
 
-        // then
-        assertThat(request.memberId()).isEqualTo(memberId);
-        assertThat(request.createdAt()).isEqualTo(createdAt);
-        assertThat(request.sideEffects()).isNull();
-    }
+            // when
+            Set<ConstraintViolation<SideEffectRecordRequest>> violations = validator.validate(request);
 
-    @Test
-    @DisplayName("Should create SideEffectRecordRequest with empty sideEffects list")
-    void constructor_WithEmptySideEffects_ShouldCreateRequest() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = LocalDateTime.now();
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Collections.emptyList();
-
-        // when
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-
-        // then
-        assertThat(request.memberId()).isEqualTo(memberId);
-        assertThat(request.createdAt()).isEqualTo(createdAt);
-        assertThat(request.sideEffects()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Should maintain equality and hashCode contract")
-    void record_ShouldMaintainEqualityAndHashCode() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = LocalDateTime.of(2023, 10, 14, 12, 0);
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Arrays.asList(
-                new SideEffectRecordRequest.SideEffectItem(1L, 3)
-        );
-
-        SideEffectRecordRequest request1 = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-        SideEffectRecordRequest request2 = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-
-        // then
-        assertThat(request1).isEqualTo(request2);
-        assertThat(request1.hashCode()).isEqualTo(request2.hashCode());
-        assertThat(request1).isEqualTo(request1); // reflexive
-    }
-
-    @Test
-    @DisplayName("Should not be equal when fields differ")
-    void record_WithDifferentFields_ShouldNotBeEqual() {
-        // given
-        LocalDateTime createdAt = LocalDateTime.now();
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Collections.emptyList();
-
-        SideEffectRecordRequest request1 = new SideEffectRecordRequest(1L, createdAt, null, sideEffects);
-        SideEffectRecordRequest request2 = new SideEffectRecordRequest(2L, createdAt, null, sideEffects);
-
-        // then
-        assertThat(request1).isNotEqualTo(request2);
-        assertThat(request1.hashCode()).isNotEqualTo(request2.hashCode());
-    }
-
-    @Test
-    @DisplayName("Should contain field information in toString")
-    void toString_ShouldContainFieldInformation() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = LocalDateTime.of(2023, 10, 14, 12, 0);
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = Arrays.asList(
-                new SideEffectRecordRequest.SideEffectItem(1L, 3)
-        );
-
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
-
-        // when
-        String toStringResult = request.toString();
-
-        // then
-        assertThat(toStringResult).contains("SideEffectRecordRequest");
-        assertThat(toStringResult).contains("memberId=1");
-        assertThat(toStringResult).contains("createdAt=2023-10-14T12:00");
-        assertThat(toStringResult).contains("sideEffects");
-    }
-
-    @Test
-    @DisplayName("Should handle large list of side effects")
-    void constructor_WithLargeSideEffectsList_ShouldCreateRequest() {
-        // given
-        Long memberId = 1L;
-        LocalDateTime createdAt = LocalDateTime.now();
-        List<SideEffectRecordRequest.SideEffectItem> sideEffects = new ArrayList<>();
-        
-        // Add 100 side effect items
-        for (int i = 1; i <= 100; i++) {
-            sideEffects.add(new SideEffectRecordRequest.SideEffectItem((long) i, i % 10 + 1));
+            // then
+            assertThat(violations).isEmpty();
+            assertThat(request.linkedMedicationScheduleId()).isNull();
+            assertThat(request.sideEffects()).hasSize(3);
         }
 
-        // when
-        SideEffectRecordRequest request = new SideEffectRecordRequest(memberId, createdAt, null, sideEffects);
+        @Test
+        @DisplayName("성공: 예전 클라이언트가 보내는 memberId·createdAt 은 무시된다")
+        void success_ignoresLegacyFields() throws Exception {
+            // given
+            ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+            String json = """
+                    {"memberId": 99, "createdAt": "2025-01-01T00:00:00",
+                     "sideEffects": [{"sideEffectId": 1, "degree": 2}]}
+                    """;
 
-        // then
-        assertThat(request.memberId()).isEqualTo(memberId);
-        assertThat(request.createdAt()).isEqualTo(createdAt);
-        assertThat(request.sideEffects()).hasSize(100);
-        assertThat(request.sideEffects().get(0).sideEffectId()).isEqualTo(1L);
-        assertThat(request.sideEffects().get(99).sideEffectId()).isEqualTo(100L);
+            // when
+            SideEffectRecordRequest request = objectMapper
+                    .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                    .readValue(json, SideEffectRecordRequest.class);
+
+            // then
+            assertThat(validator.validate(request)).isEmpty();
+            assertThat(request.sideEffects()).containsExactly(new SideEffectRecordRequest.SideEffectItem(1L, 2));
+        }
     }
 
-    @Test
-    @DisplayName("Should create valid SideEffectItem with valid data")
-    void sideEffectItem_WithValidData_ShouldCreateValidItem() {
-        // given
-        Long sideEffectId = 1L;
-        Integer degree = 5;
+    @Nested
+    @DisplayName("검증 실패")
+    class Invalid {
 
-        // when
-        SideEffectRecordRequest.SideEffectItem item = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
+        @ParameterizedTest(name = "degree={0}")
+        @ValueSource(ints = {0, 4, 5, -1})
+        @DisplayName("실패: 심각도는 1(약함)~3(심각함)만 허용")
+        void fail_degreeOutOfRange(int degree) {
+            // given
+            SideEffectRecordRequest request = requestOf(new SideEffectRecordRequest.SideEffectItem(1L, degree));
 
-        // then
-        assertThat(item.sideEffectId()).isEqualTo(sideEffectId);
-        assertThat(item.degree()).isEqualTo(degree);
-    }
+            // when
+            Set<ConstraintViolation<SideEffectRecordRequest>> violations = validator.validate(request);
 
-    @Test
-    @DisplayName("Should create SideEffectItem with null sideEffectId")
-    void sideEffectItem_WithNullSideEffectId_ShouldCreateItem() {
-        // given
-        Long sideEffectId = null;
-        Integer degree = 3;
+            // then
+            assertThat(violations).extracting(v -> v.getPropertyPath().toString())
+                    .containsExactly("sideEffects[0].degree");
+        }
 
-        // when
-        SideEffectRecordRequest.SideEffectItem item = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
+        @Test
+        @DisplayName("실패: 증상 ID·심각도 누락")
+        void fail_missingFields() {
+            // given
+            SideEffectRecordRequest request = requestOf(new SideEffectRecordRequest.SideEffectItem(null, null));
 
-        // then
-        assertThat(item.sideEffectId()).isNull();
-        assertThat(item.degree()).isEqualTo(degree);
-    }
+            // when
+            Set<ConstraintViolation<SideEffectRecordRequest>> violations = validator.validate(request);
 
-    @Test
-    @DisplayName("Should create SideEffectItem with null degree")
-    void sideEffectItem_WithNullDegree_ShouldCreateItem() {
-        // given
-        Long sideEffectId = 1L;
-        Integer degree = null;
+            // then
+            assertThat(violations).extracting(v -> v.getPropertyPath().toString())
+                    .containsExactlyInAnyOrder("sideEffects[0].sideEffectId", "sideEffects[0].degree");
+        }
 
-        // when
-        SideEffectRecordRequest.SideEffectItem item = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
+        @Test
+        @DisplayName("실패: 빈 목록")
+        void fail_emptyList() {
+            // given
+            SideEffectRecordRequest request = new SideEffectRecordRequest(null, List.of());
 
-        // then
-        assertThat(item.sideEffectId()).isEqualTo(sideEffectId);
-        assertThat(item.degree()).isNull();
-    }
+            // when & then
+            assertThat(validator.validate(request)).extracting(v -> v.getPropertyPath().toString())
+                    .containsExactly("sideEffects");
+        }
 
-    @ParameterizedTest
-    @ValueSource(ints = {0, 1, 5, 10, Integer.MAX_VALUE})
-    @DisplayName("Should handle various degree values in SideEffectItem")
-    void sideEffectItem_WithVariousDegreeValues_ShouldCreateItem(Integer degree) {
-        // given
-        Long sideEffectId = 1L;
+        @Test
+        @DisplayName("실패: 50개 초과")
+        void fail_tooManyItems() {
+            // given
+            List<SideEffectRecordRequest.SideEffectItem> items = new ArrayList<>();
+            IntStream.rangeClosed(1, 51).forEach(i -> items.add(new SideEffectRecordRequest.SideEffectItem((long) i, 1)));
+            SideEffectRecordRequest request = new SideEffectRecordRequest(null, items);
 
-        // when
-        SideEffectRecordRequest.SideEffectItem item = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
-
-        // then
-        assertThat(item.sideEffectId()).isEqualTo(sideEffectId);
-        assertThat(item.degree()).isEqualTo(degree);
-    }
-
-    @Test
-    @DisplayName("Should handle negative degree values in SideEffectItem")
-    void sideEffectItem_WithNegativeDegree_ShouldCreateItem() {
-        // given
-        Long sideEffectId = 1L;
-        Integer degree = -1;
-
-        // when
-        SideEffectRecordRequest.SideEffectItem item = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
-
-        // then
-        assertThat(item.sideEffectId()).isEqualTo(sideEffectId);
-        assertThat(item.degree()).isEqualTo(degree);
-    }
-
-    @Test
-    @DisplayName("Should maintain equality and hashCode contract for SideEffectItem")
-    void sideEffectItem_ShouldMaintainEqualityAndHashCode() {
-        // given
-        Long sideEffectId = 1L;
-        Integer degree = 5;
-
-        SideEffectRecordRequest.SideEffectItem item1 = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
-        SideEffectRecordRequest.SideEffectItem item2 = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
-
-        // then
-        assertThat(item1).isEqualTo(item2);
-        assertThat(item1.hashCode()).isEqualTo(item2.hashCode());
-        assertThat(item1).isEqualTo(item1); // reflexive
-    }
-
-    @Test
-    @DisplayName("Should not be equal when SideEffectItem fields differ")
-    void sideEffectItem_WithDifferentFields_ShouldNotBeEqual() {
-        // given
-        SideEffectRecordRequest.SideEffectItem item1 = new SideEffectRecordRequest.SideEffectItem(1L, 3);
-        SideEffectRecordRequest.SideEffectItem item2 = new SideEffectRecordRequest.SideEffectItem(1L, 5);
-
-        // then
-        assertThat(item1).isNotEqualTo(item2);
-        assertThat(item1.hashCode()).isNotEqualTo(item2.hashCode());
-    }
-
-    @Test
-    @DisplayName("Should contain field information in SideEffectItem toString")
-    void sideEffectItem_ToString_ShouldContainFieldInformation() {
-        // given
-        Long sideEffectId = 1L;
-        Integer degree = 5;
-        SideEffectRecordRequest.SideEffectItem item = new SideEffectRecordRequest.SideEffectItem(sideEffectId, degree);
-
-        // when
-        String toStringResult = item.toString();
-
-        // then
-        assertThat(toStringResult).contains("SideEffectItem");
-        assertThat(toStringResult).contains("sideEffectId=1");
-        assertThat(toStringResult).contains("degree=5");
+            // when & then
+            assertThat(validator.validate(request)).extracting(v -> v.getPropertyPath().toString())
+                    .containsExactly("sideEffects");
+        }
     }
 }

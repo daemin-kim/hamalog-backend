@@ -6,7 +6,10 @@ import static org.mockito.Mockito.*;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.LoginClient;
+import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.JwtTokenProvider;
+import com.Hamalog.service.auth.LoginSessionService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +37,12 @@ class OAuth2AuthenticationSuccessHandlerTest {
     private MemberRepository memberRepository;
 
     @Mock
+    private LoginSessionService loginSessionService;
+
+    @Mock
+    private TrustedProxyService trustedProxyService;
+
+    @Mock
     private HttpServletRequest request;
 
     @Mock
@@ -49,10 +58,18 @@ class OAuth2AuthenticationSuccessHandlerTest {
     private final String validRedirectUri = "http://localhost:3000/oauth/kakao";
     private final String allowedOrigins = "http://localhost:3000";
     private final String testToken = "test-jwt-token";
+    private static final String WEB_SID = "web-session-id";
 
     @BeforeEach
     void setUp() {
         // Constructor will be created in individual tests to avoid unnecessary stubbing
+    }
+
+    /** 웹 로그인도 refresh token 없는 세션을 만든다 */
+    private void stubWebSession(Member member) {
+        when(trustedProxyService.resolveClientIp(request)).thenReturn(java.util.Optional.of("127.0.0.1"));
+        when(loginSessionService.startSession(eq(member), any(LoginClient.class), eq(false)))
+                .thenReturn(new LoginSessionService.IssuedSession(WEB_SID, null));
     }
 
     private Member buildMember(String loginId) {
@@ -67,7 +84,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     void constructor_ValidRedirectUri_Success() {
         // given & when & then
         assertDoesNotThrow(() -> 
-            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, "http://localhost:3000/oauth/kakao", allowedOrigins)
+            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, "http://localhost:3000/oauth/kakao", allowedOrigins)
         );
     }
 
@@ -76,7 +93,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     void constructor_LocalhostIp_Success() {
         // given & when & then
         assertDoesNotThrow(() -> 
-            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, "http://127.0.0.1:3000/oauth/kakao", "http://127.0.0.1:3000")
+            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, "http://127.0.0.1:3000/oauth/kakao", "http://127.0.0.1:3000")
         );
     }
 
@@ -85,7 +102,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     void constructor_ProductionServerIp_Success() {
         // given & when & then
         assertDoesNotThrow(() -> 
-            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, "http://112.72.248.195:3000/oauth/kakao", "http://112.72.248.195:3000")
+            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, "http://112.72.248.195:3000/oauth/kakao", "http://112.72.248.195:3000")
         );
     }
 
@@ -97,7 +114,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
 
         // when & then
         IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
-            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, invalidUri, allowedOrigins)
+            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, invalidUri, allowedOrigins)
         );
         
         assertTrue(exception.getMessage().contains("Invalid OAuth2 redirect URI configured"));
@@ -111,7 +128,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
 
         // when & then
         IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
-            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, malformedUri, allowedOrigins)
+            new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, malformedUri, allowedOrigins)
         );
         
         assertTrue(exception.getMessage().contains("Invalid OAuth2 redirect URI configured"));
@@ -121,7 +138,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("OAuth2User가 ID를 가지고 있을 때 인증 성공 처리")
     void onAuthenticationSuccess_OAuth2UserWithId_Success() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("id", 12345L);
 
@@ -131,20 +148,22 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(authentication.getPrincipal()).thenReturn(oAuth2User);
         when(oAuth2User.getAttributes()).thenReturn(attributes);
         when(memberRepository.findByLoginId(loginId)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(loginId, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(loginId, member.getMemberId(), WEB_SID)).thenReturn(testToken);
+        when(jwtTokenProvider.getAccessTokenValiditySeconds()).thenReturn(1800L);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
 
-        // then
-        verify(jwtTokenProvider).createToken(loginId, member.getMemberId(), null);
+        // then: 쿠키 수명 = JWT 수명 (예전 3600초 고정 → 만료된 토큰이 쿠키에 30분 더 남던 문제)
+        verify(jwtTokenProvider).createAccessToken(loginId, member.getMemberId(), WEB_SID);
         verify(response).addCookie(argThat(cookie ->
             cookie.getName().equals("auth_token") &&
             cookie.getValue().equals(testToken) &&
             cookie.isHttpOnly() &&
             cookie.getSecure() &&
             cookie.getPath().equals("/") &&
-            cookie.getMaxAge() == 3600
+            cookie.getMaxAge() == 1800
         ));
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
@@ -154,7 +173,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("OAuth2User가 ID를 가지지 않을 때 인증 성공 처리")
     void onAuthenticationSuccess_OAuth2UserWithoutId_Success() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
 
         Map<String, Object> attributes = new HashMap<>();
         String authName = "testuser";
@@ -164,13 +183,14 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(oAuth2User.getAttributes()).thenReturn(attributes);
         when(authentication.getName()).thenReturn(authName);
         when(memberRepository.findByLoginId(authName)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(authName, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(authName, member.getMemberId(), WEB_SID)).thenReturn(testToken);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
 
         // then
-        verify(jwtTokenProvider).createToken(authName, member.getMemberId(), null);
+        verify(jwtTokenProvider).createAccessToken(authName, member.getMemberId(), WEB_SID);
         verify(response).addCookie(any(Cookie.class));
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
@@ -180,7 +200,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("OAuth2User가 null ID를 가질 때 인증 성공 처리")
     void onAuthenticationSuccess_OAuth2UserWithNullId_Success() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
 
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("id", null);
@@ -191,13 +211,14 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(oAuth2User.getAttributes()).thenReturn(attributes);
         when(authentication.getName()).thenReturn(authName);
         when(memberRepository.findByLoginId(authName)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(authName, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(authName, member.getMemberId(), WEB_SID)).thenReturn(testToken);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
 
         // then
-        verify(jwtTokenProvider).createToken(authName, member.getMemberId(), null);
+        verify(jwtTokenProvider).createAccessToken(authName, member.getMemberId(), WEB_SID);
         verify(response).addCookie(any(Cookie.class));
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
@@ -207,7 +228,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("OAuth2User가 아닌 Principal일 때 인증 성공 처리")
     void onAuthenticationSuccess_NonOAuth2UserPrincipal_Success() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
 
         String authName = "regularuser";
         Object nonOAuth2Principal = new Object();
@@ -216,13 +237,14 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(authentication.getPrincipal()).thenReturn(nonOAuth2Principal);
         when(authentication.getName()).thenReturn(authName);
         when(memberRepository.findByLoginId(authName)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(authName, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(authName, member.getMemberId(), WEB_SID)).thenReturn(testToken);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
 
         // then
-        verify(jwtTokenProvider).createToken(authName, member.getMemberId(), null);
+        verify(jwtTokenProvider).createAccessToken(authName, member.getMemberId(), WEB_SID);
         verify(response).addCookie(any(Cookie.class));
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
@@ -232,7 +254,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("Integer 타입의 Kakao ID 처리")
     void onAuthenticationSuccess_IntegerKakaoId_Success() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
 
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("id", 98765);
@@ -242,13 +264,14 @@ class OAuth2AuthenticationSuccessHandlerTest {
         when(authentication.getPrincipal()).thenReturn(oAuth2User);
         when(oAuth2User.getAttributes()).thenReturn(attributes);
         when(memberRepository.findByLoginId(loginId)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(loginId, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(loginId, member.getMemberId(), WEB_SID)).thenReturn(testToken);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
 
         // then
-        verify(jwtTokenProvider).createToken(loginId, member.getMemberId(), null);
+        verify(jwtTokenProvider).createAccessToken(loginId, member.getMemberId(), WEB_SID);
         verify(response).addCookie(any(Cookie.class));
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
@@ -258,14 +281,16 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("쿠키 속성이 올바르게 설정되는지 확인")
     void onAuthenticationSuccess_CookiePropertiesSetCorrectly() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
         String loginId = "kakao_12345@oauth2.internal";
         Member member = buildMember(loginId);
 
         when(authentication.getPrincipal()).thenReturn(oAuth2User);
         when(oAuth2User.getAttributes()).thenReturn(Map.of("id", 12345L));
         when(memberRepository.findByLoginId(loginId)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(loginId, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(loginId, member.getMemberId(), WEB_SID)).thenReturn(testToken);
+        when(jwtTokenProvider.getAccessTokenValiditySeconds()).thenReturn(1800L);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);
@@ -277,7 +302,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
             assertTrue(cookie.isHttpOnly());
             assertTrue(cookie.getSecure());
             assertEquals("/", cookie.getPath());
-            assertEquals(3600, cookie.getMaxAge());
+            assertEquals(1800, cookie.getMaxAge());
             return true;
         }));
     }
@@ -286,14 +311,15 @@ class OAuth2AuthenticationSuccessHandlerTest {
     @DisplayName("응답 상태와 헤더가 올바르게 설정되는지 확인")
     void onAuthenticationSuccess_ResponseStatusAndHeaderSetCorrectly() throws IOException, ServletException {
         // given
-        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, validRedirectUri, allowedOrigins);
+        handler = new OAuth2AuthenticationSuccessHandler(jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
         String loginId = "kakao_12345@oauth2.internal";
         Member member = buildMember(loginId);
 
         when(authentication.getPrincipal()).thenReturn(oAuth2User);
         when(oAuth2User.getAttributes()).thenReturn(Map.of("id", 12345L));
         when(memberRepository.findByLoginId(loginId)).thenReturn(java.util.Optional.of(member));
-        when(jwtTokenProvider.createToken(loginId, member.getMemberId(), null)).thenReturn(testToken);
+        stubWebSession(member);
+        when(jwtTokenProvider.createAccessToken(loginId, member.getMemberId(), WEB_SID)).thenReturn(testToken);
 
         // when
         handler.onAuthenticationSuccess(request, response, authentication);

@@ -1,10 +1,19 @@
 # ADR-0007: 메시지 큐 도입 - Redis Stream 선택
 
 ## 상태
-Accepted
+Superseded (2026-11-29) — 알림 발송을 앱의 기기 로컬 알림으로 전환
+
+> **2026-11-29 변경**: 알림은 앱이 기기 로컬 알림(expo-notifications)으로 예약·발송한다
+> (hamalog-app `ux/decisions.md` D3). 서버는 푸시를 보내지 않고 알림 설정만 저장하므로
+> 이 결정의 대상(FCM 발송 비동기화)이 사라졌다. 함께 제거한 것:
+> - Redis Stream 큐(`MessageQueueService`, `NotificationConsumerService`, `QueuedNotificationService`, `NotificationMessage`,
+>   `MessageQueueConfig/Properties`, `hamalog.queue.*` 설정·`hamalog_queue_*` 메트릭), Discord DLQ 알림
+> - FCM(`FcmPushService`, `FirebaseConfig`, firebase-admin, `fcm_device_token` 테이블 — Flyway V18)
+>
+> 아래 본문은 당시 결정 기록으로 남겨 둔다. 현재 알림 설정 API 는 `docs/shared/API-specification.md` 의 "알림 설정 API".
 
 ## 날짜
-2026-01-03
+2026-01-03 (Superseded 2026-11-29)
 
 ## 컨텍스트
 

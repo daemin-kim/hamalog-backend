@@ -32,11 +32,12 @@ class SignupRequestTest {
         // given
         SignupRequest signupRequest = new SignupRequest(
                 "user@example.com",
-                "password123",
+                "Password123!",
                 "홍길동",
                 "길동이",
                 "01012345678",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                TermsAgreementFixtures.requiredOnly()
         );
 
         // when
@@ -45,7 +46,7 @@ class SignupRequestTest {
         // then
         assertThat(violations).isEmpty();
         assertThat(signupRequest.loginId()).isEqualTo("user@example.com");
-        assertThat(signupRequest.password()).isEqualTo("password123");
+        assertThat(signupRequest.password()).isEqualTo("Password123!");
         assertThat(signupRequest.name()).isEqualTo("홍길동");
         assertThat(signupRequest.nickName()).isEqualTo("길동이");
         assertThat(signupRequest.phoneNumber()).isEqualTo("01012345678");
@@ -126,55 +127,51 @@ class SignupRequestTest {
         assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("password"));
     }
 
-    @Test
-    @DisplayName("Should fail validation when password is too short")
-    void validation_WithTooShortPassword_ShouldFailValidation() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Abc12!",                 // 6자 (8자 미만)
+            "Abcdefgh1234567890!@#",  // 21자 (20자 초과)
+            "password123",            // 특수문자 없음 (기존 가입 규칙에선 통과하던 값)
+            "password!!",             // 숫자 없음
+            "12345678!",              // 영문 없음
+            "Pass 1234!",             // 공백 포함
+            "비밀번호1234!a"           // 한글 포함
+    })
+    @DisplayName("비밀번호 규칙(8~20자, 영문·숫자·특수문자)을 어기면 한국어 메시지 하나로 실패")
+    void validation_WithPasswordBreakingRule_ShouldFail(String invalidPassword) {
         // given
         SignupRequest signupRequest = createValidSignupRequestBuilder()
-                .password("12345") // 5 characters
+                .password(invalidPassword)
                 .build();
 
         // when
         Set<ConstraintViolation<SignupRequest>> violations = validator.validate(signupRequest);
 
         // then
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
-        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("password"));
+        assertThat(violations)
+                .filteredOn(v -> v.getPropertyPath().toString().equals("password"))
+                .singleElement()
+                .satisfies(v -> assertThat(v.getMessage())
+                        .isEqualTo("비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요."));
     }
 
-    @Test
-    @DisplayName("Should fail validation when password is too long")
-    void validation_WithTooLongPassword_ShouldFailValidation() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Hamalog1!",              // 일반적인 값
+            "abcd123_",               // 밑줄도 특수문자로 인정
+            "a1-b2.c3~",              // 하이픈·마침표·물결
+            "Abcdefgh123456789!@#",   // 정확히 20자
+            "Abc1234!"                // 정확히 8자
+    })
+    @DisplayName("비밀번호 규칙을 지키면 통과")
+    void validation_WithPasswordFollowingRule_ShouldPass(String validPassword) {
         // given
-        String longPassword = "a".repeat(31); // 31 characters
         SignupRequest signupRequest = createValidSignupRequestBuilder()
-                .password(longPassword)
-                .build();
-
-        // when
-        Set<ConstraintViolation<SignupRequest>> violations = validator.validate(signupRequest);
-
-        // then
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
-        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("password"));
-    }
-
-    @Test
-    @DisplayName("Should pass validation with valid password lengths")
-    void validation_WithValidPasswordLengths_ShouldPassValidation() {
-        // given - minimum length (6 characters)
-        SignupRequest minPasswordRequest = createValidSignupRequestBuilder()
-                .password("123456")
-                .build();
-        
-        // given - maximum length (30 characters)
-        SignupRequest maxPasswordRequest = createValidSignupRequestBuilder()
-                .password("a".repeat(30))
+                .password(validPassword)
                 .build();
 
         // when & then
-        assertThat(validator.validate(minPasswordRequest)).isEmpty();
-        assertThat(validator.validate(maxPasswordRequest)).isEmpty();
+        assertThat(validator.validate(signupRequest)).isEmpty();
     }
 
     // Name validation tests
@@ -233,8 +230,8 @@ class SignupRequestTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"nick123", "한글123", "nick@", "한글!"})
-    @DisplayName("Should fail validation when nickName contains invalid characters or is too long")
+    @ValueSource(strings = {"nick@", "한글!", "하마 로그", "열한글자닉네임입니다요", "ㅎㅎ"})
+    @DisplayName("닉네임에 특수문자·공백·자모가 있거나 10자를 넘으면 실패")
     void validation_WithInvalidNickNamePattern_ShouldFailValidation(String invalidNickName) {
         // given
         SignupRequest signupRequest = createValidSignupRequestBuilder()
@@ -250,8 +247,8 @@ class SignupRequestTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"홍길동", "GilDong", "길동", "John", "김", "a", "김영수김영수", "너무긴닉네임이다"})
-    @DisplayName("Should pass validation with valid nickName patterns")
+    @ValueSource(strings = {"홍길동", "GilDong", "길동", "John", "김", "a", "김영수김영수", "너무긴닉네임이다", "하마2", "nick123", "2026"})
+    @DisplayName("닉네임은 한글·영문·숫자 1~10자면 통과 (숫자 허용)")
     void validation_WithValidNickNamePatterns_ShouldPassValidation(String validNickName) {
         // given
         SignupRequest signupRequest = createValidSignupRequestBuilder()
@@ -323,7 +320,8 @@ class SignupRequestTest {
     void validation_WithNullBirth_ShouldFailValidation() {
         // given
         SignupRequest signupRequest = new SignupRequest(
-                "user@example.com", "password123", "홍길동", "길동이", "01012345678", null
+                "user@example.com", "Password123!", "홍길동", "길동이", "01012345678", null,
+                TermsAgreementFixtures.requiredOnly()
         );
 
         // when
@@ -367,6 +365,55 @@ class SignupRequestTest {
         assertThat(violations).isEmpty();
     }
 
+    // 약관 동의 (G3)
+    @Test
+    @DisplayName("약관 동의(agreements)가 없으면 실패")
+    void validation_WithoutAgreements_ShouldFail() {
+        SignupRequest signupRequest = createValidSignupRequestBuilder().agreements(null).build();
+
+        assertThat(validator.validate(signupRequest))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("agreements"));
+    }
+
+    @Test
+    @DisplayName("필수 약관 중 하나라도 false 면 해당 항목 경로로 한국어 메시지와 함께 실패")
+    void validation_WithRequiredTermFalse_ShouldFail() {
+        TermsAgreementRequest agreements = new TermsAgreementRequest(
+                new TermsAgreementRequest.RequiredTerms(true, false, false, true), null, "v2");
+        SignupRequest signupRequest = createValidSignupRequestBuilder().agreements(agreements).build();
+
+        Set<ConstraintViolation<SignupRequest>> violations = validator.validate(signupRequest);
+
+        assertThat(violations).extracting(v -> v.getPropertyPath().toString())
+                .containsExactlyInAnyOrder("agreements.required.termsOfService", "agreements.required.privacyPolicy");
+        assertThat(violations).extracting(ConstraintViolation::getMessage)
+                .contains("서비스 이용약관에 동의해 주세요.", "개인정보 수집·이용에 동의해 주세요.");
+    }
+
+    @Test
+    @DisplayName("건강 정보(민감정보) 처리 동의는 별도 필수 항목 — false 면 실패")
+    void validation_WithoutSensitiveInfoConsent_ShouldFail() {
+        TermsAgreementRequest agreements = new TermsAgreementRequest(
+                new TermsAgreementRequest.RequiredTerms(true, true, true, false), null, "v2");
+
+        Set<ConstraintViolation<SignupRequest>> violations =
+                validator.validate(createValidSignupRequestBuilder().agreements(agreements).build());
+
+        assertThat(violations).extracting(v -> v.getPropertyPath().toString())
+                .containsExactly("agreements.required.sensitiveInfo");
+        assertThat(violations).extracting(ConstraintViolation::getMessage)
+                .containsExactly("건강 정보 처리에 동의해 주세요.");
+    }
+
+    @Test
+    @DisplayName("선택 동의는 생략하거나 false 여도 통과")
+    void validation_WithoutOptionalTerms_ShouldPass() {
+        TermsAgreementRequest agreements = new TermsAgreementRequest(
+                new TermsAgreementRequest.RequiredTerms(true, true, true, true), null, "v2");
+
+        assertThat(validator.validate(createValidSignupRequestBuilder().agreements(agreements).build())).isEmpty();
+    }
+
     // Record functionality tests
     @Test
     @DisplayName("Should maintain record equality and hashCode behavior")
@@ -405,7 +452,7 @@ class SignupRequestTest {
     void validation_WithMultipleErrors_ShouldReturnAllViolations() {
         // given - all fields are invalid
         SignupRequest invalidRequest = new SignupRequest(
-                "invalid-email", "123", "", "invalid123!", "123456789", LocalDate.now().plusDays(1)
+                "invalid-email", "123", "", "invalid123!", "123456789", LocalDate.now().plusDays(1), null
         );
 
         // when
@@ -419,7 +466,7 @@ class SignupRequestTest {
     private SignupRequestBuilder createValidSignupRequestBuilder() {
         return new SignupRequestBuilder()
                 .loginId("user@example.com")
-                .password("password123")
+                .password("Password123!")
                 .name("홍길동")
                 .nickName("길동이")
                 .phoneNumber("01012345678")
@@ -434,6 +481,12 @@ class SignupRequestTest {
         private String nickName;
         private String phoneNumber;
         private LocalDate birth;
+        private TermsAgreementRequest agreements = TermsAgreementFixtures.requiredOnly();
+
+        public SignupRequestBuilder agreements(TermsAgreementRequest agreements) {
+            this.agreements = agreements;
+            return this;
+        }
 
         public SignupRequestBuilder loginId(String loginId) {
             this.loginId = loginId;
@@ -466,7 +519,7 @@ class SignupRequestTest {
         }
 
         public SignupRequest build() {
-            return new SignupRequest(loginId, password, name, nickName, phoneNumber, birth);
+            return new SignupRequest(loginId, password, name, nickName, phoneNumber, birth, agreements);
         }
     }
 }

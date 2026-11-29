@@ -1,5 +1,6 @@
 package com.Hamalog.service.sideEffect;
 
+import com.Hamalog.domain.activity.LogicalDateRange;
 import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
 import com.Hamalog.domain.medication.MedicationSchedule;
@@ -8,10 +9,10 @@ import com.Hamalog.domain.sideEffect.SideEffect;
 import com.Hamalog.domain.sideEffect.SideEffectRecord;
 import com.Hamalog.domain.sideEffect.SideEffectSideEffectRecord;
 import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest;
-import com.Hamalog.dto.sideEffect.response.RecentSideEffectResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse.SideEffectDetailResponse;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.exception.sideEffect.SideEffectNotFoundException;
@@ -21,208 +22,118 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
-import com.Hamalog.security.annotation.RequireResourceOwnership;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * 증상(부작용) 기록 서비스
+ *
+ * 기록 생성·조회·삭제를 담당합니다. 증상 목록은 {@link SideEffectCatalogService},
+ * 최근 증상은 {@link RecentSideEffectService} 가 담당합니다.
+ */
 @Service
+@RequiredArgsConstructor
 @Transactional(readOnly = true)
 @Slf4j
 public class SideEffectService {
+
+    /** 한 번에 기록할 수 있는 증상 최대 개수 (DoS 방지) */
+    private static final int MAX_ITEMS_PER_RECORD = 50;
+
+    /** 목록 기간 조회 최대 일수 */
+    public static final int MAX_LIST_RANGE_DAYS = 366;
 
     private final SideEffectRepository sideEffectRepository;
     private final SideEffectRecordRepository sideEffectRecordRepository;
     private final SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
-    private final RecentSideEffectCacheService cacheService;
     private final DomainEventPublisher domainEventPublisher;
 
-    public SideEffectService(SideEffectRepository sideEffectRepository,
-                           SideEffectRecordRepository sideEffectRecordRepository,
-                           SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository,
-                           MemberRepository memberRepository,
-                           MedicationScheduleRepository medicationScheduleRepository,
-                           DomainEventPublisher domainEventPublisher,
-                           @Autowired(required = false) RecentSideEffectCacheService cacheService) {
-        this.sideEffectRepository = sideEffectRepository;
-        this.sideEffectRecordRepository = sideEffectRecordRepository;
-        this.sideEffectSideEffectRecordRepository = sideEffectSideEffectRecordRepository;
-        this.memberRepository = memberRepository;
-        this.medicationScheduleRepository = medicationScheduleRepository;
-        this.domainEventPublisher = domainEventPublisher;
-        this.cacheService = cacheService;
-    }
-
-    public RecentSideEffectResponse getRecentSideEffects(Long memberId) {
-        // 입력값 검증
-        if (memberId == null || memberId <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
-        }
-
-        // 회원 존재 여부 검증
-        if (!memberRepository.existsById(memberId)) {
-            throw new MemberNotFoundException();
-        }
-
-        List<String> names;
-        
-        // Redis 캐시가 활성화된 경우 캐시 우선 조회
-        if (cacheService != null) {
-            names = cacheService.getRecentSideEffects(memberId);
-            
-            // 캐시에 데이터가 없거나 비어있으면 데이터베이스에서 조회 후 캐시 갱신
-            if (names.isEmpty()) {
-                names = sideEffectRepository.findRecentSideEffectNames(memberId);
-                
-                // 데이터베이스에서 조회한 결과로 캐시 갱신
-                if (!names.isEmpty()) {
-                    cacheService.refreshRecentSideEffects(memberId, names);
-                }
-            }
-        } else {
-            // Redis가 비활성화된 경우 데이터베이스 직접 조회
-            names = sideEffectRepository.findRecentSideEffectNames(memberId);
-        }
-
-        return new RecentSideEffectResponse(names);
-    }
-    
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEMBER,
-            paramName = "memberId",
-            source = RequireResourceOwnership.ParameterSource.REQUEST_BODY,
-            bodyField = "memberId",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
+    /**
+     * 증상 기록 생성
+     *
+     * 기록 시각은 서버 저장 시각입니다. 시스템 증상과 본인의 사용자 정의 증상만 기록할 수 있습니다.
+     *
+     * @param memberId 토큰의 회원 ID
+     * @param request  증상·심각도 목록
+     * @return 생성된 기록
+     * @throws SideEffectNotFoundException 없는 증상이거나 다른 회원의 사용자 정의 증상인 경우
+     * @throws InvalidInputException 목록이 비었거나, 같은 증상이 중복되거나, 심각도가 1-3 밖인 경우
+     */
     @Transactional(rollbackFor = {Exception.class})
-    public void createSideEffectRecord(SideEffectRecordRequest request) {
-        // 입력값 검증
+    public SideEffectRecordResponse createSideEffectRecord(Long memberId, SideEffectRecordRequest request) {
         validateSideEffectRecordRequest(request);
 
-        // 회원 존재 여부 확인
-        Member member = memberRepository.findById(request.memberId())
+        Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
-        
-        // 생성 시간 검증
-        LocalDateTime createdAt = request.createdAt() != null ? request.createdAt() : LocalDateTime.now();
-        validateCreatedAt(createdAt);
 
-        // 복약 스케줄 연계 처리 (선택)
-        MedicationSchedule linkedSchedule = null;
-        if (request.linkedMedicationScheduleId() != null) {
-            linkedSchedule = medicationScheduleRepository.findById(request.linkedMedicationScheduleId())
-                    .orElse(null);
-            if (linkedSchedule != null && !linkedSchedule.getMember().getMemberId().equals(request.memberId())) {
-                log.warn("LinkedMedicationSchedule does not belong to member: scheduleId={}, memberId={}",
-                        request.linkedMedicationScheduleId(), request.memberId());
-                linkedSchedule = null;
-            }
-        }
-
-        // SideEffectRecord 생성
-        SideEffectRecord sideEffectRecord = SideEffectRecord.builder()
-                .member(member)
-                .linkedMedicationSchedule(linkedSchedule)
-                .createdAt(createdAt)
-                .build();
-        
-        SideEffectRecord savedRecord = sideEffectRecordRepository.save(sideEffectRecord);
-        
-        // N+1 문제 해결: SideEffect 일괄 조회
+        // 증상 일괄 조회 + 접근 가능 여부 검증 (다른 회원의 my 증상은 없는 것으로 취급)
         List<Long> sideEffectIds = request.sideEffects().stream()
-                .map(item -> item.sideEffectId())
+                .map(SideEffectRecordRequest.SideEffectItem::sideEffectId)
                 .toList();
-        
-        // IN 쿼리로 모든 SideEffect를 한 번에 조회
-        List<SideEffect> sideEffects = sideEffectRepository.findAllById(sideEffectIds);
-        
-        // 존재하지 않는 SideEffect ID 검증
-        if (sideEffects.size() != sideEffectIds.size()) {
-            List<Long> foundIds = sideEffects.stream()
-                    .map(SideEffect::getSideEffectId)
-                    .toList();
-            List<Long> missingIds = sideEffectIds.stream()
-                    .filter(id -> !foundIds.contains(id))
-                    .toList();
-            log.warn("SideEffect IDs not found: {}", missingIds);
+        Map<Long, SideEffect> sideEffectMap = sideEffectRepository.findAllById(sideEffectIds).stream()
+                .filter(sideEffect -> sideEffect.isAccessibleBy(memberId))
+                .collect(Collectors.toMap(SideEffect::getSideEffectId, Function.identity()));
+        if (sideEffectMap.size() != sideEffectIds.size()) {
+            log.warn("기록할 수 없는 증상 ID 포함 - memberId: {}, requested: {}, found: {}",
+                    memberId, sideEffectIds, sideEffectMap.keySet());
             throw new SideEffectNotFoundException();
         }
 
-        // ID를 키로 하는 Map으로 변환하여 빠른 조회 가능
-        Map<Long, SideEffect> sideEffectMap = sideEffects.stream()
-                .collect(Collectors.toMap(SideEffect::getSideEffectId, Function.identity()));
-        
-        // SideEffect와의 연결 관계 생성 및 캐시 업데이트를 위한 side effect 이름 수집
-        List<String> newSideEffectNames = request.sideEffects().stream()
-                .map(item -> {
-                    // 부작용 정도 검증
-                    validateSideEffectDegree(item.degree());
+        LocalDateTime createdAt = LocalDateTime.now();
+        MedicationSchedule linkedSchedule = findOwnedSchedule(request.linkedMedicationScheduleId(), memberId);
 
-                    // Map에서 SideEffect 조회 (N+1 문제 해결됨)
-                    SideEffect sideEffect = sideEffectMap.get(item.sideEffectId());
-                    if (sideEffect == null) {
-                        log.error("SideEffect not found with id: {}", item.sideEffectId());
-                        throw new SideEffectNotFoundException(item.sideEffectId());
-                    }
-                    
-                    // SideEffectSideEffectRecord 생성
-                    SideEffectSideEffectRecord linkRecord = SideEffectSideEffectRecord.builder()
-                            .sideEffectRecordId(savedRecord.getSideEffectRecordId())
-                            .sideEffectId(item.sideEffectId())
-                            .sideEffectRecord(savedRecord)
-                            .sideEffect(sideEffect)
-                            .degree(item.degree())
-                            .build();
-                    
-                    sideEffectSideEffectRecordRepository.save(linkRecord);
-                    
-                    // 캐시 업데이트를 위해 부작용 이름 반환
-                    return sideEffect.getName();
-                })
-                .toList();
-        
-        // Redis 캐시 업데이트 (각 부작용 이름을 캐시에 추가)
-        if (cacheService != null && !newSideEffectNames.isEmpty()) {
-            for (String sideEffectName : newSideEffectNames) {
-                cacheService.addRecentSideEffect(request.memberId(), sideEffectName);
-            }
+        SideEffectRecord savedRecord = sideEffectRecordRepository.save(SideEffectRecord.builder()
+                .member(member)
+                .linkedMedicationSchedule(linkedSchedule)
+                .createdAt(createdAt)
+                .build());
+
+        List<SideEffectDetailResponse> details = new ArrayList<>();
+        List<SideEffectRecordCreated.SideEffectItem> eventItems = new ArrayList<>();
+        for (SideEffectRecordRequest.SideEffectItem item : request.sideEffects()) {
+            SideEffect sideEffect = sideEffectMap.get(item.sideEffectId());
+            sideEffectSideEffectRecordRepository.save(SideEffectSideEffectRecord.builder()
+                    .sideEffectRecordId(savedRecord.getSideEffectRecordId())
+                    .sideEffectId(sideEffect.getSideEffectId())
+                    .sideEffectRecord(savedRecord)
+                    .sideEffect(sideEffect)
+                    .degree(item.degree())
+                    .build());
+            details.add(SideEffectDetailResponse.of(sideEffect, item.degree()));
+            eventItems.add(new SideEffectRecordCreated.SideEffectItem(
+                    sideEffect.getSideEffectId(), sideEffect.getName(), item.degree()));
         }
 
-        // 도메인 이벤트 발행
-        List<SideEffectRecordCreated.SideEffectItem> eventItems = request.sideEffects().stream()
-                .map(item -> {
-                    SideEffect se = sideEffectMap.get(item.sideEffectId());
-                    return new SideEffectRecordCreated.SideEffectItem(
-                            item.sideEffectId(),
-                            se != null ? se.getName() : "Unknown",
-                            item.degree()
-                    );
-                })
-                .toList();
-
-        SideEffectRecordCreated event = new SideEffectRecordCreated(
+        domainEventPublisher.publish(new SideEffectRecordCreated(
                 savedRecord.getSideEffectRecordId(),
                 member.getMemberId(),
                 member.getLoginId(),
-                request.linkedMedicationScheduleId(),
+                linkedSchedule != null ? linkedSchedule.getMedicationScheduleId() : null,
                 createdAt,
                 eventItems
-        );
-        domainEventPublisher.publish(event);
+        ));
         log.debug("Published SideEffectRecordCreated event for record ID: {}", savedRecord.getSideEffectRecordId());
+
+        return SideEffectRecordResponse.of(savedRecord, details);
     }
-    
+
     public boolean isOwner(Long memberId, String loginId) {
         if (memberId == null || loginId == null) {
             return false;
@@ -236,7 +147,16 @@ public class SideEffectService {
      * 부작용 기록 목록 조회 (페이징)
      */
     public SideEffectRecordListResponse getSideEffectRecords(Long memberId, int page, int size) {
-        log.info("부작용 기록 목록 조회 - memberId: {}, page: {}, size: {}", memberId, page, size);
+        return getSideEffectRecords(memberId, page, size, null);
+    }
+
+    /**
+     * 부작용 기록 목록 조회 (페이징, 최신순, 기간 선택)
+     *
+     * @param range 논리적 날짜 구간 (04:00 기준). null 이면 전체
+     */
+    public SideEffectRecordListResponse getSideEffectRecords(Long memberId, int page, int size, LogicalDateRange range) {
+        log.info("부작용 기록 목록 조회 - memberId: {}, page: {}, size: {}, range: {}", memberId, page, size, range);
 
         if (!memberRepository.existsById(memberId)) {
             throw new MemberNotFoundException();
@@ -247,11 +167,17 @@ public class SideEffectService {
         }
 
         Pageable pageable = PageRequest.of(page, size);
-        Page<SideEffectRecord> recordPage = sideEffectRecordRepository
-                .findByMember_MemberIdOrderByCreatedAtDesc(memberId, pageable);
+        Page<SideEffectRecord> recordPage = range == null
+                ? sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId, pageable)
+                : sideEffectRecordRepository.findByMemberIdAndCreatedAtRange(
+                        memberId, range.startAt(), range.endBefore(), pageable);
 
+        // 페이지의 증상 항목을 한 번에 조회 (기록마다 조회하지 않음)
+        Map<Long, List<SideEffectDetailResponse>> detailsByRecordId = findDetailsByRecordIds(
+                recordPage.getContent().stream().map(SideEffectRecord::getSideEffectRecordId).toList());
         List<SideEffectRecordResponse> records = recordPage.getContent().stream()
-                .map(this::toSideEffectRecordResponse)
+                .map(record -> SideEffectRecordResponse.of(
+                        record, detailsByRecordId.getOrDefault(record.getSideEffectRecordId(), List.of())))
                 .collect(Collectors.toList());
 
         return new SideEffectRecordListResponse(
@@ -293,78 +219,100 @@ public class SideEffectService {
         // SideEffectRecord 삭제
         sideEffectRecordRepository.deleteById(recordId);
 
-        // 캐시 갱신
-        if (cacheService != null) {
-            List<String> updatedNames = sideEffectRepository.findRecentSideEffectNames(memberId);
-            cacheService.refreshRecentSideEffects(memberId, updatedNames);
-        }
-
         log.info("부작용 기록 삭제 완료 - recordId: {}", recordId);
     }
 
-    private SideEffectRecordResponse toSideEffectRecordResponse(SideEffectRecord record) {
-        List<SideEffectSideEffectRecord> sideEffectRecords = sideEffectSideEffectRecordRepository
-                .findBySideEffectRecordIdWithSideEffect(record.getSideEffectRecordId());
+    /**
+     * 목록 조회 기간 해석 - date(하루) 또는 from·to(기간, 최대 {@value #MAX_LIST_RANGE_DAYS}일), 아무것도 없으면 null(전체)
+     *
+     * @throws CustomException INVALID_QUERY_RANGE(400) - date 와 from·to 를 함께 보냄, from·to 중 하나만 보냄,
+     *                         from > to, 최대 일수 초과
+     */
+    public static LogicalDateRange listRangeOf(LocalDate date, LocalDate from, LocalDate to) {
+        if (date != null) {
+            if (from != null || to != null) {
+                throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+            }
+            return LogicalDateRange.single(date);
+        }
+        if (from == null && to == null) {
+            return null;
+        }
+        if (from == null || to == null || from.isAfter(to)
+                || ChronoUnit.DAYS.between(from, to) + 1 > MAX_LIST_RANGE_DAYS) {
+            throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+        }
+        return LogicalDateRange.of(from, to);
+    }
 
-        List<SideEffectDetailResponse> details = sideEffectRecords.stream()
-                .map(ssr -> new SideEffectDetailResponse(
-                        ssr.getSideEffect().getSideEffectId(),
-                        ssr.getSideEffect().getName(),
-                        ssr.getDegree()
-                ))
+    private Map<Long, List<SideEffectDetailResponse>> findDetailsByRecordIds(List<Long> recordIds) {
+        if (recordIds.isEmpty()) {
+            return Map.of();
+        }
+        return sideEffectSideEffectRecordRepository.findByRecordIdsWithSideEffect(recordIds).stream()
+                .collect(Collectors.groupingBy(
+                        SideEffectSideEffectRecord::getSideEffectRecordId,
+                        Collectors.mapping(SideEffectDetailResponse::from, Collectors.toList())));
+    }
+
+    private SideEffectRecordResponse toSideEffectRecordResponse(SideEffectRecord record) {
+        List<SideEffectDetailResponse> details = sideEffectSideEffectRecordRepository
+                .findBySideEffectRecordIdWithSideEffect(record.getSideEffectRecordId())
+                .stream()
+                .map(SideEffectDetailResponse::from)
                 .collect(Collectors.toList());
 
-        return new SideEffectRecordResponse(
-                record.getSideEffectRecordId(),
-                record.getMember().getMemberId(),
-                record.getCreatedAt(),
-                details
-        );
+        return SideEffectRecordResponse.of(record, details);
+    }
+
+    /**
+     * 연계할 복약 스케줄 조회 (본인 스케줄이 아니면 연계하지 않음)
+     */
+    private MedicationSchedule findOwnedSchedule(Long scheduleId, Long memberId) {
+        if (scheduleId == null) {
+            return null;
+        }
+        MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId).orElse(null);
+        if (schedule != null && !schedule.getMember().getMemberId().equals(memberId)) {
+            log.warn("LinkedMedicationSchedule does not belong to member: scheduleId={}, memberId={}",
+                    scheduleId, memberId);
+            return null;
+        }
+        return schedule;
     }
 
     // ========== Private Validation Methods ==========
 
     /**
-     * 부작용 기록 요청 데이터 검증
+     * 증상 기록 요청 검증 (목록 크기·중복·심각도 범위)
      */
     private void validateSideEffectRecordRequest(SideEffectRecordRequest request) {
         if (request == null) {
             throw new InvalidInputException(ErrorCode.BAD_REQUEST);
         }
 
-        if (request.memberId() == null || request.memberId() <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
-        }
-
         if (request.sideEffects() == null || request.sideEffects().isEmpty()) {
-            log.warn("Side effect list is empty for member {}", request.memberId());
             throw new InvalidInputException(ErrorCode.EMPTY_SIDE_EFFECT_LIST);
         }
 
-        // 부작용 목록 크기 제한 (DoS 방지)
-        if (request.sideEffects().size() > 50) {
-            log.warn("Side effect list size {} exceeds maximum allowed (50)", request.sideEffects().size());
+        if (request.sideEffects().size() > MAX_ITEMS_PER_RECORD) {
+            log.warn("Side effect list size {} exceeds maximum allowed ({})",
+                    request.sideEffects().size(), MAX_ITEMS_PER_RECORD);
             throw new InvalidInputException(ErrorCode.INVALID_INPUT);
         }
-    }
 
-    /**
-     * 부작용 정도 검증 - 1-5 사이여야 함
-     */
-    private void validateSideEffectDegree(Integer degree) {
-        if (degree == null || degree < 1 || degree > 5) {
-            log.warn("Invalid side effect degree: {}", degree);
-            throw new InvalidInputException(ErrorCode.INVALID_SIDE_EFFECT_DEGREE);
-        }
-    }
-
-    /**
-     * 생성 시간 검증 - 미래 시간은 불가
-     */
-    private void validateCreatedAt(LocalDateTime createdAt) {
-        if (createdAt.isAfter(LocalDateTime.now())) {
-            log.warn("Created time {} is in the future", createdAt);
-            throw new InvalidInputException(ErrorCode.INVALID_DATE_RANGE);
+        Set<Long> seenIds = new HashSet<>();
+        for (SideEffectRecordRequest.SideEffectItem item : request.sideEffects()) {
+            if (item == null || item.sideEffectId() == null) {
+                throw new InvalidInputException(ErrorCode.INVALID_INPUT);
+            }
+            if (!SideEffectSideEffectRecord.isValidDegree(item.degree())) {
+                log.warn("Invalid side effect degree: {}", item.degree());
+                throw new InvalidInputException(ErrorCode.INVALID_SIDE_EFFECT_DEGREE);
+            }
+            if (!seenIds.add(item.sideEffectId())) {
+                throw new InvalidInputException(ErrorCode.DUPLICATE_SIDE_EFFECT_IN_RECORD);
+            }
         }
     }
 }

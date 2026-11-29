@@ -37,6 +37,8 @@ public class MedicationScheduleService {
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final DomainEventPublisher domainEventPublisher;
+    private final java.time.Clock clock;
+    private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
     @Transactional(readOnly = true)
     public List<MedicationSchedule> getMedicationSchedules(Long memberId) {
@@ -60,6 +62,20 @@ public class MedicationScheduleService {
         return medicationScheduleRepository.findByMember_MemberId(memberId, pageable);
     }
 
+    /**
+     * 소유권 검증 전용. {@link RequireResourceOwnership} 이 붙지 않아야 한다 —
+     * ResourceOwnershipAspect 가 이 메서드를 호출하므로, 어노테이션이 붙은 메서드를 부르면 무한 재귀가 된다.
+     */
+    @Transactional(readOnly = true)
+    public boolean isOwnerOfSchedule(Long medicationScheduleId, String loginId) {
+        if (medicationScheduleId == null || loginId == null) {
+            return false;
+        }
+        return medicationScheduleRepository.findById(medicationScheduleId)
+                .map(schedule -> schedule.getMember().getLoginId().equals(loginId))
+                .orElse(false);
+    }
+
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
             paramName = "medicationScheduleId",
@@ -77,6 +93,17 @@ public class MedicationScheduleService {
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule createMedicationSchedule(
             MedicationScheduleCreateRequest medicationScheduleCreateRequest
+    ) {
+        return createMedicationSchedule(medicationScheduleCreateRequest, null);
+    }
+
+    /**
+     * 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public MedicationSchedule createMedicationSchedule(
+            MedicationScheduleCreateRequest medicationScheduleCreateRequest,
+            String imagePath
     ) {
         // 입력값 검증
         validateMedicationScheduleRequest(medicationScheduleCreateRequest);
@@ -100,6 +127,10 @@ public class MedicationScheduleService {
                 medicationScheduleCreateRequest.perDay(),
                 medicationScheduleCreateRequest.alarmType()
         );
+
+        if (imagePath != null) {
+            medicationSchedule.updateImagePath(imagePath);
+        }
 
         MedicationSchedule savedSchedule = medicationScheduleRepository.save(medicationSchedule);
         
@@ -182,6 +213,26 @@ public class MedicationScheduleService {
         return updatedSchedule;
     }
 
+    /**
+     * 복용 중/복용 끝 상태 전환. '복용 끝내기'는 삭제가 아니라 비활성화라서 과거 기록과 통계가 보존된다.
+     */
+    @RequireResourceOwnership(
+            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
+            paramName = "medicationScheduleId",
+            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
+    )
+    @Transactional(rollbackFor = {Exception.class})
+    public MedicationSchedule changeActive(Long medicationScheduleId, boolean active) {
+        MedicationSchedule schedule = medicationScheduleRepository.findById(medicationScheduleId)
+                .orElseThrow(MedicationScheduleNotFoundException::new);
+        if (active) {
+            schedule.activate();
+        } else {
+            schedule.finish(java.time.LocalDateTime.now(clock));
+        }
+        return schedule;
+    }
+
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
             paramName = "medicationScheduleId",
@@ -200,7 +251,9 @@ public class MedicationScheduleService {
         Long memberId = medicationSchedule.getMember().getMemberId();
         String memberLoginId = medicationSchedule.getMember().getLoginId();
         String scheduleName = medicationSchedule.getName();
-        
+
+        // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
+        scheduleGroupLinkRepository.deleteByScheduleId(scheduleId);
         medicationScheduleRepository.delete(medicationSchedule);
         
         // Publish domain event for decoupled business logic
@@ -233,7 +286,8 @@ public class MedicationScheduleService {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
 
-        if (request.prescriptionDate() == null || request.startOfAd() == null) {
+        // 병원명·처방일은 선택값 (영양제·자가 복용 약 등록 허용). 복용 시작일만 필수.
+        if (request.startOfAd() == null) {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
     }
@@ -250,7 +304,8 @@ public class MedicationScheduleService {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
 
-        if (request.prescriptionDate() == null || request.startOfAd() == null) {
+        // 병원명·처방일은 선택값 (영양제·자가 복용 약 등록 허용). 복용 시작일만 필수.
+        if (request.startOfAd() == null) {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
     }
@@ -259,7 +314,7 @@ public class MedicationScheduleService {
      * 날짜 범위 검증 - 시작일은 처방일 이후여야 함
      */
     private void validateDateRange(LocalDate prescriptionDate, LocalDate startOfAd) {
-        if (startOfAd.isBefore(prescriptionDate)) {
+        if (prescriptionDate != null && startOfAd.isBefore(prescriptionDate)) {
             log.warn("Invalid date range: startOfAd {} is before prescriptionDate {}", startOfAd, prescriptionDate);
             throw new InvalidInputException(ErrorCode.INVALID_DATE_RANGE);
         }

@@ -1,19 +1,16 @@
 package com.Hamalog.security.filter;
 
 import com.Hamalog.service.security.RateLimitingService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -24,17 +21,20 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RateLimitingFilter extends OncePerRequestFilter {
 
     private final RateLimitingService rateLimitingService;
-    private final ObjectMapper objectMapper;
     private final TrustedProxyService trustedProxyService;
 
     private static final Set<String> AUTH_ENDPOINTS = Set.of(
         "/auth/login",
         "/auth/signup",
-        "/auth/logout"
+        "/auth/check-email",
+        "/auth/logout",
+        "/oauth2/kakao/token",
+        "/oauth2/apple/token"
     );
 
     private static final Set<String> PROTECTED_ENDPOINTS = Set.of(
         "/medication-record",
+        "/medication-doses",
         "/medication-schedule",
         "/side-effect"
     );
@@ -66,7 +66,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
         
         if (!allowed) {
-            handleRateLimitExceeded(response, clientIp, requestURI, isAuthEndpoint);
+            handleRateLimitExceeded(request, response, clientIp, requestURI, isAuthEndpoint);
             return;
         }
         
@@ -75,26 +75,18 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private void handleRateLimitExceeded(HttpServletResponse response, String clientIp, 
+    private void handleRateLimitExceeded(HttpServletRequest request, HttpServletResponse response, String clientIp,
                                        String requestURI, boolean isAuthEndpoint) throws IOException {
-        
-        log.warn("Rate limit exceeded - IP: {}, URI: {}, Auth endpoint: {}", 
+
+        log.warn("Rate limit exceeded - IP: {}, URI: {}, Auth endpoint: {}",
                 clientIp, requestURI, isAuthEndpoint);
-        
-        response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
-        
-        Map<String, Object> errorResponse = Map.of(
-            "error", "Too Many Requests",
-            "message", isAuthEndpoint ? 
-                "인증 요청이 너무 많습니다. 잠시 후 다시 시도해주세요." : 
-                "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
-            "status", HttpStatus.TOO_MANY_REQUESTS.value(),
-            "timestamp", System.currentTimeMillis()
-        );
-        
-        response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
+
+        // 다른 에러와 같은 표준 형식 {code, message, path, violations, timestamp, traceId}
+        com.Hamalog.security.SecurityErrorResponseWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS,
+                "TOO_MANY_REQUESTS",
+                isAuthEndpoint
+                        ? "인증 요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
+                        : "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.");
     }
 
     private void addRateLimitHeaders(HttpServletResponse response, String rateLimitKey, 
@@ -134,7 +126,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                requestURI.startsWith("/js/") || 
                requestURI.startsWith("/images/") ||
                requestURI.startsWith("/favicon.ico") ||
-               requestURI.startsWith("/actuator/health") ||
-               requestURI.startsWith("/api/v1/benchmark");
+               requestURI.startsWith("/actuator/health");
     }
 }

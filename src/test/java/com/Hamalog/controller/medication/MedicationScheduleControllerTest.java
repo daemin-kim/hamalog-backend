@@ -52,6 +52,13 @@ class MedicationScheduleControllerTest {
     @Mock
     private MedicationScheduleService medicationScheduleService;
 
+    @Mock
+    private com.Hamalog.service.medication.FileStorageService fileStorageService;
+
+    /** 그룹 정보 조회 (기본: 그룹 없음 — 빈 map·null) */
+    @Mock
+    private com.Hamalog.service.medication.MedicationScheduleGroupService medicationScheduleGroupService;
+
     @InjectMocks
     private MedicationScheduleController medicationScheduleController;
 
@@ -210,7 +217,7 @@ class MedicationScheduleControllerTest {
         MedicationScheduleCreateRequest request = createTestCreateRequest();
         MedicationSchedule createdSchedule = createTestMedicationSchedule(1L);
 
-        when(medicationScheduleService.createMedicationSchedule(any(MedicationScheduleCreateRequest.class)))
+        when(medicationScheduleService.createMedicationSchedule(any(MedicationScheduleCreateRequest.class), any()))
                 .thenReturn(createdSchedule);
 
         // when & then
@@ -221,7 +228,7 @@ class MedicationScheduleControllerTest {
                 .andExpect(jsonPath("$.medicationScheduleId").value(1L))
                 .andExpect(jsonPath("$.name").value("Test Medication"));
 
-        verify(medicationScheduleService).createMedicationSchedule(any(MedicationScheduleCreateRequest.class));
+        verify(medicationScheduleService).createMedicationSchedule(any(MedicationScheduleCreateRequest.class), any());
     }
 
     @Test
@@ -239,7 +246,8 @@ class MedicationScheduleControllerTest {
         };
         MockMultipartFile imageFile = new MockMultipartFile("image", "test.jpg", "image/jpeg", validJpegHeader);
 
-        when(medicationScheduleService.createMedicationSchedule(any(MedicationScheduleCreateRequest.class)))
+        when(fileStorageService.save(any())).thenReturn("stored-image.jpg");
+        when(medicationScheduleService.createMedicationSchedule(any(MedicationScheduleCreateRequest.class), any()))
                 .thenReturn(createdSchedule);
 
         // when & then
@@ -249,7 +257,9 @@ class MedicationScheduleControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.medicationScheduleId").value(1L));
 
-        verify(medicationScheduleService).createMedicationSchedule(any(MedicationScheduleCreateRequest.class));
+        // 업로드된 이미지는 저장 후 그 경로로 스케줄이 생성돼야 한다
+        verify(fileStorageService).save(any());
+        verify(medicationScheduleService).createMedicationSchedule(any(MedicationScheduleCreateRequest.class), eq("stored-image.jpg"));
     }
 
     @Test

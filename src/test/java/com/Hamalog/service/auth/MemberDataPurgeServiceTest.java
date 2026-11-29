@@ -1,0 +1,118 @@
+package com.Hamalog.service.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.Hamalog.domain.member.Member;
+import com.Hamalog.repository.diary.MoodDiaryRepository;
+import com.Hamalog.repository.medication.MedicationRecordRepository;
+import com.Hamalog.repository.medication.MedicationScheduleGroupRepository;
+import com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository;
+import com.Hamalog.repository.medication.MedicationScheduleRepository;
+import com.Hamalog.repository.medication.MedicationTimeRepository;
+import com.Hamalog.repository.member.MemberConsentRepository;
+import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.repository.notification.NotificationSettingsRepository;
+import com.Hamalog.repository.security.LoginHistoryRepository;
+import com.Hamalog.repository.security.RefreshTokenRepository;
+import com.Hamalog.repository.sideEffect.SideEffectRecentHideRepository;
+import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
+import com.Hamalog.repository.sideEffect.SideEffectRepository;
+import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import com.Hamalog.repository.sleep.SleepRecordRepository;
+import com.Hamalog.service.hama.HamaMemberDataService;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("회원 데이터 최종 삭제 (FK 순서)")
+class MemberDataPurgeServiceTest {
+
+    @Mock private MemberRepository memberRepository;
+    @Mock private RefreshTokenRepository refreshTokenRepository;
+    @Mock private LoginHistoryRepository loginHistoryRepository;
+    @Mock private NotificationSettingsRepository notificationSettingsRepository;
+    @Mock private MemberConsentRepository memberConsentRepository;
+    @Mock private HamaMemberDataService hamaMemberDataService;
+    @Mock private SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
+    @Mock private SideEffectRecordRepository sideEffectRecordRepository;
+    @Mock private SideEffectRecentHideRepository sideEffectRecentHideRepository;
+    @Mock private SideEffectRepository sideEffectRepository;
+    @Mock private SleepRecordRepository sleepRecordRepository;
+    @Mock private MoodDiaryRepository moodDiaryRepository;
+    @Mock private MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
+    @Mock private MedicationScheduleGroupRepository medicationScheduleGroupRepository;
+    @Mock private MedicationRecordRepository medicationRecordRepository;
+    @Mock private MedicationTimeRepository medicationTimeRepository;
+    @Mock private MedicationScheduleRepository medicationScheduleRepository;
+
+    @InjectMocks
+    private MemberDataPurgeService service;
+
+    @Test
+    @DisplayName("로그인 세션·약관·알림부터 지우고, 복약은 그룹 연결 → 그룹 → 기록 → 시각 → 스케줄, 마지막에 회원")
+    void purgeInForeignKeyOrder() {
+        Member member = Member.builder().memberId(1L).loginId("user@example.com").build();
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+        when(medicationScheduleRepository.findIdsByMemberId(1L)).thenReturn(List.of(10L));
+
+        assertThat(service.purge(1L)).isTrue();
+
+        InOrder order = inOrder(refreshTokenRepository, loginHistoryRepository, memberConsentRepository,
+                sideEffectSideEffectRecordRepository, sideEffectRecordRepository, sideEffectRecentHideRepository,
+                sideEffectRepository, scheduleGroupLinkRepository, medicationScheduleGroupRepository,
+                medicationRecordRepository, medicationTimeRepository, medicationScheduleRepository, memberRepository);
+        order.verify(refreshTokenRepository).deleteByMemberId(1L);
+        order.verify(loginHistoryRepository).deleteByMemberId(1L);
+        order.verify(memberConsentRepository).deleteByMemberId(1L);
+        order.verify(sideEffectSideEffectRecordRepository).deleteByMemberId(1L);
+        order.verify(sideEffectRecordRepository).deleteByMemberId(1L);
+        order.verify(sideEffectRecentHideRepository).deleteByMemberId(1L);
+        order.verify(sideEffectRepository).deleteByMemberId(1L);
+        order.verify(scheduleGroupLinkRepository).deleteByMemberId(1L);
+        order.verify(medicationScheduleGroupRepository).deleteByMemberId(1L);
+        order.verify(medicationRecordRepository).deleteByScheduleIds(List.of(10L));
+        order.verify(medicationTimeRepository).deleteByScheduleIds(List.of(10L));
+        order.verify(medicationScheduleRepository).deleteByMemberId(1L);
+        order.verify(memberRepository).delete(member);
+
+        verify(notificationSettingsRepository).deleteByMember_MemberId(1L);
+        verify(hamaMemberDataService).deleteAllByMemberId(1L);
+        verify(sleepRecordRepository).deleteByMemberId(1L);
+        verify(moodDiaryRepository).deleteByMember_MemberId(1L);
+    }
+
+    @Test
+    @DisplayName("스케줄이 없으면 기록·시각 삭제를 건너뛴다")
+    void noSchedules() {
+        Member member = Member.builder().memberId(2L).loginId("user2@example.com").build();
+        when(memberRepository.findById(2L)).thenReturn(Optional.of(member));
+        when(medicationScheduleRepository.findIdsByMemberId(2L)).thenReturn(List.of());
+
+        service.purge(2L);
+
+        verify(medicationRecordRepository, never()).deleteByScheduleIds(any());
+        verify(medicationTimeRepository, never()).deleteByScheduleIds(any());
+        verify(memberRepository).delete(member);
+    }
+
+    @Test
+    @DisplayName("이미 없는 회원이면 false")
+    void alreadyDeleted() {
+        when(memberRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThat(service.purge(3L)).isFalse();
+        verify(refreshTokenRepository, never()).deleteByMemberId(any());
+    }
+}

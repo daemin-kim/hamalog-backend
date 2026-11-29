@@ -333,15 +333,8 @@ public class ResourceOwnershipAspect {
     private boolean checkMedicationScheduleOwnership(Long resourceId, String loginId, RequireResourceOwnership.OwnershipStrategy strategy) {
         switch (strategy) {
             case DIRECT:
-                // MedicationScheduleService uses memberId-based validation
-                // Need to get the schedule first to check ownership through member
-                try {
-                    var schedule = medicationScheduleService.getMedicationSchedule(resourceId);
-                    return resourceOwnershipValidator.isOwnerByMemberId(schedule.getMember().getMemberId(), loginId);
-                } catch (Exception e) {
-                    log.warn("Failed to validate schedule ownership for scheduleId={}: {}", resourceId, e.getMessage());
-                    return false;
-                }
+                // getMedicationSchedule() 은 이 애스펙트가 감싸는 메서드라 여기서 부르면 무한 재귀가 된다.
+                return medicationScheduleService.isOwnerOfSchedule(resourceId, loginId);
             case THROUGH_MEMBER:
                 return resourceOwnershipValidator.isOwnerByMemberId(resourceId, loginId);
             default:

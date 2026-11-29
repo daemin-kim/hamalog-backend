@@ -1,10 +1,17 @@
 package com.Hamalog.dto.medication.response;
 
+import com.Hamalog.domain.medication.DoseTally;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.util.List;
 
-@Schema(description = "복약 이행률 통계 응답")
+/**
+ * 기간별 복약 이행률 응답
+ *
+ * 복용 회차 상태 기준: 분모 = 시간이 지난 회차(TAKEN·TAKEN_LATE·SKIPPED·MISSED, 기록 없는 회차 포함),
+ * 분자 = TAKEN + TAKEN_LATE. 아직 예정 시각 + 2시간이 지나지 않은 회차와 미래 날짜는 분모에서 제외한다.
+ */
+@Schema(description = "복약 이행률 통계 응답 (회차 상태 기준, 활성 스케줄만)")
 public record MedicationAdherenceResponse(
         @Schema(description = "통계 기간 시작일", example = "2025-12-01")
         LocalDate startDate,
@@ -12,16 +19,16 @@ public record MedicationAdherenceResponse(
         @Schema(description = "통계 기간 종료일", example = "2025-12-31")
         LocalDate endDate,
 
-        @Schema(description = "총 예정된 복약 횟수", example = "90")
+        @Schema(description = "기간 내 시간이 지난 회차 수 (TAKEN·TAKEN_LATE·SKIPPED·MISSED)", example = "90")
         long totalScheduled,
 
-        @Schema(description = "실제 복용한 횟수", example = "82")
+        @Schema(description = "복용한 회차 수 (TAKEN + TAKEN_LATE)", example = "82")
         long totalTaken,
 
         @Schema(description = "복약 이행률 (%)", example = "91.1")
         double adherenceRate,
 
-        @Schema(description = "미복용 날짜 목록")
+        @Schema(description = "회차가 있었는데 하나도 복용하지 않은 날짜 목록 (scheduled > 0 && taken == 0)")
         List<LocalDate> missedDates,
 
         @Schema(description = "일별 복약 통계")
@@ -32,10 +39,10 @@ public record MedicationAdherenceResponse(
             @Schema(description = "날짜", example = "2025-12-15")
             LocalDate date,
 
-            @Schema(description = "예정된 복약 횟수", example = "3")
+            @Schema(description = "그날 시간이 지난 회차 수 (TAKEN·TAKEN_LATE·SKIPPED·MISSED)", example = "3")
             int scheduled,
 
-            @Schema(description = "복용한 횟수", example = "2")
+            @Schema(description = "그날 복용한 회차 수 (TAKEN + TAKEN_LATE)", example = "2")
             int taken,
 
             @Schema(description = "이행률 (%)", example = "66.7")
@@ -53,9 +60,7 @@ public record MedicationAdherenceResponse(
             List<LocalDate> missedDates,
             List<DailyAdherenceStat> dailyStats
     ) {
-        double rate = totalScheduled > 0
-                ? Math.round((double) totalTaken / totalScheduled * 1000) / 10.0
-                : 0.0;
+        double rate = DoseTally.percentage(totalTaken, totalScheduled);
         return new MedicationAdherenceResponse(
                 startDate, endDate, totalScheduled, totalTaken, rate, missedDates, dailyStats
         );

@@ -186,21 +186,15 @@ class ResourceOwnershipAspectTest {
             "id"
         );
         
-        // Mock the complex logic: get schedule first, then check member ownership
-        MedicationSchedule mockSchedule = mock(MedicationSchedule.class);
-        Member mockMember = mock(Member.class);
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getMemberId()).thenReturn(456L);
-        when(medicationScheduleService.getMedicationSchedule(123L)).thenReturn(mockSchedule);
-        when(resourceOwnershipValidator.isOwnerByMemberId(456L, "testUser")).thenReturn(true);
+        when(medicationScheduleService.isOwnerOfSchedule(123L, "testUser")).thenReturn(true);
         when(joinPoint.proceed()).thenReturn("success");
 
         // when
         resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation);
 
-        // then
-        verify(medicationScheduleService).getMedicationSchedule(123L);
-        verify(resourceOwnershipValidator).isOwnerByMemberId(456L, "testUser");
+        // then: 애스펙트가 감싸는 getMedicationSchedule() 을 다시 부르면 무한 재귀가 되므로 호출하면 안 된다
+        verify(medicationScheduleService).isOwnerOfSchedule(123L, "testUser");
+        verify(medicationScheduleService, never()).getMedicationSchedule(anyLong());
     }
 
     @Test
@@ -385,8 +379,8 @@ class ResourceOwnershipAspectTest {
     }
 
     @Test
-    @DisplayName("Should handle exception during medication schedule validation")
-    void checkResourceOwnership_ScheduleException_ReturnsFalse() throws Throwable {
+    @DisplayName("Should deny access when medication schedule is not owned or missing")
+    void checkResourceOwnership_ScheduleNotOwned_ThrowsForbidden() throws Throwable {
         // given
         setupAuthenticatedUser("testUser");
         when(joinPoint.getArgs()).thenReturn(new Object[]{123L, "test"});
@@ -395,7 +389,7 @@ class ResourceOwnershipAspectTest {
             "id"
         );
         
-        when(medicationScheduleService.getMedicationSchedule(123L)).thenThrow(new RuntimeException("Test exception"));
+        when(medicationScheduleService.isOwnerOfSchedule(123L, "testUser")).thenReturn(false);
 
         // when & then
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))

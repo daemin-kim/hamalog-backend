@@ -2,6 +2,8 @@
 
 > **Redis Stream을 활용하여 FCM 푸시 알림 발송을 비동기 처리하고, API 응답 시간에서 외부 API 호출을 분리하는 패턴**
 
+> 2026-11-29: 알림을 앱의 기기 로컬 알림으로 바꾸면서 서버 푸시(FCM)·Redis Stream 큐는 제거됨 (ADR-0007 Superseded). 이 문서는 당시 구현 기록이다.
+
 ---
 
 ## 📋 목차
@@ -1017,8 +1019,6 @@ void retryExhausted_shouldMoveToDlq() throws Exception {
 
 ## 📎 관련 문서
 
-- [ADR-0007: Redis Stream 메시지 큐](../internal/adr/0007-message-queue-redis-stream.md)
-- [MESSAGE-QUEUE-PATTERNS.md](../internal/patterns/MESSAGE-QUEUE-PATTERNS.md)
-- [MessageQueueService.java](../../src/main/java/com/Hamalog/service/queue/MessageQueueService.java)
-- [NotificationConsumerService.java](../../src/main/java/com/Hamalog/service/queue/NotificationConsumerService.java)
+- [ADR-0007: Redis Stream 메시지 큐](../internal/adr/0007-message-queue-redis-stream.md) (Superseded, 2026-11-29)
+- 큐 패턴 문서와 소스(`service/queue/`)는 2026-11-29 제거됨. 당시 코드는 git 이력에서 확인
 

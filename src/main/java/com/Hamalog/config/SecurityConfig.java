@@ -1,6 +1,7 @@
 package com.Hamalog.config;
 
 import com.Hamalog.security.CustomUserDetailsService;
+import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.filter.BotProtectionFilter;
 import com.Hamalog.security.filter.CsrfValidationFilter;
 import com.Hamalog.security.filter.RateLimitingFilter;
@@ -10,7 +11,6 @@ import com.Hamalog.security.jwt.JwtAuthenticationFilter;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.Hamalog.service.oauth2.KakaoOAuth2UserService;
-import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -114,13 +115,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> {
                     // 기본 공개 엔드포인트
                     auth.requestMatchers(
-                            "/auth/login", "/auth/signup", "/auth/refresh",
+                            "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
                             "/error",
                             "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
                             "/api/auth/kakao/callback",
-                            "/actuator/health",
-                            // 벤치마크 API는 BenchmarkApiSecurityFilter에서 API Key로 인증
-                            "/api/v1/benchmark/**"
+                            "/actuator/health"
                     ).permitAll();
 
                     // Swagger UI는 프로덕션이 아닌 환경에서만 허용
@@ -143,11 +142,17 @@ public class SecurityConfig {
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, authException) -> {
-                            // API 요청에 대해 401 JSON 응답 반환 (OAuth2 리다이렉트 방지)
-                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setContentType("application/json;charset=UTF-8");
-                            response.getWriter().write("{\"error\":\"Unauthorized\",\"message\":\"JWT 토큰이 필요합니다.\"}");
+                            // API 요청에 대해 401 JSON 응답 반환 (OAuth2 리다이렉트 방지).
+                            // 토큰이 왔는데 인증이 안 됐다면 만료·위조 → 앱은 refresh 후 재시도한다.
+                            String authHeader = request.getHeader("Authorization");
+                            boolean hasToken = authHeader != null && authHeader.startsWith("Bearer ");
+                            SecurityErrorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED,
+                                    hasToken ? "INVALID_TOKEN" : "UNAUTHORIZED",
+                                    hasToken ? "유효하지 않거나 만료된 토큰입니다." : "인증이 필요합니다.");
                         })
+                        .accessDeniedHandler((request, response, deniedException) ->
+                                SecurityErrorResponseWriter.write(request, response, HttpStatus.FORBIDDEN,
+                                        "FORBIDDEN", "접근 권한이 없습니다."))
                 )
                 // BotProtectionFilter를 가장 먼저 실행하여 악성 봇 요청을 조기에 차단
                 .addFilterBefore(botProtectionFilter, UsernamePasswordAuthenticationFilter.class)
@@ -207,7 +212,8 @@ public class SecurityConfig {
         config.addAllowedHeader("Accept");
         config.addAllowedHeader("X-Requested-With");
         config.addAllowedHeader("X-CSRF-TOKEN");  // CSRF 토큰 헤더 (SPA 필수)
-        config.addAllowedHeader("X-FCM-Token");   // FCM 토큰 비활성화 헤더
+        config.addAllowedHeader("Idempotency-Key"); // 하마씨 아이템 구매 멱등 키
+        config.addAllowedHeader("X-Client");      // 앱 식별 (로그인한 기기 이름, 예: hamalog-app/1.0 (iOS))
 
         // ✅ 필요한 HTTP 메서드만 허용
         config.addAllowedMethod("GET");

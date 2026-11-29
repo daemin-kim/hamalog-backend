@@ -3,7 +3,6 @@ package com.Hamalog.service.sideEffect;
 import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
 import com.Hamalog.logging.StructuredLogger;
 import com.Hamalog.logging.events.BusinessEvent;
-import com.Hamalog.service.notification.FcmPushService;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -17,7 +16,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 부작용 기록 이벤트 핸들러
- * 캐시 갱신(동기)과 심각도 분석/알림(비동기)를 분리하여 처리
+ * 비즈니스 로깅·심각도 기록·약물별 통계 집계를 비동기로 처리
+ * (최근 증상 Redis 캐시는 제거되어 캐시 무효화 리스너도 없앰 - RecentSideEffectService 참고)
  */
 @Component
 @RequiredArgsConstructor
@@ -26,31 +26,6 @@ public class SideEffectEventHandler {
 
     private final RedisTemplate<String, Object> redisTemplate;
     private final StructuredLogger structuredLogger;
-    private final FcmPushService fcmPushService;
-
-    /**
-     * 부작용 기록 생성 시 캐시 갱신 (동기 처리)
-     */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handleCacheUpdate(SideEffectRecordCreated event) {
-        log.debug("Updating caches for SideEffectRecordCreated: {}", event.getSideEffectRecordId());
-
-        try {
-            // 최근 부작용 캐시 갱신
-            String recentKey = "recent_side_effects:" + event.getMemberId();
-            redisTemplate.delete(recentKey);
-
-            // 부작용 목록 캐시 무효화
-            String listKey = "side_effect_list:" + event.getMemberId();
-            redisTemplate.delete(listKey);
-
-            log.debug("Updated side effect caches for memberId: {}", event.getMemberId());
-
-        } catch (Exception e) {
-            log.error("Failed to update caches for SideEffectRecordCreated: {}",
-                    event.getSideEffectRecordId(), e);
-        }
-    }
 
     /**
      * 부작용 기록 생성 시 비즈니스 로깅 및 심각도 분석 (비동기)
@@ -84,22 +59,10 @@ public class SideEffectEventHandler {
 
             structuredLogger.business(businessEvent);
 
-            // 심각한 부작용(degree >= 3) 발생 시 알림
+            // 심각한 부작용(degree >= 3) 기록
             if (event.hasSevereSideEffect()) {
                 log.warn("Severe side effect recorded for memberId: {}, maxDegree: {}",
                         event.getMemberId(), event.getMaxDegree());
-
-                // 심각한 부작용 알림 발송
-                String severeSideEffectName = event.getSideEffects().stream()
-                        .filter(s -> s.degree() >= 3)
-                        .map(s -> s.name())
-                        .findFirst()
-                        .orElse("알 수 없음");
-                fcmPushService.sendSevereSideEffectAlert(
-                        event.getMemberId(), severeSideEffectName, event.getMaxDegree());
-
-                // 의료진 상담 권유 메시지 발송
-                fcmPushService.sendMedicalConsultationReminder(event.getMemberId());
             }
 
             // 복약 스케줄과 연계된 부작용인 경우 통계 집계

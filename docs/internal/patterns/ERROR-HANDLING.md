@@ -367,9 +367,7 @@ public enum ErrorCode {
 
     // Notification 관련 (새로 추가)
     NOTIFICATION_NOT_FOUND("NOTIFICATION_NOT_FOUND", "알림을 찾을 수 없습니다."),
-    NOTIFICATION_ALREADY_READ("NOTIFICATION_ALREADY_READ", "이미 읽은 알림입니다."),
-    FCM_TOKEN_INVALID("FCM_TOKEN_INVALID", "유효하지 않은 FCM 토큰입니다."),
-    PUSH_SEND_FAILED("PUSH_SEND_FAILED", "푸시 알림 전송에 실패했습니다.");
+    NOTIFICATION_ALREADY_READ("NOTIFICATION_ALREADY_READ", "이미 읽은 알림입니다.");
     
     // ...
 }

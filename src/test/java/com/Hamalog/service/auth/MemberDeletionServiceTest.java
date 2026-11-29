@@ -11,11 +11,7 @@ import com.Hamalog.domain.events.member.MemberDeletedEvent;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.repository.diary.MoodDiaryRepository;
-import com.Hamalog.repository.medication.MedicationRecordRepository;
-import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
-import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -38,19 +34,10 @@ class MemberDeletionServiceTest {
     private MemberRepository memberRepository;
 
     @Mock
-    private MedicationScheduleRepository medicationScheduleRepository;
-
-    @Mock
-    private MedicationRecordRepository medicationRecordRepository;
-
-    @Mock
-    private SideEffectRecordRepository sideEffectRecordRepository;
-
-    @Mock
-    private MoodDiaryRepository moodDiaryRepository;
-
-    @Mock
     private AuthenticationService authenticationService;
+
+    @Mock
+    private LoginSessionService loginSessionService;
 
     @Mock
     private MemberCacheService memberCacheService;
@@ -100,6 +87,8 @@ class MemberDeletionServiceTest {
             verify(memberCacheService).evictByMemberId(testMember.getMemberId());
             verify(memberRepository, never()).delete(testMember);
             verify(eventPublisher).publishEvent(any(MemberDeletedEvent.class));
+            // 탈퇴를 접수하면 모든 기기에서 로그아웃
+            verify(loginSessionService).endAllSessions(testMember.getMemberId());
             assertThat(testMember.isDeletionScheduled()).isTrue();
         }
 

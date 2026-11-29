@@ -16,14 +16,14 @@ public record DailyDoseResponse(
         LocalDate date,
 
         @Schema(description = "그날 회차 요약")
-        Summary summary,
+        DoseSummary summary,
 
         @ArraySchema(arraySchema = @Schema(
                 description = "시간대별 회차. MORNING, LUNCH, EVENING 순서로 항상 3개이며 회차가 없으면 doses 가 빈 배열"))
         List<SlotDoses> slots
 ) {
     @Schema(description = "하루 회차 요약")
-    public record Summary(
+    public record DoseSummary(
             @Schema(description = "그날 전체 회차 수 (UPCOMING·DUE 포함)", example = "6")
             int scheduled,
 
@@ -39,8 +39,8 @@ public record DailyDoseResponse(
             @Schema(description = "이행률 (%) = taken / (taken + skipped + missed), 분모 0 이면 0.0", example = "80.0")
             double rate
     ) {
-        public static Summary from(DoseTally tally) {
-            return new Summary(tally.scheduled(), tally.takenTotal(), tally.skipped(), tally.missed(), tally.rate());
+        public static DoseSummary from(DoseTally tally) {
+            return new DoseSummary(tally.scheduled(), tally.takenTotal(), tally.skipped(), tally.missed(), tally.rate());
         }
     }
 
@@ -72,6 +72,6 @@ public record DailyDoseResponse(
                                 takenCounts.getOrDefault(dose.schedule().getMedicationScheduleId(), 0L)))
                         .toList()))
                 .toList();
-        return new DailyDoseResponse(date, Summary.from(DoseTally.of(doses)), slots);
+        return new DailyDoseResponse(date, DoseSummary.from(DoseTally.of(doses)), slots);
     }
 }

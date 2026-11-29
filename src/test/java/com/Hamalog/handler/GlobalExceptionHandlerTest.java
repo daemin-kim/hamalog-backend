@@ -30,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -39,6 +40,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -120,6 +122,20 @@ class GlobalExceptionHandlerTest {
             // then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
             assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.MEMBER_NOT_FOUND.getCode());
+        }
+
+        @Test
+        @DisplayName("없는 경로(NoResourceFoundException, 제거된 API 포함)는 500 이 아니라 404")
+        void handleNoResourceFoundException() {
+            // given
+            NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.POST, "notification/token");
+
+            // when
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleNoHandlerFound(exception, request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody().getCode()).isEqualTo("RESOURCE_NOT_FOUND");
         }
     }
 

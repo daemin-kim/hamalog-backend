@@ -41,6 +41,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 전역 예외 처리기
@@ -255,9 +256,10 @@ public class GlobalExceptionHandler {
                 "METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다", "METHOD_ERROR");
     }
 
-    @ExceptionHandler(NoHandlerFoundException.class)
+    // 없는 경로 (Spring 6.1+ 는 정적 리소스 핸들러가 NoResourceFoundException 을 던진다 — 제거된 API 포함 404)
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ErrorResponse> handleNoHandlerFound(
-            NoHandlerFoundException ex, HttpServletRequest request) {
+            Exception ex, HttpServletRequest request) {
         String sanitizedPath = inputValidationUtil.sanitizeForLog(request.getRequestURI());
 
         log.info("리소스를 찾을 수 없음: {}", sanitizedPath);

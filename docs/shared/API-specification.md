@@ -56,7 +56,7 @@
 | **401** | 인증 실패 | 유효하지 않은 토큰 또는 자격 증명 |
 | **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
-| **409** | 중복 리소스 | 회원가입 중복 등 |
+| **409** | 중복 리소스 | 회원가입 중복, 같은 복용 회차 중복 기록 등 |
 | **500** | 서버 에러 | 서버 내부 문제 |
 
 ---
@@ -265,7 +265,10 @@ formData.append('image', imageFile); // 선택
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 수정 | `/medication-time/{time-id}` | `PUT` | - |
-| 삭제 | `/medication-time/{time-id}` | `DELETE` | 204 No Content |
+| 삭제 | `/medication-time/{time-id}` | `DELETE` | 204 No Content, soft delete (아래 참고) |
+
+- 삭제는 **soft delete** 입니다. 삭제 시각 이후 예정 회차는 더 이상 만들어지지 않고, 삭제 전 회차와 그 복약 기록·통계는 그대로 남습니다.
+- 삭제된 시간은 목록·단건 조회·수정·재삭제에서 404 입니다.
 
 **알림 시간 생성/수정 요청**
 
@@ -293,26 +296,61 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- | --- |
 | 목록 조회 | `/medication-record/list/{schedule-id}` | `GET` | 특정 스케줄의 기록 |
 | 상세 조회 | `/medication-record/{id}` | `GET` | - |
-| 생성 | `/medication-record` | `POST` | - |
+| 생성 | `/medication-record` | `POST` | 같은 회차 중복 시 409 |
 | 수정 | `/medication-record/{id}` | `PUT` | - |
 | 삭제 | `/medication-record/{id}` | `DELETE` | 204 No Content |
-| 일괄 생성 | `/medication-record/batch` | `POST` | 최대 100개 |
+| 일괄 생성 | `/medication-record/batch` | `POST` | 최대 100개, 같은 회차 중복 시 409 |
 | 일괄 수정 | `/medication-record/batch` | `PUT` | 최대 100개 |
+
+> 💡 앱의 복용 체크는 아래 **복용 회차 API (`/medication-doses`)** 사용을 권장합니다. 이 API 는 하위 호환을 위해 유지됩니다.
 
 **복약 기록 데이터 구조**
 
-**생성/수정 요청**
+복약 기록은 **복용 회차** = (복약 시간 `medicationTimeId`, 회차 날짜 `scheduledDate`) 에 대한 기록이며, 회차당 1건만 저장됩니다.
+회차 날짜는 **04:00 ~ 다음날 04:00 기준의 논리적 날짜**입니다 (예: 11-30 01:00 복용 회차의 `scheduledDate` 는 11-29).
+
+**생성 요청**
 
 ```json
 {
   "medicationScheduleId": 101,
   "medicationTimeId": 2,
   "isTakeMedication": true,
+  "realTakeTime": "2025-08-11T20:00:15",
+  "scheduledDate": "2025-08-11"
+}
+```
+
+- `scheduledDate` (선택): 생략하면 `realTakeTime` 의 논리적 날짜, 그것도 없으면 오늘.
+- 미래 `scheduledDate`(오늘 이후)·미래 `realTakeTime` 은 400.
+- 같은 `medicationTimeId` + `scheduledDate` 기록이 이미 있으면 **409 `DUPLICATE_MEDICATION_RECORD`** (덮어쓰려면 `PUT /medication-record/{id}` 또는 `PUT /medication-doses/...`).
+- 삭제된 복약 시간은 삭제 전에 예정됐던 회차만 기록할 수 있습니다 (이후 회차는 404).
+
+**수정 요청** (`scheduledDate` 는 바뀌지 않음)
+
+```json
+{
+  "isTakeMedication": true,
   "realTakeTime": "2025-08-11T20:00:15"
 }
 ```
 
-**배치 생성 요청**
+**응답**
+
+```json
+{
+  "medicationRecordId": 503,
+  "medicationScheduleId": 101,
+  "medicationTimeId": 2,
+  "isTakeMedication": true,
+  "realTakeTime": "2025-08-11T20:00:15",
+  "scheduledDate": "2025-08-11"
+}
+```
+
+> V6 마이그레이션 이전 기록 중 `realTakeTime` 이 없던 것(미복용)은 날짜를 알 수 없어 `scheduledDate: null` 이며, 회차·통계 계산에서 제외됩니다.
+
+**배치 생성 요청** (단건 생성과 같은 검증, 하나라도 실패하면 전체 취소)
 
 ```json
 {
@@ -321,7 +359,8 @@ formData.append('image', imageFile); // 선택
       "medicationScheduleId": 1,
       "medicationTimeId": 1,
       "isTakeMedication": true,
-      "realTakeTime": "2025-12-23T09:00:00"
+      "realTakeTime": "2025-12-23T09:00:00",
+      "scheduledDate": "2025-12-23"
     }
   ]
 }
@@ -341,12 +380,152 @@ formData.append('image', imageFile); // 선택
 
 ---
 
+**복용 회차 API (`/medication-doses`)**
+
+홈 화면의 "오늘 먹어야 할 약" 목록과 체크를 위한 API 입니다. 회원은 JWT 토큰으로 식별하므로 경로에 회원 ID 가 없습니다.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 하루 회차 조회 | `/medication-doses?date={yyyy-MM-dd}` | `GET` | `date` 생략 시 오늘 |
+| 회차 기록 (upsert) | `/medication-doses/{schedule-id}/{time-id}/{date}` | `PUT` | 같은 회차 여러 번 → 1건 |
+| 회차 기록 취소 | `/medication-doses/{schedule-id}/{time-id}/{date}` | `DELETE` | 204, 기록 없어도 204 |
+| 일괄 기록 | `/medication-doses/batch` | `POST` | 전체 복약 완료, 최대 100개 |
+
+**회차와 날짜 규칙**
+
+- **회차(dose)** = (스케줄, 복용 시각, 날짜) 1개. 서버가 스케줄·복용 시각으로 계산하며 따로 만들 필요가 없습니다.
+- **하루(논리적 날짜 D)** = `[D 04:00, D+1 04:00)`. 04:00 이전 복용 시각은 **전날 저녁** 회차입니다.
+  예) 01:00 복용 시각의 11-29 회차는 `plannedAt: "2026-11-30T01:00:00"`, `slot: EVENING`, 기록의 `scheduledDate` 는 `2026-11-29`.
+  `date` 를 생략하면 오늘(새벽 04:00 전이면 전날)입니다.
+- 포함 대상: 활성 스케줄 && `startOfAd ≤ date ≤ startOfAd + prescriptionDays − 1`. 삭제된 복용 시각은 삭제 전에 예정됐던 회차만 포함.
+- **시간대(slot)**: `MORNING` 04:00–10:59 / `LUNCH` 11:00–16:59 / `EVENING` 17:00–03:59. 응답의 `slots` 는 항상 이 순서로 3개이며 회차가 없으면 `doses: []`.
+- slot 안 정렬: `plannedAt` 오름차순 → 같은 시각이면 약 이름순.
+
+**회차 상태 (서버 계산, 저장되는 값은 복용/안 먹음과 복용 시각뿐)**
+
+| **상태** | **정의** | **이행률** |
+| --- | --- | --- |
+| `UPCOMING` | 예정 시각 전, 기록 없음 | 분모 제외 |
+| `DUE` | 예정 시각 ~ 예정 + 2시간, 기록 없음 | 분모 제외 |
+| `TAKEN` | 복용 기록, `takenAt` ≤ 예정 + 2시간 (미리 먹은 경우 포함) | 분모·분자 |
+| `TAKEN_LATE` | 복용 기록, `takenAt` > 예정 + 2시간 | 분모·분자 |
+| `SKIPPED` | "안 먹음" 기록 | 분모 |
+| `MISSED` | 기록 없이 예정 + 2시간 경과 (지난 날짜는 전부) | 분모 |
+
+- 경계값: 정확히 예정 + 2시간은 아직 `DUE`, 그 시각의 복용은 `TAKEN`. 2시간은 서버 설정값 `hamalog.medication.dose-grace-period` (기본 `2h`).
+- 이행률 `rate` = (TAKEN + TAKEN_LATE) / (TAKEN + TAKEN_LATE + SKIPPED + MISSED) × 100, 소수 첫째 자리, 분모 0 이면 `0.0`.
+
+**하루 회차 조회 응답** (`GET /medication-doses?date=2026-11-29`, 현재 12:00 기준)
+
+```json
+{
+  "date": "2026-11-29",
+  "summary": { "scheduled": 4, "taken": 1, "skipped": 0, "missed": 1, "rate": 50.0 },
+  "slots": [
+    {
+      "slot": "MORNING",
+      "doses": [
+        {
+          "scheduleId": 102, "timeId": 21, "name": "비타민", "memo": null, "hasImage": false,
+          "plannedAt": "2026-11-29T09:00:00", "status": "MISSED",
+          "recordId": null, "takenAt": null, "takenCount": 9, "totalCount": 90
+        },
+        {
+          "scheduleId": 101, "timeId": 2, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
+          "plannedAt": "2026-11-29T09:00:00", "status": "TAKEN",
+          "recordId": 503, "takenAt": "2026-11-29T09:10:00", "takenCount": 12, "totalCount": 28
+        }
+      ]
+    },
+    { "slot": "LUNCH", "doses": [] },
+    {
+      "slot": "EVENING",
+      "doses": [
+        {
+          "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
+          "plannedAt": "2026-11-29T21:00:00", "status": "UPCOMING",
+          "recordId": null, "takenAt": null, "takenCount": 12, "totalCount": 28
+        },
+        {
+          "scheduleId": 103, "timeId": 7, "name": "수면제", "memo": null, "hasImage": false,
+          "plannedAt": "2026-11-30T01:00:00", "status": "UPCOMING",
+          "recordId": null, "takenAt": null, "takenCount": 0, "totalCount": 14
+        }
+      ]
+    }
+  ]
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `summary.scheduled` | 그날 전체 회차 수 (UPCOMING·DUE 포함, "1/4" 표시용) |
+| `summary.taken` | TAKEN + TAKEN_LATE |
+| `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
+| `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |
+| `plannedAt` | 예정 일시 (04:00 이전 시각은 다음 날짜) |
+| `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
+| `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지) |
+| `totalCount` | 처방 전체 회차 수 = 처방 일수 × 복용 시각 수 (삭제된 시각은 삭제 전 회차만) |
+
+**회차 기록 요청** (`PUT /medication-doses/101/2/2026-11-29`)
+
+```json
+{ "status": "TAKEN", "takenAt": "2026-11-29T09:10:00" }
+```
+
+- `status`: `TAKEN` 또는 `SKIPPED` (그 외 값은 400).
+- `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
+- 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
+- 기록 가능 날짜: 복약 기간 안에서 **오늘 ~ 7일 전**. 그 밖(미래·8일 이상 전·기간 밖)은 400 `INVALID_DOSE_DATE`. 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다.
+- 다른 회원의 스케줄은 403, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
+- 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개.
+
+**일괄 기록 요청** (`POST /medication-doses/batch`)
+
+```json
+{
+  "date": "2026-11-29",
+  "doses": [
+    { "scheduleId": 101, "timeId": 2 },
+    { "scheduleId": 102, "timeId": 21 }
+  ],
+  "takenAt": "PLANNED"
+}
+```
+
+- 모든 회차를 `TAKEN` 으로 기록합니다. `takenAt: "PLANNED"` 면 각 회차의 예정 시각(아직 오지 않은 회차는 현재 시각), 생략하면 현재 시각.
+- 검증은 단건 기록과 같고, 하나라도 실패하면 전체가 취소됩니다.
+- 응답: 기록 후 그날의 **하루 회차 조회 응답** 전체.
+
+---
+
 **복약 통계 API (`/medication-stats`)**
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 이행률 조회 | `/medication-stats/{member-id}/adherence` | `GET` | 기간별 통계 |
 | 현황 요약 | `/medication-stats/{member-id}/summary` | `GET` | 오늘/주간/월간 |
+
+**집계 기준 (회차 상태 기준, 활성 스케줄만)**
+
+복약 기록이 아니라 위 **복용 회차**를 기준으로 셉니다. 기록이 없는 지난 회차(MISSED)와 안 먹음(SKIPPED)도 분모에 들어가므로 이행률은 100% 를 넘지 않습니다.
+
+- 분모 = 시간이 지난 회차 = TAKEN + TAKEN_LATE + SKIPPED + MISSED (UPCOMING·DUE·미래 날짜 제외)
+- 분자 = TAKEN + TAKEN_LATE
+
+| **필드** | **의미** |
+| --- | --- |
+| `adherence.totalScheduled` / `totalTaken` | 기간 내 분모 / 분자 |
+| `adherence.dailyStats[].scheduled` / `taken` | 그날의 분모 / 분자 (미래 날짜는 0) |
+| `adherence.missedDates` | 분모 > 0 인데 분자 = 0 인 날짜 |
+| `summary.totalActiveSchedules` | 활성 스케줄 수 |
+| `summary.todayScheduled` | 오늘 **전체** 회차 수 (아직 시간이 안 된 회차 포함, "3/5" 표시용) |
+| `summary.todayTaken` | 오늘 복용 회차 수 (TAKEN + TAKEN_LATE) |
+| `summary.todayAdherenceRate` | 오늘 이행률 (분모는 시간이 지난 회차) |
+| `summary.weeklyAdherenceRate` / `monthlyAdherenceRate` | 이번 주(월요일~오늘) / 이번 달(1일~오늘) 이행률 |
+| `summary.scheduleSummaries[].totalRecords` | 복약 시작일 ~ 오늘 시간이 지난 회차 수 (기록 없는 회차 포함) |
+| `summary.scheduleSummaries[].takenCount` | 그중 복용한 회차 수 |
 
 **복약 통계 데이터 구조**
 
@@ -371,12 +550,14 @@ formData.append('image', imageFile); // 선택
   "totalActiveSchedules": 5,
   "todayScheduled": 12,
   "todayTaken": 8,
-  "todayAdherenceRate": 66.7,
+  "todayAdherenceRate": 88.9,
   "weeklyAdherenceRate": 85.5,
   "monthlyAdherenceRate": 91.2,
   "scheduleSummaries": [...]
 }
 ```
+
+> 예시: 오늘 회차 12개 중 시간이 지난 9개에서 8개 복용 → `todayTaken: 8`, `todayAdherenceRate: 88.9` (남은 3개는 아직 UPCOMING/DUE).
 
 ---
 
@@ -714,6 +895,9 @@ formData.append('image', imageFile); // 선택
 | `SCHEDULE_NOT_FOUND` | 복약 스케줄을 찾을 수 없습니다. | 404 |
 | `RECORD_NOT_FOUND` | 복약 기록을 찾을 수 없습니다. | 404 |
 | `TIME_NOT_FOUND` | 복약 시간 정보를 찾을 수 없습니다. | 404 |
+| `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
+| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘부터 7일 전까지만 기록할 수 있습니다. | 400 |
+| `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
 
 **마음 일기 관련**
 

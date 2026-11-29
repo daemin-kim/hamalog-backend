@@ -1,5 +1,7 @@
 package com.Hamalog.e2e;
 
+import java.time.LocalDateTime;
+import com.Hamalog.domain.member.MemberConsent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -130,6 +132,66 @@ class TermsConsentE2ETest extends BaseE2ETest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.violations.password")
                         .value("비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요."));
+    }
+
+    @Nested
+    @DisplayName("v1 약관에 동의한 회원의 재동의 (D42: 건강 정보 처리 추가)")
+    class ReConsentFromV1 {
+
+        private Long v1MemberId;
+        private LocalDateTime v1AgreedAt;
+
+        private void makeV1Member() {
+            v1MemberId = testMember.getMemberId();
+            v1AgreedAt = LocalDateTime.of(2026, 1, 1, 9, 0);
+            memberConsentRepository.findByMember_MemberId(v1MemberId).ifPresent(memberConsentRepository::delete);
+            memberConsentRepository.flush();
+            MemberConsent v1 = new MemberConsent(testMember, "v1", v1AgreedAt);
+            v1.agreeRequiredTerms("v1", java.util.List.of("ageOver14", "termsOfService", "privacyPolicy"), v1AgreedAt);
+            memberConsentRepository.saveAndFlush(v1);
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("missingConsents = [sensitiveInfo] 이고, 그 항목만 보내 재동의하면 기존 항목의 동의 시각은 그대로")
+        void reConsentOnlyMissingItem() throws Exception {
+            makeV1Member();
+            loginAsTestMember();
+
+            mockMvc.perform(get("/member/profile").header("Authorization", bearerToken()))
+                    .andExpect(jsonPath("$.termsConsentRequired").value(true))
+                    .andExpect(jsonPath("$.currentTermsVersion").value("v2"))
+                    .andExpect(jsonPath("$.missingConsents[0]").value("sensitiveInfo"))
+                    .andExpect(jsonPath("$.missingConsents.length()").value(1));
+
+            mockMvc.perform(post("/member/terms")
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(agreements("{\"sensitiveInfo\":true}", null, "v2")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.termsConsentRequired").value(false))
+                    .andExpect(jsonPath("$.missingConsents.length()").value(0));
+
+            MemberConsent after = memberConsentRepository.findByMember_MemberId(v1MemberId).orElseThrow();
+            assertThat(after.getTermsOfServiceAgreedAt()).isEqualTo(v1AgreedAt);
+            assertThat(after.getPrivacyPolicyAgreedAt()).isEqualTo(v1AgreedAt);
+            assertThat(after.getSensitiveInfoAgreedAt()).isAfter(v1AgreedAt);
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("빠진 항목(sensitiveInfo)에 동의하지 않으면 400")
+        void reConsentWithoutMissingItemRejected() throws Exception {
+            makeV1Member();
+            loginAsTestMember();
+
+            mockMvc.perform(post("/member/terms")
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(agreements("{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true}", null, "v2")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("TERMS_REQUIRED_NOT_AGREED"));
+        }
     }
 
     @Nested

@@ -44,6 +44,16 @@ public class MemberConsent {
     private LocalDateTime termsAgreedAt;
 
     /** (선택) 야간(21시 이후) 알림 수신 동의 시각 */
+    /** 필수 항목별 동의 시각 — 사용자가 실제로 체크한 시점만 남긴다 (재동의 때 빠진 항목만 갱신) */
+    @Column(name = "age_over14_agreed_at")
+    private LocalDateTime ageOver14AgreedAt;
+
+    @Column(name = "terms_of_service_agreed_at")
+    private LocalDateTime termsOfServiceAgreedAt;
+
+    @Column(name = "privacy_policy_agreed_at")
+    private LocalDateTime privacyPolicyAgreedAt;
+
     /** 건강 정보(민감정보) 처리 동의 시각 — 일반 수집·이용 동의와 별도로 남긴다 (개인정보보호법 제23조) */
     @Column(name = "sensitive_info_agreed_at")
     private LocalDateTime sensitiveInfoAgreedAt;
@@ -76,17 +86,24 @@ public class MemberConsent {
         this.member = member;
         this.termsVersion = termsVersion;
         this.termsAgreedAt = agreedAt;
-        this.sensitiveInfoAgreedAt = agreedAt;
         this.createdAt = agreedAt;
     }
 
     /**
      * 필수 약관에 (다시) 동의한다. 약관 개정 후 재동의하면 버전과 시각을 새로 남긴다.
      */
-    public void agreeRequiredTerms(String termsVersion, LocalDateTime agreedAt) {
+    public void agreeRequiredTerms(String termsVersion, java.util.Collection<String> agreedItems, LocalDateTime agreedAt) {
         this.termsVersion = termsVersion;
         this.termsAgreedAt = agreedAt;
-        this.sensitiveInfoAgreedAt = agreedAt;
+        for (String item : agreedItems) {
+            switch (item) {
+                case "ageOver14" -> this.ageOver14AgreedAt = agreedAt;
+                case "termsOfService" -> this.termsOfServiceAgreedAt = agreedAt;
+                case "privacyPolicy" -> this.privacyPolicyAgreedAt = agreedAt;
+                case "sensitiveInfo" -> this.sensitiveInfoAgreedAt = agreedAt;
+                default -> throw new IllegalArgumentException("알 수 없는 필수 약관 항목: " + item);
+            }
+        }
         this.updatedAt = agreedAt;
     }
 

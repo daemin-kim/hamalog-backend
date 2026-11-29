@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Size;
  */
 @Schema(description = "약관 동의")
 public record TermsAgreementRequest(
-        @Schema(description = "필수 약관 4개. 모두 true 여야 한다", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "필수 약관. 가입 때는 4개 모두 true, 재동의 때는 missingConsents 항목만 true 로 보내면 된다 (나머지는 생략 가능, 보내도 기존 동의 시각을 유지)", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "{terms.required.notNull}")
         @Valid
         RequiredTerms required,
@@ -32,23 +32,32 @@ public record TermsAgreementRequest(
     public record RequiredTerms(
             @Schema(description = "(필수) 만 14세 이상입니다", example = "true")
             @AssertTrue(message = "{terms.ageOver14.assertTrue}")
-            boolean ageOver14,
+            Boolean ageOver14,
 
             @Schema(description = "(필수) 서비스 이용약관 동의", example = "true")
             @AssertTrue(message = "{terms.termsOfService.assertTrue}")
-            boolean termsOfService,
+            Boolean termsOfService,
 
             @Schema(description = "(필수) 개인정보 수집·이용 동의", example = "true")
             @AssertTrue(message = "{terms.privacyPolicy.assertTrue}")
-            boolean privacyPolicy,
+            Boolean privacyPolicy,
 
             @Schema(description = "(필수) 건강 정보(민감정보) 처리 동의 — 개인정보보호법 제23조, 일반 수집·이용 동의와 별도",
                     example = "true")
             @AssertTrue(message = "{terms.sensitiveInfo.assertTrue}")
-            boolean sensitiveInfo
+            Boolean sensitiveInfo
     ) {
-        public boolean allAgreed() {
-            return ageOver14 && termsOfService && privacyPolicy && sensitiveInfo;
+        /**
+         * 항목 이름(TermsRevisions 와 같음)으로 동의 여부. 보내지 않은 항목은 null.
+         */
+        public Boolean valueOf(String item) {
+            return switch (item) {
+                case "ageOver14" -> ageOver14;
+                case "termsOfService" -> termsOfService;
+                case "privacyPolicy" -> privacyPolicy;
+                case "sensitiveInfo" -> sensitiveInfo;
+                default -> throw new IllegalArgumentException("알 수 없는 필수 약관 항목: " + item);
+            };
         }
     }
 

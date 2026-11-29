@@ -65,6 +65,10 @@ public record DailyDoseResponse(
                     example = "MORNING")
             DoseSlot slot,
 
+            @Schema(description = "이 시간대 회차 요약 (위 summary 와 같은 규칙 - 시간대 카드 진행 '아침 1/2' 용, "
+                    + "기록하지 않은 등록 전 회차는 scheduled 에서 빠짐, UX D44·QA-027)")
+            DoseSummary summary,
+
             @Schema(description = "회차 목록")
             List<DoseResponse> doses
     ) {
@@ -81,14 +85,18 @@ public record DailyDoseResponse(
     public static DailyDoseResponse of(LocalDate date, List<MedicationDose> doses, Map<Long, ScheduleDoseProgress> progress,
                                        Map<Long, ScheduleGroupProjection> groups) {
         List<SlotDoses> slots = Arrays.stream(DoseSlot.values())
-                .map(slot -> new SlotDoses(slot, doses.stream()
-                        .filter(dose -> dose.slot() == slot)
-                        .sorted(MedicationDose.DISPLAY_ORDER)
-                        .map(dose -> DoseResponse.from(
-                                dose,
-                                progress.get(dose.schedule().getMedicationScheduleId()),
-                                groups.get(dose.schedule().getMedicationScheduleId())))
-                        .toList()))
+                .map(slot -> {
+                    List<MedicationDose> slotDoses = doses.stream()
+                            .filter(dose -> dose.slot() == slot)
+                            .sorted(MedicationDose.DISPLAY_ORDER)
+                            .toList();
+                    return new SlotDoses(slot, DoseSummary.of(slotDoses), slotDoses.stream()
+                            .map(dose -> DoseResponse.from(
+                                    dose,
+                                    progress.get(dose.schedule().getMedicationScheduleId()),
+                                    groups.get(dose.schedule().getMedicationScheduleId())))
+                            .toList());
+                })
                 .toList();
         return new DailyDoseResponse(date, DoseSummary.of(doses), slots, null);
     }

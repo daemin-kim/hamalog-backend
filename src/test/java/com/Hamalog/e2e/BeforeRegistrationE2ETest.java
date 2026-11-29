@@ -32,6 +32,10 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(daily.at("/summary/scheduled").asInt()).isEqualTo(1);
         assertThat(daily.at("/summary/missed").asInt()).isZero();
         assertThat(daily.at("/summary/beforeRegistration").asInt()).isEqualTo(1);
+        // 시간대 카드 진행도 summary 와 같은 규칙 (QA-027): 아침(08:00 등록 전)은 셀 회차 0, 저녁 1
+        assertThat(daily.at("/slots/0/summary/scheduled").asInt()).isZero();
+        assertThat(daily.at("/slots/0/summary/beforeRegistration").asInt()).isEqualTo(1);
+        assertThat(daily.at("/slots/2/summary/scheduled").asInt()).isEqualTo(1);
         JsonNode morningDose = daily.at("/slots/0/doses/0");
         assertThat(morningDose.get("status").asText()).isEqualTo("BEFORE_REGISTRATION");
         assertThat(morningDose.get("beforeRegistration").asBoolean()).isTrue();
@@ -56,6 +60,7 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(after.at("/summary/scheduled").asInt()).isEqualTo(2);
         assertThat(after.at("/summary/skipped").asInt()).isEqualTo(1);
         assertThat(after.at("/summary/beforeRegistration").asInt()).isZero();
+        assertThat(after.at("/slots/0/summary/scheduled").asInt()).as("기록하면 시간대 카드에도 센다").isEqualTo(1);
         assertThat(after.at("/slots/0/doses/0/status").asText()).isEqualTo("SKIPPED");
         // 기록해도 '등록 전 회차' 표시는 남는다 - 앱이 기록을 지울 때 MISSED 가 아니라 BEFORE_REGISTRATION 으로 되돌리게
         assertThat(after.at("/slots/0/doses/0/beforeRegistration").asBoolean()).isTrue();

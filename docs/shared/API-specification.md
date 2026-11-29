@@ -862,6 +862,7 @@ formData.append('image', imageFile); // 선택
   "slots": [
     {
       "slot": "MORNING",
+      "summary": { "scheduled": 2, "taken": 1, "skipped": 0, "missed": 1, "rate": 50.0, "beforeRegistration": 0 },
       "doses": [
         {
           "scheduleId": 102, "timeId": 21, "name": "비타민", "memo": null, "hasImage": false,
@@ -905,6 +906,7 @@ formData.append('image', imageFile); // 선택
 | --- | --- |
 | `summary.scheduled` | 그날 전체 회차 수 (UPCOMING·DUE 포함, 기록하지 않은 `BEFORE_REGISTRATION` 제외, "1/4" 표시용) |
 | `summary.beforeRegistration` | 기록하지 않은 등록 전 회차 수 (D44, 다른 summary 수에 들어가지 않음). 회차 자체는 `slots` 에 그대로 있어 기록할 수 있다 |
+| `slots[].summary` | 그 시간대만의 요약 (위 `summary` 와 같은 필드·같은 규칙). 시간대 카드 진행("아침 1/2")은 이 값을 쓴다 - 기록하지 않은 등록 전 회차는 `scheduled` 에서 빠지므로 미션·하루 요약과 어긋나지 않는다 (QA-027). `scheduled` 가 0 이면 진행을 숨긴다 |
 | `summary.taken` | TAKEN + TAKEN_LATE |
 | `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
 | `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |

@@ -274,9 +274,9 @@ else
     ((WARNINGS++))
 fi
 
-# docker-compose.yml 존재
-echo -n "[10.2] docker-compose.yml 존재: "
-if [ -f "docker-compose.yml" ]; then
+# 운영 docker-compose.yml 존재 (deploy/)
+echo -n "[10.2] deploy/docker-compose.yml 존재: "
+if [ -f "deploy/docker-compose.yml" ]; then
     echo -e "${GREEN}✅ 존재${NC}"
     ((PASSED++))
 else

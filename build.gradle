@@ -277,6 +277,11 @@ tasks.named('compileMysqlTestJava') {
 	options.getGeneratedSourceOutputDirectory().set(layout.buildDirectory.dir('generated/sources/annotationProcessor/java/mysqlTest'))
 }
 
+// build/libs 에 실행 jar 하나만 남긴다 (Dockerfile 의 COPY build/libs/*.jar 가 -plain.jar 와 겹치지 않게)
+tasks.named('jar') {
+	enabled = false
+}
+
 clean.doLast {
 	file(querydslDir).deleteDir()
 }

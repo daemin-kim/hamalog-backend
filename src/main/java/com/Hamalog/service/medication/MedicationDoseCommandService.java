@@ -21,6 +21,7 @@ import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,10 @@ public class MedicationDoseCommandService {
 
     /** 과거 회차 소급 기록 가능 일수 */
     static final int MAX_BACKFILL_DAYS = 7;
+
+    private static final Comparator<DoseBatchRequest.DoseKey> DOSE_KEY_ORDER = Comparator
+            .comparing(DoseBatchRequest.DoseKey::scheduleId)
+            .thenComparing(DoseBatchRequest.DoseKey::timeId);
 
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final MedicationRecordRepository medicationRecordRepository;
@@ -92,7 +97,7 @@ public class MedicationDoseCommandService {
         DoseTarget target = loadTarget(memberId, scheduleId, timeId, date, now);
 
         medicationRecordRepository
-                .findByMedicationTime_MedicationTimeIdAndScheduledDate(target.time().getMedicationTimeId(), date)
+                .findDoseRecordForUpdate(target.time().getMedicationTimeId(), date)
                 .ifPresent(medicationRecordRepository::delete);
 
         log.info("복용 회차 기록 취소 - memberId: {}, scheduleId: {}, timeId: {}, date: {}",
@@ -108,7 +113,11 @@ public class MedicationDoseCommandService {
     public DailyDoseResponse recordDosesBatch(Long memberId, DoseBatchRequest request) {
         LocalDateTime now = LocalDateTime.now(clock);
 
-        for (DoseBatchRequest.DoseKey key : request.doses()) {
+        // 잠금 순서를 고정해 같은 회차가 겹친 일괄 기록끼리 교착하지 않게 한다
+        List<DoseBatchRequest.DoseKey> keys = request.doses().stream()
+                .sorted(DOSE_KEY_ORDER)
+                .toList();
+        for (DoseBatchRequest.DoseKey key : keys) {
             DoseTarget target = loadTarget(memberId, key.scheduleId(), key.timeId(), request.date(), now);
             // 예정 시각 기록이라도 아직 오지 않은 회차는 현재 시각으로 기록 (미래 복용 시각 방지)
             LocalDateTime takenAt = request.usePlannedTime() && target.plannedAt().isBefore(now)
@@ -178,9 +187,16 @@ public class MedicationDoseCommandService {
         return requested;
     }
 
+    /**
+     * 회차 기록 덮어쓰기 또는 생성
+     *
+     * 기존 기록은 행 잠금으로 읽는다: 같은 회차에 거의 동시에 들어온 기록(두 기기, 연타)은 차례로 덮어쓰고
+     * 낙관적 락 충돌(409)로 실패하지 않는다. 기록이 없던 회차를 정확히 동시에 처음 만들면 유니크 제약
+     * (uk_medication_record_time_date) 으로 한쪽만 409 RESOURCE_CONFLICT 가 된다.
+     */
     private MedicationRecord upsert(DoseTarget target, boolean taken, LocalDateTime takenAt, boolean publishOnCreate) {
         Optional<MedicationRecord> existing = medicationRecordRepository
-                .findByMedicationTime_MedicationTimeIdAndScheduledDate(target.time().getMedicationTimeId(), target.date());
+                .findDoseRecordForUpdate(target.time().getMedicationTimeId(), target.date());
 
         if (existing.isPresent()) {
             MedicationRecord record = existing.get();

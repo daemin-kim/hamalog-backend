@@ -1,16 +1,13 @@
 package com.Hamalog.service.medication;
 
-import com.Hamalog.domain.medication.MedicationSchedule;
-import com.Hamalog.domain.medication.MedicationTime;
+import com.Hamalog.domain.medication.DosePolicy;
+import com.Hamalog.domain.medication.DoseStatus;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
-import com.Hamalog.repository.medication.MedicationScheduleRepository;
-import com.Hamalog.repository.medication.MedicationTimeRepository;
 import com.Hamalog.service.notification.FcmPushService;
 import com.Hamalog.service.queue.QueuedNotificationService;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -27,11 +24,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class MedicationReminderService {
 
-    private final MedicationScheduleRepository scheduleRepository;
-    private final MedicationTimeRepository medicationTimeRepository;
     private final MedicationRecordRepository recordRepository;
+    private final MedicationDoseReader medicationDoseReader;
     private final FcmPushService fcmPushService;
     private final QueuedNotificationService queuedNotificationService;
+    private final Clock clock;
 
     /**
      * 복약 미완료 건 확인 및 알림 발송
@@ -52,75 +49,16 @@ public class MedicationReminderService {
     }
 
     /**
-     * 오늘 복약 미완료 건수 계산
+     * 오늘 놓친 복용 회차 수 (MISSED: 기록 없이 예정 시각 + 인정 시간 경과)
+     * 하루 회차 조회·통계와 같은 회차 계산을 사용한다. 오늘은 04:00 기준 논리적 날짜다.
      */
     public int countTodayMissedMedications(Long memberId) {
-        LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = DosePolicy.logicalDateOf(now);
 
-        // 활성화된 복약 스케줄 조회
-        List<MedicationSchedule> schedules = scheduleRepository.findAllByMember_MemberId(memberId);
-
-        int missedCount = 0;
-
-        for (MedicationSchedule schedule : schedules) {
-            // 비활성화된 스케줄 제외
-            if (!schedule.getIsActive()) {
-                continue;
-            }
-
-            // 처방 기간 외의 스케줄 제외
-            if (!isWithinPrescriptionPeriod(schedule, today)) {
-                continue;
-            }
-
-            // 해당 스케줄의 복약 시간 조회
-            List<MedicationTime> medicationTimes = medicationTimeRepository
-                    .findByMedicationSchedule_MedicationScheduleIdOrderByTakeTimeAsc(
-                            schedule.getMedicationScheduleId());
-
-            for (MedicationTime time : medicationTimes) {
-                // 현재 시간 이전의 복약 시간만 체크 (지난 복약)
-                if (time.getTakeTime().isBefore(now)) {
-                    // 오늘 해당 시간에 복약 기록이 있는지 확인
-                    boolean taken = isMedicationTaken(schedule.getMedicationScheduleId(),
-                            time.getMedicationTimeId(), today);
-
-                    if (!taken) {
-                        missedCount++;
-                    }
-                }
-            }
-        }
-
-        return missedCount;
-    }
-
-    /**
-     * 처방 기간 내인지 확인
-     */
-    private boolean isWithinPrescriptionPeriod(MedicationSchedule schedule, LocalDate date) {
-        LocalDate startDate = schedule.getStartOfAd();
-        if (startDate == null) {
-            return true; // 시작일 없으면 항상 유효
-        }
-
-        LocalDate endDate = startDate.plusDays(schedule.getPrescriptionDays());
-        return !date.isBefore(startDate) && !date.isAfter(endDate);
-    }
-
-    /**
-     * 복약 기록 존재 여부 확인
-     */
-    private boolean isMedicationTaken(Long scheduleId, Long timeId, LocalDate date) {
-        LocalDateTime startOfDay = date.atStartOfDay();
-        LocalDateTime endOfDay = date.atTime(23, 59, 59);
-
-        // 해당 날짜에 해당 스케줄/시간에 대한 복용 완료 기록이 있는지 확인
-        long takenCount = recordRepository.countByMemberIdAndDateRange(
-                scheduleId, startOfDay, endOfDay);
-
-        return takenCount > 0;
+        return (int) medicationDoseReader.readDoses(memberId, today, today, now).stream()
+                .filter(dose -> dose.status() == DoseStatus.MISSED)
+                .count();
     }
 
     /**
@@ -132,7 +70,7 @@ public class MedicationReminderService {
         try {
             LocalDateTime reminderTime = takeTime.plusHours(1);
 
-            if (reminderTime.isAfter(LocalDateTime.now())) {
+            if (reminderTime.isAfter(LocalDateTime.now(clock))) {
                 log.info("Scheduling side effect reminder for memberId: {} at {}", memberId, reminderTime);
 
                 // 메시지 큐를 통해 부작용 기록 권유 알림 발송
@@ -150,7 +88,7 @@ public class MedicationReminderService {
      * 연속 복약 일수 계산
      */
     public int calculateConsecutiveMedicationDays(Long memberId, Long scheduleId) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         int consecutiveDays = 0;
 
         for (int i = 0; i < 365; i++) {

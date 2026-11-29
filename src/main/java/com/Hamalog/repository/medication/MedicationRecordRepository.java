@@ -109,17 +109,6 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "WHERE ms.member.memberId = :memberId AND mr.isTakeMedication = true")
     long countTakenByMemberId(@Param("memberId") Long memberId);
 
-    // 회원별 기간 내 복약 기록 수 조회
-    @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "WHERE ms.member.memberId = :memberId " +
-           "AND mr.realTakeTime BETWEEN :startDateTime AND :endDateTime")
-    long countByMemberIdAndDateRange(
-            @Param("memberId") Long memberId,
-            @Param("startDateTime") LocalDateTime startDateTime,
-            @Param("endDateTime") LocalDateTime endDateTime
-    );
-
     // 회원별 기간 내 복용 완료 기록 수 조회
     @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
            "JOIN mr.medicationSchedule ms " +

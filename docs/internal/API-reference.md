@@ -630,6 +630,17 @@ INSERT INTO side_effect (type, name) VALUES
         - `BenchmarkApiSecurityFilter` - API Key 인증 (`@Profile("benchmark")`)
         - 공개 API 명세서에서 제외, 내부 문서에만 기록
     - **문서 정리**: 공개 명세서 현행화, 프로젝트 구조 문서 신규 표시 정리
+- **2026/11/30**: **앱용 API 정리 (출시 전, 앱과 함께)** — 상세·앱 이전 표는 [API 명세서](../shared/API-specification.md#app-api-migration)
+    - **회원은 토큰이 정함**: 회원 ID 를 경로에 넣던 조회를 토큰 회원 기준 경로로. 옛 경로는 같은 동작·같은 소유권 검사의 deprecated 별칭(OpenAPI `deprecated`), 앱이 옮기면 삭제
+        - `GET /medication-schedule?active=` (옛 `/list/{member-id}`·`/filter/{member-id}`), `GET /medication-schedule/search?keyword=`
+        - `GET /mood-diary`, `/mood-diary/date/{diary-date}`, `/mood-diary/stats`, `/mood-diary/calendar`
+        - `GET /medication-stats/adherence`, `/medication-stats/summary`
+        - `GET /side-effect/record` (옛 `/side-effect/list/{member-id}`), `/side-effect/recent` 의 `userId` 쿼리 deprecated
+        - 등록 본문 `memberId`(복약 스케줄 `data`·마음 일기)는 필수 아님·값은 안 씀 — 보내면 로그인한 회원과 같아야 함(다르면 403)
+    - **204 No Content**: 안내 문구만 주던 `POST /auth/signup`·`POST /auth/logout`·`DELETE /auth/account`·`DELETE /auth/sessions[/{id}]`·`PUT /member/password`. `MessageService`·`auth.*` 메시지 키 삭제
+    - **입력 검증**: 처방일수 1~365일(`@Max`), 복용 시작일 오늘 기준 ±1년(`INVALID_START_DATE`, 수정은 시작일을 바꿀 때만)
+    - **내부**: `@CurrentMemberId`·`@CurrentSessionId` 인자 리졸버(컨트롤러마다 복사한 `getAuthenticatedMemberId` 제거), `BearerTokens` 로 Bearer 헤더 파싱 통일,
+      로그인 실패 기록을 로그인 트랜잭션 밖에서(실패 한 번에 커넥션 하나), 약 이름 검색어를 서비스·요청 로그에 남기지 않음
 - **2026/11/29**: **서버 푸시(FCM)·Redis Stream 메시지 큐 제거, 알림 설정 재구성**
     - **배경**: 알림을 앱의 기기 로컬 알림(expo-notifications)으로 바꿈. 서버는 푸시를 보내지 않고, 여러 기기가 같은 설정을 쓰도록 알림 설정만 저장
     - **FCM 제거**:

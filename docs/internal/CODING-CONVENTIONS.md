@@ -116,10 +116,8 @@ public class MedicationSchedule {
 
 ```java
 // Request DTO
+// 회원 ID 는 요청에 넣지 않는다 - 컨트롤러가 @CurrentMemberId 로 받아 서비스에 넘긴다
 public record MedicationScheduleCreateRequest(
-    @NotNull(message = "회원 ID는 필수입니다")
-    Long memberId,
-    
     @NotBlank(message = "약 이름은 필수입니다")
     @Size(max = 20, message = "약 이름은 20자 이내여야 합니다")
     String name,
@@ -171,8 +169,8 @@ public class MedicationScheduleService {
     
     // 3. 변경 메서드 (@Transactional + rollbackFor 명시)
     @Transactional(rollbackFor = {Exception.class})
-    public MedicationScheduleResponse create(MedicationScheduleCreateRequest request) {
-        Member member = memberRepository.findById(request.memberId())
+    public MedicationScheduleResponse create(Long memberId, MedicationScheduleCreateRequest request) {
+        Member member = memberRepository.findById(memberId)
             .orElseThrow(ErrorCode.MEMBER_NOT_FOUND::toException);
         
         MedicationSchedule schedule = new MedicationSchedule(
@@ -201,7 +199,7 @@ public class MedicationScheduleService {
 | 읽기 전용 (클래스 기본값) | `@Transactional(readOnly = true)` | 클래스 레벨에 적용 |
 | 읽기 전용 (메서드) | `@Transactional(readOnly = true)` | 조회 메서드에 적용 |
 | 쓰기 작업 | `@Transactional(rollbackFor = {Exception.class})` | CUD 메서드에 적용 |
-| 별도 트랜잭션 필요 | `@Transactional(propagation = Propagation.REQUIRES_NEW)` | 독립 트랜잭션 필요 시 |
+| 별도 트랜잭션 필요 | `@Transactional(propagation = Propagation.REQUIRES_NEW)` | 독립 트랜잭션 필요 시 — **커넥션을 쥔 바깥 트랜잭션 안에서 부르면 커넥션을 하나 더 잡는다** (요청마다 풀 2개). 실패해도 남길 기록은 바깥 트랜잭션 없이 부르거나 커밋 뒤에 남긴다 (예: 로그인 실패 기록) |
 
 **✅ 쓰기 트랜잭션 필수 규칙:**
 - 모든 Create, Update, Delete 메서드는 `rollbackFor = {Exception.class}` 명시
@@ -237,11 +235,18 @@ public class MedicationScheduleController {
     })
     @PostMapping
     public ResponseEntity<MedicationScheduleResponse> create(
+            @CurrentMemberId Long memberId,
             @Valid @RequestBody MedicationScheduleCreateRequest request) {
-        MedicationScheduleResponse response = scheduleService.create(request);
+        MedicationScheduleResponse response = scheduleService.create(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
     
+    @Operation(summary = "내 복약 스케줄 목록")
+    @GetMapping
+    public ResponseEntity<MedicationScheduleListResponse> getMine(@CurrentMemberId Long memberId) {
+        return ResponseEntity.ok(scheduleService.findAllByMember(memberId));
+    }
+
     @Operation(summary = "복약 스케줄 상세 조회")
     @GetMapping("/{id}")
     @RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
@@ -258,6 +263,17 @@ public class MedicationScheduleController {
     }
 }
 ```
+
+#### 2.4.1 로그인한 회원 · 응답 규칙
+
+- **누구의 데이터인지는 인증 주체가 정한다.** 컨트롤러는 `@CurrentMemberId Long memberId`(필요하면 `@CurrentSessionId String`)로 받는다.
+  `@AuthenticationPrincipal`·`SecurityContextHolder` 를 직접 쓰거나 `getAuthenticatedMemberId` 같은 도우미를 복사하지 않는다.
+- 회원 ID 를 **경로·쿼리·본문에 넣지 않는다**. 목록은 생성(`POST`)과 같은 컬렉션의 `GET`(`GET /mood-diary`), 목록의 변형은
+  이름 붙은 하위 경로 + 쿼리(`/mood-diary/stats?startDate=`), 날짜 하나는 경로에 날짜(`/sleep-record/date/{date}`).
+- 다른 리소스 ID(스케줄·일기 등)를 받는 경로는 `@RequireResourceOwnership` 이나 회원 ID 비교로 소유권을 확인한다.
+- 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (`ResponseEntity<Void>`). 문자열 본문(text/plain)을 응답으로 쓰지 않는다.
+- `Authorization: Bearer` 헤더가 필요하면 `BearerTokens.resolve(request)` 를 쓴다.
+- 경로를 바꿔야 하면 옛 경로를 `@Deprecated` + `@Operation(deprecated = true)` 별칭으로 남기고 API 명세의 이전 표에 적은 뒤, 앱이 옮기면 지운다.
 
 ---
 
@@ -342,12 +358,12 @@ class MedicationScheduleServiceTest {
         @DisplayName("성공: 유효한 요청으로 스케줄 생성")
         void success_withValidRequest() {
             // given
-            var request = new MedicationScheduleCreateRequest(1L, "비타민", AlarmType.SOUND);
+            var request = new MedicationScheduleCreateRequest("비타민", AlarmType.SOUND);
             when(memberRepository.findById(1L)).thenReturn(Optional.of(testMember));
             when(scheduleRepository.save(any())).thenReturn(testSchedule);
             
             // when
-            var result = scheduleService.create(request);
+            var result = scheduleService.create(1L, request);
             
             // then
             assertThat(result).isNotNull();
@@ -359,11 +375,11 @@ class MedicationScheduleServiceTest {
         @DisplayName("실패: 존재하지 않는 회원")
         void fail_memberNotFound() {
             // given
-            var request = new MedicationScheduleCreateRequest(999L, "비타민", AlarmType.SOUND);
+            var request = new MedicationScheduleCreateRequest("비타민", AlarmType.SOUND);
             when(memberRepository.findById(999L)).thenReturn(Optional.empty());
             
             // when & then
-            assertThatThrownBy(() -> scheduleService.create(request))
+            assertThatThrownBy(() -> scheduleService.create(999L, request))
                 .isInstanceOf(CustomException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
         }
@@ -464,5 +480,5 @@ Closes #123
 
 ---
 
-> 📅 최종 업데이트: 2026년 1월 5일
+> 📅 최종 업데이트: 2026년 11월 30일
 

@@ -7,9 +7,27 @@
 
 ## 📋 목차
 
+0. [@CurrentMemberId / @CurrentSessionId](#0-currentmemberid--currentsessionid)
 1. [@RequireResourceOwnership](#1-requireresourceownership)
 2. [@Cacheable / @CacheEvict](#2-cacheable--cacheevict)
 3. [새 어노테이션 추가 가이드](#3-새-어노테이션-추가-가이드)
+
+---
+
+## 0. @CurrentMemberId / @CurrentSessionId
+
+로그인한 회원 ID(`Long`)·이 요청의 세션 ID(`String`, access token 의 `sid`)를 컨트롤러 인자로 받는다
+(`security/CurrentPrincipalArgumentResolver`, `WebMvcConfig` 에 등록). 인증 주체가 없으면 401 UNAUTHORIZED, OpenAPI 에는 보이지 않는다.
+
+```java
+@GetMapping                       // GET /mood-diary - 회원 ID 를 경로에 넣지 않는다
+public ResponseEntity<MoodDiaryListResponse> getMyMoodDiaries(@CurrentMemberId Long memberId, ...) {
+    return ResponseEntity.ok(moodDiaryService.getMoodDiariesByMember(memberId, page, size));
+}
+```
+
+- 컨트롤러 테스트(standalone MockMvc)는 `TestPrincipals.resolver()` 를 등록하고 `TestPrincipals.signIn(1L)` 로 SecurityContext 를 채운다.
+- 옛 앱이 본문·쿼리로 보내는 회원 ID 는 `RequestedMemberIds.requireSelfOrAbsent(requested, memberId)` (생략 = 통과, 남의 ID = 403).
 
 ---
 
@@ -51,7 +69,7 @@ public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id)
 }
 ```
 
-#### 회원 ID 기반 검증
+#### 회원 ID 기반 검증 (옛 경로 별칭에만 — 새 API 는 `@CurrentMemberId`)
 
 ```java
 @GetMapping("/member/{memberId}")

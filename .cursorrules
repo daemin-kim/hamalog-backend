@@ -40,8 +40,8 @@ Domain (엔티티)
 - Validation 어노테이션 적용 (`@NotNull`, `@Size`, `@Email` 등)
 
 ```java
+// 회원 ID 는 요청에 넣지 않는다 (컨트롤러의 @CurrentMemberId 가 정함)
 public record MoodDiaryCreateRequest(
-    @NotNull Long memberId,
     @NotNull LocalDate diaryDate,
     @NotNull MoodType moodType
 ) {}
@@ -91,9 +91,10 @@ public class MoodDiaryService {
 ```
 
 ### Controller
+- 로그인한 회원은 `@CurrentMemberId Long memberId` 로 받는다 (경로·쿼리·본문에 회원 ID 를 넣지 않음, `@AuthenticationPrincipal`·`SecurityContextHolder` 직접 사용 금지)
 - `@RequireResourceOwnership` 으로 리소스 소유권 검증
 - `@Valid` 요청 검증
-- ResponseEntity 사용
+- ResponseEntity 사용, 결과 문구가 없는 쓰기는 `204 No Content` (문자열 본문 금지)
 
 ```java
 @RestController

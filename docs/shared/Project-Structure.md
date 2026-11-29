@@ -180,7 +180,6 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `AppleMemberService.java` | Apple 회원 조회·생성·상태 변경 |
 | `service/security/` | `RateLimitingService.java` | 요청 제한 서비스 |
 | | `RefreshTokenService.java` | 리프레시 토큰 관리 |
-| `service/i18n/` | `MessageService.java` | 다국어 메시지 서비스 |
 | `service/export/` | `ExportService.java` | 데이터 내보내기 서비스 |
 | `service/notification/` | `NotificationSettingsService.java` | 알림 설정 조회·부분 수정 (기기 간 동기화용 저장) |
 | | `NotificationType.java` | 알림 유형 상수 |
@@ -289,8 +288,11 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 |--------|------|------|
 | `security/` | `CustomUserDetails.java` | 커스텀 UserDetails 구현 |
 | | `CustomUserDetailsService.java` | 커스텀 UserDetailsService 구현 |
+| | `CurrentPrincipalArgumentResolver.java` | `@CurrentMemberId Long` · `@CurrentSessionId String` 컨트롤러 인자를 인증 주체에서 채움 (없으면 401) |
+| | `RequestedMemberIds.java` | 옛 앱이 보내는 본문 `memberId`·쿼리 `userId` 확인 (생략 = 통과, 남의 ID = 403) |
 | `security/jwt/` | `JwtTokenProvider.java` | JWT 토큰 생성 및 검증 |
 | | `JwtAuthenticationFilter.java` | JWT 인증 필터 |
+| | `BearerTokens.java` | `Authorization: Bearer` 헤더 읽기 (필터·컨트롤러 공용) |
 | | `TokenBlacklistService.java` | 토큰 블랙리스트 관리 |
 | `security/filter/` | `RateLimitingFilter.java` | 요청 제한 필터 |
 | | `CsrfValidationFilter.java` | CSRF 검증 필터 |
@@ -305,6 +307,7 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `security/authorization/` | `ResourceOwnershipValidator.java` | 리소스 소유권 검증 |
 | `security/validation/` | `InputValidationUtil.java` | 입력 검증 유틸리티 |
 | `security/annotation/` | `RequireResourceOwnership.java` | 리소스 소유권 어노테이션 |
+| | `CurrentMemberId.java` · `CurrentSessionId.java` | 로그인한 회원 ID · 세션 ID 를 받는 컨트롤러 인자 (OpenAPI 에 숨김) |
 | `security/aspect/` | `ResourceOwnershipAspect.java` | 리소스 소유권 AOP |
 
 ---

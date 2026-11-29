@@ -143,6 +143,11 @@ class MySqlMigrationVerificationTest {
 
             long memberId = smokeFlow(httpPort, ctx.getEnvironment().getRequiredProperty("hamalog.terms.version"));
             assertDatetimeStoredAsIs(jdbc, memberId);
+            // 암호문 길이 = 4 × ceil((한글 3바이트 × 글자 수 + 28) / 3)
+            assertThat(jdbc.queryForObject("SELECT MAX(CHAR_LENGTH(template_answer1)) FROM mood_diary WHERE member_id = ?",
+                    Integer.class, memberId)).isEqualTo(2040);
+            assertThat(jdbc.queryForObject("SELECT MAX(CHAR_LENGTH(free_content)) FROM mood_diary WHERE member_id = ?",
+                    Integer.class, memberId)).isEqualTo(6040);
             assertThat(ctx.getBean(MemberDataPurgeService.class).purge(memberId)).isTrue();
             assertThat(count(jdbc, "SELECT COUNT(*) FROM member WHERE member_id = " + memberId)).isZero();
         }
@@ -288,6 +293,21 @@ class MySqlMigrationVerificationTest {
         expect2xx(send(httpPort, "POST", "/sleep-record",
                 "{\"sleepAt\":\"%sT23:40\",\"wakeAt\":\"%sT07:30\",\"refreshed\":true}"
                         .formatted(today.minusDays(1), today), token), "수면 기록");
+        // 암호화하면 길어지는 일기 본문: 한글 최대 길이 (V22 전에는 VARCHAR 를 넘어 500)
+        String answer = "가".repeat(500);
+        String content = "나".repeat(1500);
+        expect2xx(send(httpPort, "POST", "/mood-diary", json.writeValueAsString(Map.of(
+                "memberId", memberId, "diaryDate", today.minusDays(1).toString(), "moodType", "SAD",
+                "diaryType", "TEMPLATE", "templateAnswer1", answer, "templateAnswer2", answer,
+                "templateAnswer3", answer, "templateAnswer4", answer)), token), "템플릿 일기 (한글 500자 × 4)");
+        HttpResponse<String> freeDiary = send(httpPort, "POST", "/mood-diary", json.writeValueAsString(Map.of(
+                "memberId", memberId, "diaryDate", today.minusDays(2).toString(), "moodType", "PEACEFUL",
+                "diaryType", "FREE_FORM", "freeContent", content)), token);
+        expect2xx(freeDiary, "자유 일기 (한글 1500자)");
+        long freeDiaryId = json.readTree(freeDiary.body()).get("moodDiaryId").asLong();
+        HttpResponse<String> readBack = send(httpPort, "GET", "/mood-diary/" + freeDiaryId, null, token);
+        expect2xx(readBack, "자유 일기 조회");
+        assertThat(json.readTree(readBack.body()).get("freeContent").asText()).isEqualTo(content);
         expect2xx(send(httpPort, "GET", "/hama", null, token), "하마씨 화면 (지갑 생성 native query)");
         expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
         expect2xx(send(httpPort, "PUT", "/notification/settings",

@@ -42,27 +42,29 @@ public class MoodDiary {
     @Column(name = "diary_type", nullable = false, length = 20)
     private DiaryType diaryType;
 
-    @Column(name = "template_answer1", length = 500)
+    // 본문은 평문 최대 500자(템플릿 답변)·1500자(자유 형식)지만 암호화(AES-GCM + Base64)하면 한글 기준
+    // 2,040자·6,040자가 된다 → 컬럼은 TEXT (V22). @Size 는 평문 길이 검증.
+    @Column(name = "template_answer1", columnDefinition = "TEXT")
     @Size(max = 500, message = "{moodDiary.templateAnswer1.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer1;
 
-    @Column(name = "template_answer2", length = 500)
+    @Column(name = "template_answer2", columnDefinition = "TEXT")
     @Size(max = 500, message = "{moodDiary.templateAnswer2.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer2;
 
-    @Column(name = "template_answer3", length = 500)
+    @Column(name = "template_answer3", columnDefinition = "TEXT")
     @Size(max = 500, message = "{moodDiary.templateAnswer3.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer3;
 
-    @Column(name = "template_answer4", length = 500)
+    @Column(name = "template_answer4", columnDefinition = "TEXT")
     @Size(max = 500, message = "{moodDiary.templateAnswer4.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer4;
 
-    @Column(name = "free_content", length = 1500)
+    @Column(name = "free_content", columnDefinition = "TEXT")
     @Size(max = 1500, message = "{moodDiary.freeContent.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String freeContent;

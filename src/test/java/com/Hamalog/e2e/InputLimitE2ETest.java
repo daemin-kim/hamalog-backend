@@ -142,6 +142,76 @@ class InputLimitE2ETest extends RecordE2ESupport {
     }
 
     @Nested
+    @DisplayName("복용 시작일 오늘 기준 ±1년 · 처방일수 1~365일 (등록·수정)")
+    class ScheduleDateAndDays {
+
+        @Test
+        @DisplayName("등록: 시작일 1년 전·1년 뒤는 201, 그 밖은 400 INVALID_START_DATE + 한국어 문구")
+        void startDateWindow() throws Exception {
+            loginAsTestMember();
+            mockMvc.perform(createSchedule(TODAY.minusYears(1), 7)).andExpect(status().isCreated());
+            mockMvc.perform(createSchedule(TODAY.plusYears(1), 7)).andExpect(status().isCreated());
+
+            mockMvc.perform(createSchedule(TODAY.minusYears(1).minusDays(1), 7))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_START_DATE"))
+                    .andExpect(jsonPath("$.message").value(containsString("1년")));
+            mockMvc.perform(createSchedule(TODAY.plusYears(36), 7))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_START_DATE"));
+        }
+
+        @Test
+        @DisplayName("등록: 처방일수 365 는 201, 366·0 은 400 INVALID_INPUT + violations.prescriptionDays '1~365일'")
+        void prescriptionDaysRange() throws Exception {
+            loginAsTestMember();
+            mockMvc.perform(createSchedule(TODAY, 365)).andExpect(status().isCreated());
+            for (int days : new int[] {366, 0}) {
+                mockMvc.perform(createSchedule(TODAY, days))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                        .andExpect(jsonPath("$.violations.prescriptionDays").value("처방일수는 1~365일로 입력해 주세요."));
+            }
+        }
+
+        @Test
+        @DisplayName("수정: 처방일수 366 은 400, 시작일을 1년 밖으로 바꾸면 400 INVALID_START_DATE, 그대로 두면 200")
+        void updateBounds() throws Exception {
+            loginAsTestMember();
+            long id = objectMapper.readTree(mockMvc.perform(createSchedule(TODAY.minusYears(1), 30))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                    .get("medicationScheduleId").asLong();
+
+            mockMvc.perform(updateSchedule(id, TODAY.minusYears(1), 366))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.violations.prescriptionDays").value("처방일수는 1~365일로 입력해 주세요."));
+            mockMvc.perform(updateSchedule(id, TODAY.plusYears(2), 30))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_START_DATE"));
+            mockMvc.perform(updateSchedule(id, TODAY.minusYears(1), 60)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.prescriptionDays").value(60));
+        }
+
+        private org.springframework.test.web.servlet.RequestBuilder createSchedule(java.time.LocalDate startOfAd, int days)
+                throws Exception {
+            String data = json(Map.of("name", "혈압약", "startOfAd", startOfAd.toString(),
+                    "prescriptionDays", days, "perDay", 1, "alarmType", "SOUND"));
+            return multipart("/medication-schedule")
+                    .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
+                    .header("Authorization", bearerToken());
+        }
+
+        private org.springframework.test.web.servlet.RequestBuilder updateSchedule(long id, java.time.LocalDate startOfAd,
+                                                                                  int days) throws Exception {
+            return put("/medication-schedule/{id}", id)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of("name", "혈압약", "startOfAd", startOfAd.toString(),
+                            "prescriptionDays", days, "perDay", 1, "alarmType", "SOUND")));
+        }
+    }
+
+    @Nested
     @DisplayName("그룹 설명 100자 · 증상 직접 입력 20자")
     class GroupAndSymptom {
 

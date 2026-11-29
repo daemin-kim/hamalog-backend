@@ -259,6 +259,19 @@ class MedicationScheduleUpdateRequestTest {
     }
 
     @Test
+    @DisplayName("처방일수 366 은 한국어 안내 문구로 실패, 365 는 통과")
+    void validation_PrescriptionDaysUpperBound() {
+        MedicationScheduleUpdateRequest over = new MedicationScheduleUpdateRequest(
+                "TestMedicine", null, null, null, LocalDate.of(2026, 11, 29), 366, 2, AlarmType.SOUND);
+        MedicationScheduleUpdateRequest max = new MedicationScheduleUpdateRequest(
+                "TestMedicine", null, null, null, LocalDate.of(2026, 11, 29), 365, 2, AlarmType.SOUND);
+
+        assertThat(validator.validate(over)).singleElement()
+                .satisfies(v -> assertThat(v.getMessage()).isEqualTo("처방일수는 1~365일로 입력해 주세요."));
+        assertThat(validator.validate(max)).isEmpty();
+    }
+
+    @Test
     @DisplayName("Should fail validation with prescription days less than 1")
     void validation_PrescriptionDaysLessThanOne_FailsValidation() {
         // given

@@ -195,6 +195,29 @@ class MedicationScheduleCreateRequestTest {
         assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("prescriptionDays"));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 366, 1000})
+    @DisplayName("처방일수가 1~365 밖이면 한국어 안내 문구로 실패 (앱 입력 한도와 같다)")
+    void validation_PrescriptionDaysOutOfRange_ShouldFailWithKoreanMessage(int days) {
+        MedicationScheduleCreateRequest request = createValidRequestBuilder().prescriptionDays(days).build();
+
+        Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
+
+        assertThat(violations).singleElement().satisfies(v -> {
+            assertThat(v.getPropertyPath().toString()).isEqualTo("prescriptionDays");
+            assertThat(v.getMessage()).isEqualTo("처방일수는 1~365일로 입력해 주세요.");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 365})
+    @DisplayName("처방일수 1·365 는 통과")
+    void validation_PrescriptionDaysAtBounds_ShouldPass(int days) {
+        MedicationScheduleCreateRequest request = createValidRequestBuilder().prescriptionDays(days).build();
+
+        assertThat(validator.validate(request)).isEmpty();
+    }
+
     // PerDay validation tests
     @Test
     @DisplayName("Should fail validation when perDay is null")

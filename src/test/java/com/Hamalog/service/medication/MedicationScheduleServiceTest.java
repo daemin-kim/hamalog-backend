@@ -11,8 +11,10 @@ import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleUpdateRequest;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
+import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.LocalDate;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -89,9 +92,9 @@ class MedicationScheduleServiceTest {
                 1L, // memberId
                 "Test Medicine",
                 "Test Hospital",
-                LocalDate.of(2024, 1, 1), // prescriptionDate
+                LocalDate.of(2026, 11, 1), // prescriptionDate
                 "Test memo",
-                LocalDate.of(2024, 1, 1), // startOfAd
+                LocalDate.of(2026, 11, 1), // startOfAd
                 30, // prescriptionDays
                 3, // perDay
                 AlarmType.SOUND // alarmType
@@ -100,9 +103,9 @@ class MedicationScheduleServiceTest {
         updateRequest = new MedicationScheduleUpdateRequest(
                 "Updated Medicine",
                 "Updated Hospital",
-                LocalDate.of(2024, 2, 1),
+                LocalDate.of(2026, 11, 15),
                 "Updated memo",
-                LocalDate.of(2024, 2, 1),
+                LocalDate.of(2026, 11, 15),
                 45,
                 2,
                 AlarmType.SOUND
@@ -211,6 +214,83 @@ class MedicationScheduleServiceTest {
         // then
         assertThat(result.getMember()).isSameAs(mockMember);
         verify(memberRepository).findById(5L);
+    }
+
+    @Nested
+    @DisplayName("입력 범위 (시작일 오늘 기준 ±1년, 처방일수 1~365)")
+    class InputBounds {
+
+        private MedicationScheduleCreateRequest startingOn(LocalDate startOfAd, int prescriptionDays) {
+            return new MedicationScheduleCreateRequest(
+                    null, "Test Medicine", null, null, null, startOfAd, prescriptionDays, 1, AlarmType.SOUND);
+        }
+
+        private MedicationScheduleUpdateRequest updateStartingOn(LocalDate startOfAd) {
+            return new MedicationScheduleUpdateRequest(
+                    "Updated Medicine", null, null, null, startOfAd, 30, 2, AlarmType.SOUND);
+        }
+
+        @Test
+        @DisplayName("성공: 시작일이 오늘(2026-11-29) 기준 딱 1년 전·1년 뒤면 만든다")
+        void startDateAtWindowEdges() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
+            when(medicationScheduleRepository.save(any(MedicationSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            medicationScheduleService.createMedicationSchedule(1L, startingOn(LocalDate.of(2025, 11, 29), 365), null);
+            medicationScheduleService.createMedicationSchedule(1L, startingOn(LocalDate.of(2027, 11, 29), 1), null);
+
+            verify(medicationScheduleRepository, times(2)).save(any(MedicationSchedule.class));
+        }
+
+        @Test
+        @DisplayName("실패: 시작일이 1년보다 전이거나 뒤면 400 INVALID_START_DATE, 저장하지 않는다")
+        void startDateOutsideWindow() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
+
+            for (LocalDate startOfAd : List.of(LocalDate.of(2025, 11, 28), LocalDate.of(2027, 11, 30),
+                    LocalDate.of(1962, 1, 1), LocalDate.of(2062, 1, 1))) {
+                assertThatThrownBy(() -> medicationScheduleService.createMedicationSchedule(1L, startingOn(startOfAd, 7), null))
+                        .as(startOfAd.toString())
+                        .isInstanceOf(InvalidInputException.class)
+                        .extracting("errorCode").isEqualTo(ErrorCode.INVALID_START_DATE);
+            }
+            verify(medicationScheduleRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("실패: 처방일수 366 은 400 INVALID_PRESCRIPTION_DAYS (검증을 거치지 않은 호출도 막는다)")
+        void prescriptionDaysOverMax() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
+
+            assertThatThrownBy(() -> medicationScheduleService.createMedicationSchedule(
+                    1L, startingOn(LocalDate.of(2026, 11, 29), 366), null))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_PRESCRIPTION_DAYS);
+        }
+
+        @Test
+        @DisplayName("수정: 시작일을 그대로 두면 1년 넘게 지난 시작일이어도 고칠 수 있다 (이름·메모 수정)")
+        void updateKeepsOldStartDate() {
+            // mockSchedule 의 시작일은 2024-01-01 (오늘 기준 1년보다 전)
+            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+            when(medicationScheduleRepository.save(mockSchedule)).thenReturn(mockSchedule);
+
+            medicationScheduleService.updateMedicationSchedule(1L, updateStartingOn(LocalDate.of(2024, 1, 1)));
+
+            verify(medicationScheduleRepository).save(mockSchedule);
+        }
+
+        @Test
+        @DisplayName("수정 실패: 시작일을 1년 밖으로 바꾸면 400 INVALID_START_DATE")
+        void updateMovesStartDateOutsideWindow() {
+            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+
+            assertThatThrownBy(() -> medicationScheduleService.updateMedicationSchedule(
+                    1L, updateStartingOn(LocalDate.of(2024, 2, 1))))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_START_DATE);
+            verify(medicationScheduleRepository, never()).save(any());
+        }
     }
 
     @Test

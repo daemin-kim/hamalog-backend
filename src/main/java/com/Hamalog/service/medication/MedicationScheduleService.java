@@ -1,5 +1,6 @@
 package com.Hamalog.service.medication;
 
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
@@ -8,10 +9,12 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.exception.validation.InvalidInputException;
+import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +29,8 @@ public class MedicationScheduleService {
 
     // 비즈니스 검증 상수
     private static final int MAX_PRESCRIPTION_DAYS = 365;
+    /** 복용 시작일은 오늘(04:00 기준 논리적 날짜) 기준 앞뒤 1년 안 - 처방일수 최대 365일이라 1년보다 먼 과거는 이미 끝난 일정 */
+    private static final int START_DATE_WINDOW_YEARS = 1;
     private static final int MAX_PER_DAY = 10;
     private static final int MIN_PAGE_SIZE = 1;
     private static final int MAX_PAGE_SIZE = 100;
@@ -121,6 +126,7 @@ public class MedicationScheduleService {
 
         // 비즈니스 로직 검증
         validateDateRange(medicationScheduleCreateRequest.prescriptionDate(), medicationScheduleCreateRequest.startOfAd());
+        validateStartDateWindow(medicationScheduleCreateRequest.startOfAd());
         validatePrescriptionDays(medicationScheduleCreateRequest.prescriptionDays());
         validatePerDay(medicationScheduleCreateRequest.perDay());
 
@@ -166,6 +172,10 @@ public class MedicationScheduleService {
 
         // 비즈니스 로직 검증
         validateDateRange(medicationSchedule.prescriptionDate(), medicationSchedule.startOfAd());
+        // 시작일을 바꿀 때만 본다 - 1년 넘게 먹어 온 약의 이름·메모만 고칠 때 막지 않게
+        if (!medicationSchedule.startOfAd().equals(existingMedicationSchedule.getStartOfAd())) {
+            validateStartDateWindow(medicationSchedule.startOfAd());
+        }
         validatePrescriptionDays(medicationSchedule.prescriptionDays());
         validatePerDay(medicationSchedule.perDay());
 
@@ -280,7 +290,19 @@ public class MedicationScheduleService {
     }
 
     /**
-     * 처방 일수 검증 - 1일 이상이어야 함
+     * 복용 시작일 검증 - 오늘(04:00 기준 논리적 날짜)부터 앞뒤 1년 안이어야 함 (오타로 2062년·1962년 등 잘못 저장 방지)
+     */
+    private void validateStartDateWindow(LocalDate startOfAd) {
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        if (startOfAd.isBefore(today.minusYears(START_DATE_WINDOW_YEARS))
+                || startOfAd.isAfter(today.plusYears(START_DATE_WINDOW_YEARS))) {
+            log.warn("Start date {} is outside {} year(s) of today {}", startOfAd, START_DATE_WINDOW_YEARS, today);
+            throw new InvalidInputException(ErrorCode.INVALID_START_DATE);
+        }
+    }
+
+    /**
+     * 처방 일수 검증 - 1~365일 (요청 DTO 의 @Min·@Max 와 같은 범위, 검증을 거치지 않은 호출 방어)
      */
     private void validatePrescriptionDays(Integer prescriptionDays) {
         if (prescriptionDays == null || prescriptionDays < 1) {
@@ -328,7 +350,9 @@ public class MedicationScheduleService {
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<MedicationSchedule> searchMedicationSchedules(
             Long memberId, String keyword, org.springframework.data.domain.Pageable pageable) {
-        log.info("복약 스케줄 검색 - memberId: {}, keyword: {}", memberId, keyword);
+        // 검색어(약 이름)는 건강 정보라 원문을 남기지 않는다
+        log.debug("복약 스케줄 검색 - memberId: {}, keyword: {}",
+                SensitiveDataMasker.maskUserId(memberId), SensitiveDataMasker.maskText(keyword));
 
         if (!memberRepository.existsById(memberId)) {
             throw new MemberNotFoundException();

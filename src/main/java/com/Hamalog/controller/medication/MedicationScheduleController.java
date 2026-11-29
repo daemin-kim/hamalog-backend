@@ -135,6 +135,9 @@ public class MedicationScheduleController {
     ) {
         // 이전에는 image 파트를 받기만 하고 저장하지 않아 등록 직후 사진이 없었다.
         String imagePath = (image != null && !image.isEmpty()) ? fileStorageService.save(image) : null;
+        if (imagePath == null && medicationScheduleCreateRequest.copyImageFromScheduleId() != null) {
+            imagePath = copyImageFromOwnSchedule(medicationScheduleCreateRequest.copyImageFromScheduleId(), userDetails);
+        }
         try {
             MedicationSchedule createdMedicationSchedule =
                     medicationScheduleService.createMedicationSchedule(medicationScheduleCreateRequest, imagePath);
@@ -412,5 +415,16 @@ public class MedicationScheduleController {
                 schedules.getContent().stream().map(MedicationSchedule::getMedicationScheduleId).toList());
         return MedicationScheduleListResponse.from(schedules.map(
                 schedule -> MedicationScheduleResponse.from(schedule, groups.get(schedule.getMedicationScheduleId()))));
+    }
+
+    /**
+     * '기존 약에서 가져오기' 사진 복사 (G22). 내 스케줄만 허용하고, 원본에 사진이 없으면 사진 없이 만든다.
+     */
+    private String copyImageFromOwnSchedule(Long sourceScheduleId, UserDetails userDetails) {
+        if (userDetails == null || !medicationScheduleService.isOwnerOfSchedule(sourceScheduleId, userDetails.getUsername())) {
+            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+        }
+        String sourceImage = medicationScheduleService.getScheduleImagePath(sourceScheduleId);
+        return (sourceImage == null || sourceImage.isBlank()) ? null : fileStorageService.copy(sourceImage);
     }
 }

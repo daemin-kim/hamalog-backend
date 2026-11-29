@@ -511,7 +511,9 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 **복약 스케줄 데이터 구조**
 
-**스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1),
+**스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1), `createdAt`(등록 일시, 예전 데이터는 null), `imageVersion`(사진이 바뀔 때마다 달라지는 값 — 이미지 캐시 키, 사진 없으면 null)
+
+**기존 약에서 가져오기 (사진 복사)**: 등록 `data` 에 `"copyImageFromScheduleId": 12` 를 넣으면 내 스케줄 12 의 사진을 새 파일로 복사해 붙인다(`image` 파트를 함께 보내면 `image` 우선). 남의 스케줄이면 403, 원본에 사진이 없으면 사진 없이 등록. 그룹에 든 스케줄도 바로 삭제된다(그룹 연결을 함께 끊음).,
 `groupId`·`groupName`·`groupColor`(속한 복약 그룹, 없으면 모두 `null` — 상세·목록·검색·필터·수정 응답 모두. 목록은 그룹을 한 번에 조회)
 
 **등록 요청 (multipart/form-data)**

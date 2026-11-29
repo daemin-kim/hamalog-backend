@@ -116,6 +116,56 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
+        @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+        @DisplayName("기존 약에서 가져오기: copyImageFromScheduleId 로 사진이 새 파일로 복사된다, 남의 스케줄은 403")
+        void copyImageFromExistingSchedule() throws Exception {
+            loginAsTestMember();
+            byte[] png = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            String srcData = String.format("""
+                {"memberId": %d, "name": "원본약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
+                """, testMember.getMemberId(), LocalDate.now());
+            String srcBody = mockMvc.perform(multipart("/medication-schedule")
+                    .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, srcData.getBytes()))
+                    .file(new MockMultipartFile("image", "pill.png", "image/png", png))
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long srcId = objectMapper.readTree(srcBody).get("medicationScheduleId").asLong();
+            String srcVersion = objectMapper.readTree(srcBody).get("imageVersion").asText();
+
+            String copyData = String.format("""
+                {"memberId": %d, "name": "가져온약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                 "alarmType": "SOUND", "copyImageFromScheduleId": %d}
+                """, testMember.getMemberId(), LocalDate.now(), srcId);
+            String copyBody = mockMvc.perform(multipart("/medication-schedule")
+                    .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, copyData.getBytes()))
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.hasImage").value(true))
+                .andReturn().getResponse().getContentAsString();
+            long copyId = objectMapper.readTree(copyBody).get("medicationScheduleId").asLong();
+            org.assertj.core.api.Assertions.assertThat(objectMapper.readTree(copyBody).get("imageVersion").asText())
+                .isNotEqualTo(srcVersion);
+            mockMvc.perform(get("/medication-schedule/{id}/image", copyId).header("Authorization", bearerToken()))
+                .andExpect(status().isOk());
+
+            // 다른 회원은 남의 스케줄 사진을 복사할 수 없다
+            String otherLoginId = "other" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
+            var other = createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
+            login(otherLoginId, TEST_PASSWORD);
+            String stealData = String.format("""
+                {"memberId": %d, "name": "훔친약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                 "alarmType": "SOUND", "copyImageFromScheduleId": %d}
+                """, other.getMemberId(), LocalDate.now(), srcId);
+            mockMvc.perform(multipart("/medication-schedule")
+                    .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, stealData.getBytes()))
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isForbidden());
+        }
+
+        @Test
         @DisplayName("병원명·처방일 없이도 등록된다 (영양제 등)")
         void createWithoutHospitalAndPrescriptionDate() throws Exception {
             loginAsTestMember();

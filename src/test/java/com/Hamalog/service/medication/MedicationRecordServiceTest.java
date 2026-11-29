@@ -484,6 +484,26 @@ class MedicationRecordServiceTest {
         }
 
         @Test
+        @DisplayName("실패: 삭제된 복용 시간은 삭제 이후 회차를 기록할 수 없다 (삭제 전 회차는 가능)")
+        void fail_deletedTimeAfterDeletion() {
+            // given
+            stubValidScheduleAndTime();
+            when(mockTime.isDeleted()).thenReturn(true);
+            when(mockTime.getTakeTime()).thenReturn(java.time.LocalTime.of(8, 0));
+            // 2026-11-28 10:00 에 삭제 → 11-28 08:00 회차는 유효, 11-29 08:00 회차는 없음
+            LocalDateTime deletedAt = LocalDateTime.of(2026, 11, 28, 10, 0);
+            when(mockTime.isDeletedAt(any())).thenAnswer(inv -> !((LocalDateTime) inv.getArgument(0)).isBefore(deletedAt));
+            var afterDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 29));
+            var beforeDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 28));
+
+            // when & then
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(afterDeletion))
+                    .isInstanceOf(MedicationTimeNotFoundException.class);
+            assertThat(medicationRecordService.createMedicationRecord(beforeDeletion).getScheduledDate())
+                    .isEqualTo(LocalDate.of(2026, 11, 28));
+        }
+
+        @Test
         @DisplayName("실패: 일괄 생성에서 다른 스케줄의 복약 시간이면 INVALID_MEDICATION_SCHEDULE")
         void fail_batchTimeOfOtherSchedule() {
             // given

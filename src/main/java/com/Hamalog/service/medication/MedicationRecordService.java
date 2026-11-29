@@ -245,6 +245,16 @@ public class MedicationRecordService {
     }
 
     /**
+     * 삭제된 복용 시간은 삭제 전에 예정됐던 회차만 기록할 수 있다
+     */
+    private void validateTimeNotDeleted(MedicationTime medicationTime, LocalDate scheduledDate) {
+        if (medicationTime.isDeleted()
+                && medicationTime.isDeletedAt(DosePolicy.plannedAt(scheduledDate, medicationTime.getTakeTime()))) {
+            throw new MedicationTimeNotFoundException();
+        }
+    }
+
+    /**
      * 같은 복용 회차(복약 시간 + 날짜)에 기록이 이미 있으면 409
      */
     private void validateNotDuplicated(MedicationTime medicationTime, LocalDate scheduledDate) {
@@ -280,6 +290,7 @@ public class MedicationRecordService {
 
         LocalDate scheduledDate = resolveScheduledDate(request, now);
         validateScheduledDate(scheduledDate, now);
+        validateTimeNotDeleted(medicationTime, scheduledDate);
         validateNotDuplicated(medicationTime, scheduledDate);
 
         return new MedicationRecord(

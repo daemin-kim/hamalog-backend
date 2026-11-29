@@ -10,8 +10,12 @@ import org.springframework.data.repository.query.Param;
 
 public interface MedicationTimeRepository extends JpaRepository<MedicationTime, Long> {
 
-    // 스케줄별 알림 시간 목록 조회
+    // 스케줄별 알림 시간 목록 조회 (삭제된 시간 포함)
     List<MedicationTime> findByMedicationSchedule_MedicationScheduleIdOrderByTakeTimeAsc(Long scheduleId);
+
+    // 스케줄별 알림 시간 목록 조회 (삭제되지 않은 시간만)
+    List<MedicationTime> findByMedicationSchedule_MedicationScheduleIdAndDeletedAtIsNullOrderByTakeTimeAsc(
+            Long scheduleId);
 
     // 알림 시간 단건 조회 (스케줄 정보 포함)
     @Query("SELECT mt FROM MedicationTime mt " +

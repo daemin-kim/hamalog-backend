@@ -23,10 +23,12 @@ import com.Hamalog.service.auth.AuthenticationService;
 import com.Hamalog.service.auth.MemberDeletionService;
 import com.Hamalog.service.auth.MemberRegistrationService;
 import com.Hamalog.service.i18n.MessageService;
+import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,8 +39,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -84,6 +86,11 @@ class AuthControllerTest {
     private SignupRequest signupRequest;
     private LoginRequest loginRequest;
 
+    @AfterEach
+    void signOut() {
+        TestPrincipals.signOut();
+    }
+
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
@@ -94,6 +101,7 @@ class AuthControllerTest {
         jsonConverter.setObjectMapper(objectMapper);
         
         mockMvc = MockMvcBuilders.standaloneSetup(authController)
+                .setCustomArgumentResolvers(TestPrincipals.resolver())
                 .setControllerAdvice(new GlobalExceptionHandler(structuredLogger, handlerUtils, trustedProxyService, inputValidationUtil, null))
                 .setMessageConverters(stringConverter, jsonConverter)
                 .defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
@@ -245,19 +253,10 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("회원탈퇴 성공")
+    @DisplayName("회원탈퇴 성공 - 인증 주체의 회원 ID 와 Bearer 토큰으로 예약")
     void deleteAccount_Success() throws Exception {
         // Given
-        Authentication authentication = mock(Authentication.class);
-        SecurityContext securityContext = mock(SecurityContext.class);
-        
-        given(securityContext.getAuthentication()).willReturn(authentication);
-        given(authentication.isAuthenticated()).willReturn(true);
-        given(authentication.getName()).willReturn("test@example.com");
-        
-        SecurityContextHolder.setContext(securityContext);
-        
-        doNothing().when(memberDeletionService).deleteMember(anyString(), anyString());
+        TestPrincipals.signIn(7L);
 
         // When & Then
         mockMvc.perform(delete("/auth/account")
@@ -265,45 +264,30 @@ class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string("회원 탈퇴가 예약되었습니다. 30일 후 최종 삭제됩니다."));
 
-        verify(memberDeletionService).deleteMember("test@example.com", "jwt.token.here");
+        verify(memberDeletionService).deleteMember(7L, "jwt.token.here");
     }
 
     @Test
-    @DisplayName("회원탈퇴 실패 - 인증되지 않은 사용자")
+    @DisplayName("회원탈퇴 실패 - 인증되지 않은 사용자는 401")
     void deleteAccount_Unauthenticated() throws Exception {
-        // Given
-        Authentication authentication = mock(Authentication.class);
-        SecurityContext securityContext = mock(SecurityContext.class);
-        
-        given(securityContext.getAuthentication()).willReturn(null);
-        SecurityContextHolder.setContext(securityContext);
-
         // When & Then
         mockMvc.perform(delete("/auth/account"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(content().string("인증이 필요합니다"));
+                .andExpect(status().isUnauthorized());
 
-        verify(memberDeletionService, never()).deleteMember(anyString(), anyString());
+        verify(memberDeletionService, never()).deleteMember(any(), any());
     }
 
     @Test
-    @DisplayName("회원탈퇴 실패 - 익명 사용자")
+    @DisplayName("회원탈퇴 실패 - 익명 사용자는 401")
     void deleteAccount_AnonymousUser() throws Exception {
         // Given
-        Authentication authentication = mock(Authentication.class);
-        SecurityContext securityContext = mock(SecurityContext.class);
-        
-        given(securityContext.getAuthentication()).willReturn(authentication);
-        given(authentication.isAuthenticated()).willReturn(true);
-        given(authentication.getName()).willReturn("anonymousUser");
-        
-        SecurityContextHolder.setContext(securityContext);
+        SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+                "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
 
         // When & Then
         mockMvc.perform(delete("/auth/account"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(content().string("인증이 필요합니다"));
+                .andExpect(status().isUnauthorized());
 
-        verify(memberDeletionService, never()).deleteMember(anyString(), anyString());
+        verify(memberDeletionService, never()).deleteMember(any(), any());
     }
 }

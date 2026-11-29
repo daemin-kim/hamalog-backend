@@ -13,7 +13,9 @@ import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.dto.auth.response.TokenRefreshResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
+import com.Hamalog.security.annotation.CurrentSessionId;
+import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.auth.AccountRestoreService;
 import com.Hamalog.service.auth.AuthenticationService;
@@ -34,9 +36,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Authentication API", description = "인증 관련 API (회원가입, 로그인, 로그아웃, 토큰 갱신, 로그인 이력)")
@@ -138,19 +137,9 @@ public class AuthController {
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     public ResponseEntity<String> logout(HttpServletRequest request) {
-        String authorizationHeader = request.getHeader("Authorization");
-        
-        // Bearer 토큰 형식 검증
-        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
-            throw new CustomException(ErrorCode.INVALID_TOKEN);
-        }
-
-        String token = authorizationHeader.substring(7);
-
-        // 토큰 유효성 검증
-        if (!jwtTokenProvider.validateToken(token)) {
-            throw new CustomException(ErrorCode.INVALID_TOKEN);
-        }
+        String token = BearerTokens.resolve(request)
+                .filter(jwtTokenProvider::validateToken)
+                .orElseThrow(() -> new CustomException(ErrorCode.INVALID_TOKEN));
 
         authenticationService.logoutUser(token);
         return ResponseEntity.ok(messageService.getMessage("auth.logout.success"));
@@ -169,22 +158,8 @@ public class AuthController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    public ResponseEntity<String> deleteAccount(HttpServletRequest request) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated() || 
-            "anonymousUser".equals(authentication.getName())) {
-            return ResponseEntity.status(401).body(messageService.getMessage("auth.authentication.required"));
-        }
-
-        String loginId = authentication.getName();
-        
-        String token = null;
-        String authorizationHeader = request.getHeader("Authorization");
-        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
-            token = authorizationHeader.substring(7);
-        }
-
-        memberDeletionService.deleteMember(loginId, token);
+    public ResponseEntity<String> deleteAccount(@CurrentMemberId Long memberId, HttpServletRequest request) {
+        memberDeletionService.deleteMember(memberId, BearerTokens.resolve(request).orElse(null));
 
         return ResponseEntity.ok(messageService.getMessage("auth.account.deletion.scheduled"));
     }
@@ -226,9 +201,8 @@ public class AuthController {
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지 크기 (최대 100)", example = "20")
             @RequestParam(defaultValue = "20") int size,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
         LoginHistoryListResponse response = loginHistoryService.getLoginHistory(memberId, page, size);
         return ResponseEntity.ok(response);
     }
@@ -245,10 +219,10 @@ public class AuthController {
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     public ResponseEntity<ActiveSessionsResponse> getActiveSessions(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId,
+            @CurrentSessionId String sessionId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
-        ActiveSessionsResponse response = loginSessionService.getActiveSessions(memberId, userDetails.getSessionId());
+        ActiveSessionsResponse response = loginSessionService.getActiveSessions(memberId, sessionId);
         return ResponseEntity.ok(response);
     }
 
@@ -268,9 +242,8 @@ public class AuthController {
     public ResponseEntity<String> terminateSession(
             @Parameter(description = "종료할 세션 ID", required = true)
             @PathVariable("session-id") String sessionId,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
         loginSessionService.endSession(memberId, sessionId);
         return ResponseEntity.ok("세션이 종료되었습니다.");
     }
@@ -288,11 +261,11 @@ public class AuthController {
     public ResponseEntity<String> terminateSessions(
             @Parameter(description = "true = 현재 세션 제외 (다른 기기에서 모두 로그아웃)", example = "true")
             @RequestParam(defaultValue = "false") boolean exceptCurrent,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId,
+            @CurrentSessionId String currentSessionId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
         if (exceptCurrent) {
-            loginSessionService.endOtherSessions(memberId, userDetails.getSessionId());
+            loginSessionService.endOtherSessions(memberId, currentSessionId);
             return ResponseEntity.ok("다른 기기의 세션이 모두 종료되었습니다.");
         }
         loginSessionService.endAllSessions(memberId);

@@ -4,9 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.sleep.request.SleepRecordCreateRequest;
 import com.Hamalog.dto.sleep.request.SleepRecordUpdateRequest;
 import com.Hamalog.dto.sleep.response.SleepRecordResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.sleep.SleepRecordService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -24,7 +22,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -54,9 +51,8 @@ public class SleepRecordController {
     @PostMapping
     public ResponseEntity<SleepRecordResponse> createSleepRecord(
             @Valid @RequestBody SleepRecordCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         SleepRecordResponse response = sleepRecordService.createSleepRecord(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -73,9 +69,8 @@ public class SleepRecordController {
     public ResponseEntity<SleepRecordResponse> getSleepRecordByDate(
             @Parameter(description = "기록 날짜 (yyyy-MM-dd)", required = true, example = "2026-11-29", in = ParameterIn.PATH)
             @PathVariable("record-date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate recordDate,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(sleepRecordService.getSleepRecordByDate(memberId, recordDate));
     }
 
@@ -92,9 +87,8 @@ public class SleepRecordController {
             @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @Parameter(description = "끝 날짜 (yyyy-MM-dd)", required = true, example = "2026-11-29")
             @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(sleepRecordService.getSleepRecords(memberId, from, to));
     }
 
@@ -114,9 +108,8 @@ public class SleepRecordController {
             @Parameter(description = "수면 기록 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("sleep-record-id") Long sleepRecordId,
             @Valid @RequestBody SleepRecordUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(sleepRecordService.updateSleepRecord(memberId, sleepRecordId, request));
     }
 
@@ -131,17 +124,9 @@ public class SleepRecordController {
     public ResponseEntity<Void> deleteSleepRecord(
             @Parameter(description = "수면 기록 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("sleep-record-id") Long sleepRecordId,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            @CurrentMemberId Long memberId) {
 
-        Long memberId = getAuthenticatedMemberId(userDetails);
         sleepRecordService.deleteSleepRecord(memberId, sleepRecordId);
         return ResponseEntity.noContent().build();
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

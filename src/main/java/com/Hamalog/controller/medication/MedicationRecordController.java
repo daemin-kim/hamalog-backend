@@ -8,6 +8,9 @@ import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationRecordBatchResponse;
 import com.Hamalog.dto.medication.response.MedicationRecordResponse;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.MedicationRecordService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,8 +26,6 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Medication Record API", description = "복약 기록 관련 CRUD API")
@@ -54,8 +55,7 @@ public class MedicationRecordController {
     )
     public ResponseEntity<List<MedicationRecordResponse>> getMedicationRecords(
             @Parameter(in = ParameterIn.PATH, description = "복약 스케줄 ID", required = true, example = "1")
-            @PathVariable("medication-schedule-id") Long medicationScheduleId,
-            @AuthenticationPrincipal UserDetails userDetails
+            @PathVariable("medication-schedule-id") Long medicationScheduleId
     ) {
         List<MedicationRecord> medicationRecords = medicationRecordService.getMedicationRecords(medicationScheduleId);
         List<MedicationRecordResponse> medicationRecordResponses = medicationRecords.stream()
@@ -83,8 +83,7 @@ public class MedicationRecordController {
     )
     public ResponseEntity<MedicationRecordResponse> getMedicationRecordById(
             @Parameter(in = ParameterIn.PATH, description = "복약 기록 ID", required = true, example = "1")
-            @PathVariable("medication-record-id") Long medicationRecordId,
-            @AuthenticationPrincipal UserDetails userDetails
+            @PathVariable("medication-record-id") Long medicationRecordId
     ) {
         MedicationRecord medicationRecord = medicationRecordService.getMedicationRecord(medicationRecordId);
         return ResponseEntity.ok(MedicationRecordResponse.from(medicationRecord));
@@ -111,8 +110,7 @@ public class MedicationRecordController {
     )
     public ResponseEntity<MedicationRecordResponse> createMedicationRecord(
             @Parameter(description = "복약 기록 생성 요청 데이터", required = true)
-            @Valid @RequestBody MedicationRecordCreateRequest medicationRecordCreateRequest,
-            @AuthenticationPrincipal UserDetails userDetails
+            @Valid @RequestBody MedicationRecordCreateRequest medicationRecordCreateRequest
     ) {
         MedicationRecord createdMedicationRecord = medicationRecordService.createMedicationRecord(medicationRecordCreateRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(MedicationRecordResponse.from(createdMedicationRecord));
@@ -140,8 +138,7 @@ public class MedicationRecordController {
             @PathVariable("medication-record-id") Long medicationRecordId,
 
             @Parameter(description = "복약 기록 수정 요청 데이터", required = true)
-            @Valid @RequestBody MedicationRecordUpdateRequest medicationRecordUpdateRequest,
-            @AuthenticationPrincipal UserDetails userDetails
+            @Valid @RequestBody MedicationRecordUpdateRequest medicationRecordUpdateRequest
     ) {
         MedicationRecord updatedMedicationRecord = medicationRecordService.updateMedicationRecord(medicationRecordId, medicationRecordUpdateRequest);
         return ResponseEntity.ok(MedicationRecordResponse.from(updatedMedicationRecord));
@@ -163,8 +160,7 @@ public class MedicationRecordController {
     )
     public ResponseEntity<Void> deleteMedicationRecord(
             @Parameter(in = ParameterIn.PATH, description = "삭제할 복약 기록 ID", required = true, example = "1")
-            @PathVariable("medication-record-id") Long medicationRecordId,
-            @AuthenticationPrincipal UserDetails userDetails
+            @PathVariable("medication-record-id") Long medicationRecordId
     ) {
         medicationRecordService.deleteMedicationRecord(medicationRecordId);
         return ResponseEntity.noContent().build();
@@ -186,14 +182,13 @@ public class MedicationRecordController {
     public ResponseEntity<MedicationRecordBatchResponse> createMedicationRecordsBatch(
             @Parameter(description = "복약 기록 일괄 생성 요청 데이터", required = true)
             @Valid @RequestBody MedicationRecordBatchCreateRequest request,
-            @AuthenticationPrincipal UserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
         // 일괄 API 는 단건과 달리 애스펙트 소유권 검사가 없어, 모든 대상 스케줄이 본인 것인지 직접 확인한다
-        String loginId = userDetails.getUsername();
         boolean allOwned = request.records().stream()
-                .allMatch(item -> medicationRecordService.isOwnerOfSchedule(item.medicationScheduleId(), loginId));
+                .allMatch(item -> medicationRecordService.isScheduleOwnedBy(item.medicationScheduleId(), memberId));
         if (!allOwned) {
-            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.FORBIDDEN);
         }
         List<MedicationRecord> createdRecords = medicationRecordService.createMedicationRecordsBatch(request.records());
         List<MedicationRecordResponse> responses = createdRecords.stream()
@@ -216,13 +211,12 @@ public class MedicationRecordController {
     public ResponseEntity<MedicationRecordBatchResponse> updateMedicationRecordsBatch(
             @Parameter(description = "복약 기록 일괄 수정 요청 데이터", required = true)
             @Valid @RequestBody MedicationRecordBatchUpdateRequest request,
-            @AuthenticationPrincipal UserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        String loginId = userDetails.getUsername();
         boolean allOwned = request.records().stream()
-                .allMatch(item -> medicationRecordService.isOwnerOfRecord(item.medicationRecordId(), loginId));
+                .allMatch(item -> medicationRecordService.isRecordOwnedBy(item.medicationRecordId(), memberId));
         if (!allOwned) {
-            throw new com.Hamalog.exception.CustomException(com.Hamalog.exception.ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.FORBIDDEN);
         }
         List<MedicationRecord> updatedRecords = medicationRecordService.updateMedicationRecordsBatch(request.records());
         List<MedicationRecordResponse> responses = updatedRecords.stream()

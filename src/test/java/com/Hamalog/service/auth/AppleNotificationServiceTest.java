@@ -80,7 +80,7 @@ class AppleNotificationServiceTest {
         service.handle("payload");
 
         verify(loginSessionService).endAllSessions(9L);
-        verify(memberDeletionService).deleteMember(LOGIN_ID, null);
+        verify(memberDeletionService).deleteMember(9L, null);
     }
 
     @Test

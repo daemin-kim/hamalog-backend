@@ -7,9 +7,8 @@ import com.Hamalog.dto.auth.request.ProfileUpdateRequest;
 import com.Hamalog.dto.auth.request.TermsAgreementRequest;
 import com.Hamalog.dto.auth.response.MemberConsentResponse;
 import com.Hamalog.dto.auth.response.MemberProfileResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
+import com.Hamalog.security.annotation.CurrentSessionId;
 import com.Hamalog.service.auth.MemberConsentService;
 import com.Hamalog.service.auth.MemberProfileService;
 import com.Hamalog.service.i18n.MessageService;
@@ -23,7 +22,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Member Profile API", description = "회원 프로필·약관 동의 관련 API")
@@ -48,9 +46,8 @@ public class MemberController {
     })
     @GetMapping("/profile")
     public ResponseEntity<MemberProfileResponse> getMyProfile(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         MemberProfileResponse response = memberProfileService.getProfile(memberId);
         return ResponseEntity.ok(response);
     }
@@ -68,9 +65,8 @@ public class MemberController {
     @PutMapping("/profile")
     public ResponseEntity<MemberProfileResponse> updateProfile(
             @Valid @RequestBody ProfileUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         MemberProfileResponse response = memberProfileService.updateProfile(memberId, request);
         return ResponseEntity.ok(response);
     }
@@ -87,10 +83,10 @@ public class MemberController {
     @PutMapping("/password")
     public ResponseEntity<String> changePassword(
             @Valid @RequestBody PasswordChangeRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId,
+            @CurrentSessionId String sessionId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
-        memberProfileService.changePassword(memberId, userDetails.getSessionId(), request);
+        memberProfileService.changePassword(memberId, sessionId, request);
         return ResponseEntity.ok(messageService.getMessage("auth.password.change.success"));
     }
 
@@ -108,9 +104,8 @@ public class MemberController {
     @PostMapping("/terms")
     public ResponseEntity<MemberConsentResponse> agreeTerms(
             @Valid @RequestBody TermsAgreementRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(memberConsentService.agreeTerms(memberId, request));
     }
 
@@ -127,17 +122,8 @@ public class MemberController {
     @PutMapping("/consents")
     public ResponseEntity<MemberConsentResponse> updateConsents(
             @Valid @RequestBody ConsentUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(memberConsentService.updateOptionalConsents(memberId, request));
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

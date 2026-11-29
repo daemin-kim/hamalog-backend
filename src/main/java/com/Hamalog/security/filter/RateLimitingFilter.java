@@ -3,6 +3,7 @@ package com.Hamalog.security.filter;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.RequestPaths;
 import com.Hamalog.security.SecurityErrorResponseWriter;
+import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.security.RateLimitingService;
 import com.Hamalog.service.security.RateLimitingService.Decision;
@@ -113,7 +114,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             }
             decision = rateLimitingService.consumeAuth(clientIp, loginId);
         } else {
-            Long memberId = bearerToken(request).flatMap(jwtTokenProvider::peekMemberId).orElse(null);
+            Long memberId = BearerTokens.resolve(request).flatMap(jwtTokenProvider::peekMemberId).orElse(null);
             decision = rateLimitingService.consumeApi(memberId, clientIp);
         }
 
@@ -159,14 +160,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         } catch (IOException e) {
             return null;
         }
-    }
-
-    private static Optional<String> bearerToken(HttpServletRequest request) {
-        String header = request.getHeader("Authorization");
-        if (StringUtils.hasText(header) && header.startsWith("Bearer ")) {
-            return Optional.of(header.substring(7));
-        }
-        return Optional.empty();
     }
 
     @Override

@@ -5,9 +5,7 @@ import com.Hamalog.dto.medication.request.DoseBatchRequest;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import com.Hamalog.dto.medication.response.DoseResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.medication.MedicationDoseCommandService;
 import com.Hamalog.service.medication.MedicationDoseQueryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,7 +21,6 @@ import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -55,9 +52,8 @@ public class MedicationDoseController {
     public ResponseEntity<DailyDoseResponse> getDailyDoses(
             @Parameter(description = "조회 날짜 (yyyy-MM-dd, 생략 시 오늘)", example = "2026-11-29")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(medicationDoseQueryService.getDailyDoses(memberId, date));
     }
 
@@ -89,9 +85,8 @@ public class MedicationDoseController {
                     required = true, example = "2026-11-29")
             @PathVariable("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @Valid @RequestBody DoseRecordRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(medicationDoseCommandService.recordDose(memberId, scheduleId, timeId, date, request));
     }
 
@@ -112,9 +107,8 @@ public class MedicationDoseController {
             @PathVariable("time-id") Long timeId,
             @Parameter(in = ParameterIn.PATH, description = "회차 날짜 (yyyy-MM-dd)", required = true, example = "2026-11-29")
             @PathVariable("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         medicationDoseCommandService.cancelDose(memberId, scheduleId, timeId, date);
         return ResponseEntity.noContent().build();
     }
@@ -135,17 +129,8 @@ public class MedicationDoseController {
     @PostMapping("/batch")
     public ResponseEntity<DailyDoseResponse> recordDosesBatch(
             @Valid @RequestBody DoseBatchRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(medicationDoseCommandService.recordDosesBatch(memberId, request));
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

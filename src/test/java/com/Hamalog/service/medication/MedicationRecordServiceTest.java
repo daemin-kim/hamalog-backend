@@ -260,57 +260,56 @@ class MedicationRecordServiceTest {
     }
 
     @Test
-    @DisplayName("Should return true when user is owner of schedule")
-    void isOwnerOfSchedule_WithValidOwner_ShouldReturnTrue() {
+    @DisplayName("일괄 API 소유권: 내 스케줄이면 true (회원 ID 비교)")
+    void isScheduleOwnedBy_WithOwner_ShouldReturnTrue() {
         // given
-        Long scheduleId = 1L;
-        String loginId = "testUser";
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
         when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getLoginId()).thenReturn(loginId);
+        when(mockMember.getMemberId()).thenReturn(7L);
 
-        // when
-        boolean result = medicationRecordService.isOwnerOfSchedule(scheduleId, loginId);
-
-        // then
-        assertThat(result).isTrue();
-        verify(medicationScheduleRepository).findById(scheduleId);
-        verify(mockSchedule).getMember();
-        verify(mockMember).getLoginId();
+        // when & then
+        assertThat(medicationRecordService.isScheduleOwnedBy(1L, 7L)).isTrue();
     }
 
     @Test
-    @DisplayName("Should return false when user is not owner of schedule")
-    void isOwnerOfSchedule_WithInvalidOwner_ShouldReturnFalse() {
+    @DisplayName("일괄 API 소유권: 남의 스케줄이면 false")
+    void isScheduleOwnedBy_WithOtherMember_ShouldReturnFalse() {
         // given
-        Long scheduleId = 1L;
-        String loginId = "otherUser";
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
         when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getLoginId()).thenReturn("testUser");
+        when(mockMember.getMemberId()).thenReturn(7L);
 
-        // when
-        boolean result = medicationRecordService.isOwnerOfSchedule(scheduleId, loginId);
-
-        // then
-        assertThat(result).isFalse();
-        verify(medicationScheduleRepository).findById(scheduleId);
+        // when & then
+        assertThat(medicationRecordService.isScheduleOwnedBy(1L, 8L)).isFalse();
     }
 
     @Test
-    @DisplayName("Should return false when schedule not found")
-    void isOwnerOfSchedule_WithNonExistentSchedule_ShouldReturnFalse() {
+    @DisplayName("일괄 API 소유권: 없는 스케줄·회원 ID 없음이면 false")
+    void isScheduleOwnedBy_WithNonExistentScheduleOrNullMember_ShouldReturnFalse() {
         // given
-        Long scheduleId = 999L;
-        String loginId = "testUser";
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.empty());
+        when(medicationScheduleRepository.findById(999L)).thenReturn(Optional.empty());
 
-        // when
-        boolean result = medicationRecordService.isOwnerOfSchedule(scheduleId, loginId);
+        // when & then
+        assertThat(medicationRecordService.isScheduleOwnedBy(999L, 7L)).isFalse();
+        assertThat(medicationRecordService.isScheduleOwnedBy(1L, null)).isFalse();
+        assertThat(medicationRecordService.isScheduleOwnedBy(null, 7L)).isFalse();
+    }
 
-        // then
-        assertThat(result).isFalse();
-        verify(medicationScheduleRepository).findById(scheduleId);
+    @Test
+    @DisplayName("일괄 API 소유권: 기록의 스케줄이 내 것이면 true, 남의 것·없는 기록이면 false")
+    void isRecordOwnedBy_ComparesMemberId() {
+        // given
+        when(medicationRecordRepository.findById(1L)).thenReturn(Optional.of(mockRecord));
+        when(medicationRecordRepository.findById(999L)).thenReturn(Optional.empty());
+        when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
+        when(mockSchedule.getMember()).thenReturn(mockMember);
+        when(mockMember.getMemberId()).thenReturn(7L);
+
+        // when & then
+        assertThat(medicationRecordService.isRecordOwnedBy(1L, 7L)).isTrue();
+        assertThat(medicationRecordService.isRecordOwnedBy(1L, 8L)).isFalse();
+        assertThat(medicationRecordService.isRecordOwnedBy(999L, 7L)).isFalse();
+        assertThat(medicationRecordService.isRecordOwnedBy(null, 7L)).isFalse();
     }
 
     @Test

@@ -2,9 +2,7 @@ package com.Hamalog.controller.export;
 
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.export.ExportDataResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.export.ExportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -25,7 +23,6 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -57,9 +54,8 @@ public class ExportController {
     })
     @GetMapping("/my-data")
     public ResponseEntity<ExportDataResponse> exportMyData(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         log.info("데이터 내보내기 요청 - memberId: {}", memberId);
 
         ExportDataResponse response = exportService.exportAllData(memberId);
@@ -76,9 +72,8 @@ public class ExportController {
     })
     @GetMapping("/my-data/download")
     public ResponseEntity<byte[]> downloadMyDataAsJson(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         log.info("데이터 JSON 파일 다운로드 요청 - memberId: {}", memberId);
 
         String jsonData = exportService.exportAsJson(memberId);
@@ -109,14 +104,12 @@ public class ExportController {
     })
     @GetMapping("/medication-records")
     public ResponseEntity<byte[]> exportMedicationRecordsCsv(
-            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @CurrentMemberId Long memberId,
             @Parameter(description = "시작 날짜 (yyyy-MM-dd)", example = "2025-01-01")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "종료 날짜 (yyyy-MM-dd)", example = "2025-12-31")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
-
         // 기본값: 최근 3개월
         if (endDate == null) {
             endDate = LocalDate.now(clock);
@@ -157,13 +150,5 @@ public class ExportController {
     static String medicationRecordsFilename(LocalDate startDate, LocalDate endDate) {
         return "hamalog-medication-records_" + startDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
                 + "_" + endDate.format(DateTimeFormatter.ISO_LOCAL_DATE) + ".csv";
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

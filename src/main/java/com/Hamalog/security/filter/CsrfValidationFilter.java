@@ -3,6 +3,7 @@ package com.Hamalog.security.filter;
 import com.Hamalog.security.RequestPaths;
 import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.csrf.CsrfTokenProvider;
+import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -36,8 +37,6 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(CsrfValidationFilter.class);
 
     private static final String CSRF_TOKEN_HEADER = "X-CSRF-TOKEN";
-    private static final String JWT_HEADER = "Authorization";
-    private static final String BEARER_PREFIX = "Bearer ";
     /** OAuth2 로그인 성공 시 웹 클라이언트에 내려주는 쿠키 (OAuth2AuthenticationSuccessHandler) */
     static final String AUTH_COOKIE_NAME = "auth_token";
 
@@ -115,8 +114,7 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     }
 
     private boolean hasBearerToken(HttpServletRequest request) {
-        String authHeader = request.getHeader(JWT_HEADER);
-        return StringUtils.hasText(authHeader) && authHeader.startsWith(BEARER_PREFIX);
+        return BearerTokens.hasBearerScheme(request);
     }
 
     private String findAuthCookie(HttpServletRequest request) {

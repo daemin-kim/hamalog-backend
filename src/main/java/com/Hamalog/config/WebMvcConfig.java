@@ -1,5 +1,6 @@
 package com.Hamalog.config;
 
+import com.Hamalog.security.CurrentPrincipalArgumentResolver;
 import com.Hamalog.security.consent.TermsConsentInterceptor;
 import java.util.ArrayList;
 import java.util.List;
@@ -7,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -34,6 +36,14 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(termsConsentInterceptor).addPathPatterns("/**");
+    }
+
+    /**
+     * {@code @CurrentMemberId Long} · {@code @CurrentSessionId String} 컨트롤러 인자 (인증 주체에서 채움)
+     */
+    @Override
+    public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
+        resolvers.add(new CurrentPrincipalArgumentResolver());
     }
 
     @Override

@@ -124,15 +124,27 @@ public class MedicationRecordService {
         medicationRecordRepository.delete(medicationRecord);
     }
     
-    public boolean isOwnerOfSchedule(Long medicationScheduleId, String loginId) {
-        if (medicationScheduleId == null || loginId == null) {
+    /** 일괄 API 소유권 확인: 스케줄이 이 회원 것인지 (없는 스케줄이면 false) */
+    public boolean isScheduleOwnedBy(Long medicationScheduleId, Long memberId) {
+        if (medicationScheduleId == null || memberId == null) {
             return false;
         }
         return medicationScheduleRepository.findById(medicationScheduleId)
-                .map(schedule -> schedule.getMember().getLoginId().equals(loginId))
+                .map(schedule -> memberId.equals(schedule.getMember().getMemberId()))
                 .orElse(false);
     }
-    
+
+    /** 일괄 API 소유권 확인: 기록이 이 회원 것인지 (없는 기록이면 false) */
+    public boolean isRecordOwnedBy(Long medicationRecordId, Long memberId) {
+        if (medicationRecordId == null || memberId == null) {
+            return false;
+        }
+        return medicationRecordRepository.findById(medicationRecordId)
+                .map(record -> memberId.equals(record.getMedicationSchedule().getMember().getMemberId()))
+                .orElse(false);
+    }
+
+    /** {@link com.Hamalog.security.aspect.ResourceOwnershipAspect} 의 단건 기록 소유권 검사 (로그인 ID 기준) */
     public boolean isOwnerOfRecord(Long medicationRecordId, String loginId) {
         if (medicationRecordId == null || loginId == null) {
             return false;

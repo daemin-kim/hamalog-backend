@@ -7,6 +7,7 @@ import com.Hamalog.security.filter.CsrfValidationFilter;
 import com.Hamalog.security.filter.RateLimitingFilter;
 import com.Hamalog.security.filter.RequestSizeMonitoringFilter;
 import com.Hamalog.security.filter.TrustedProxyService;
+import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtAuthenticationFilter;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.oauth2.OAuth2AuthenticationSuccessHandler;
@@ -144,8 +145,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, authException) -> {
                             // API 요청에 대해 401 JSON 응답 반환 (OAuth2 리다이렉트 방지).
                             // 토큰이 왔는데 인증이 안 됐다면 만료·위조 → 앱은 refresh 후 재시도한다.
-                            String authHeader = request.getHeader("Authorization");
-                            boolean hasToken = authHeader != null && authHeader.startsWith("Bearer ");
+                            boolean hasToken = BearerTokens.hasBearerScheme(request);
                             SecurityErrorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED,
                                     hasToken ? "INVALID_TOKEN" : "UNAUTHORIZED",
                                     hasToken ? "유효하지 않거나 만료된 토큰입니다." : "인증이 필요합니다.");

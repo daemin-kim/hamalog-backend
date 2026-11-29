@@ -3,6 +3,7 @@ package com.Hamalog.controller.auth;
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.security.csrf.CsrfTokenProvider;
 import com.Hamalog.security.filter.TrustedProxyService;
+import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -31,9 +32,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @Slf4j
 public class CsrfController {
-
-    private static final String JWT_HEADER = "Authorization";
-    private static final String BEARER_PREFIX = "Bearer ";
 
     private final CsrfTokenProvider csrfTokenProvider;
     private final JwtTokenProvider jwtTokenProvider;
@@ -139,12 +137,10 @@ public class CsrfController {
      * JWT 토큰에서 사용자 ID 추출
      */
     private String extractUserIdFromJwt(HttpServletRequest request) {
-        String authHeader = request.getHeader(JWT_HEADER);
-        if (!StringUtils.hasText(authHeader) || !authHeader.startsWith(BEARER_PREFIX)) {
+        String token = BearerTokens.resolve(request).orElse(null);
+        if (token == null) {
             return null;
         }
-        
-        String token = authHeader.substring(BEARER_PREFIX.length());
         try {
             if (jwtTokenProvider.validateToken(token)) {
                 return jwtTokenProvider.getLoginIdFromToken(token);

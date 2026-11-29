@@ -13,13 +13,14 @@ import com.Hamalog.dto.auth.request.ProfileUpdateRequest;
 import com.Hamalog.dto.auth.request.TermsAgreementRequest;
 import com.Hamalog.dto.auth.response.MemberConsentResponse;
 import com.Hamalog.dto.auth.response.MemberProfileResponse;
-import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.service.auth.MemberConsentService;
 import com.Hamalog.service.auth.MemberProfileService;
 import com.Hamalog.service.i18n.MessageService;
+import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -28,16 +29,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.support.WebDataBinderFactory;
-import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.filter.CharacterEncodingFilter;
-import org.springframework.web.method.support.HandlerMethodArgumentResolver;
-import org.springframework.web.method.support.ModelAndViewContainer;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MemberController 테스트")
@@ -60,6 +55,11 @@ class MemberControllerTest {
     private ObjectMapper objectMapper;
     private MemberProfileResponse mockProfileResponse;
 
+    @AfterEach
+    void signOut() {
+        TestPrincipals.signOut();
+    }
+
     @BeforeEach
     void setUp() {
         CharacterEncodingFilter filter = new CharacterEncodingFilter();
@@ -67,13 +67,14 @@ class MemberControllerTest {
         filter.setForceEncoding(true);
 
         mockMvc = MockMvcBuilders.standaloneSetup(memberController)
-                .setCustomArgumentResolvers(new MockCustomUserDetailsArgumentResolver())
+                .setCustomArgumentResolvers(TestPrincipals.resolver())
                 .addFilters(filter)
                 .build();
         objectMapper = new ObjectMapper();
         objectMapper.findAndRegisterModules();
 
         mockProfileResponse = profileResponse("테스트 사용자", "테스트닉네임", "01012345678");
+        TestPrincipals.signIn(1L);
     }
 
     private static MemberProfileResponse profileResponse(String name, String nickName, String phoneNumber) {
@@ -87,27 +88,6 @@ class MemberControllerTest {
                 .createdAt(LocalDateTime.now())
                 .build();
         return MemberProfileResponse.from(member, MemberConsentResponse.from(null, "v2"));
-    }
-
-    private static class MockCustomUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
-
-        @Override
-        public boolean supportsParameter(MethodParameter parameter) {
-            return parameter.hasParameterAnnotation(AuthenticationPrincipal.class) &&
-                    CustomUserDetails.class.isAssignableFrom(parameter.getParameterType());
-        }
-
-        @Override
-        public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-                                       NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-            Member mockMember = mock(Member.class);
-            lenient().when(mockMember.getMemberId()).thenReturn(1L);
-            lenient().when(mockMember.getLoginId()).thenReturn("test@example.com");
-
-            CustomUserDetails mockUserDetails = mock(CustomUserDetails.class);
-            lenient().when(mockUserDetails.getMember()).thenReturn(mockMember);
-            return mockUserDetails;
-        }
     }
 
     @Nested

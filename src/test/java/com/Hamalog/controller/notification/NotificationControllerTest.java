@@ -7,15 +7,15 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.notification.request.NotificationSettingsUpdateRequest;
 import com.Hamalog.dto.notification.response.NotificationSettingsResponse;
-import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.service.notification.NotificationSettingsService;
+import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,17 +25,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.support.WebDataBinderFactory;
-import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.method.support.HandlerMethodArgumentResolver;
-import org.springframework.web.method.support.ModelAndViewContainer;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("NotificationController 테스트")
@@ -51,6 +45,11 @@ class NotificationControllerTest {
 
     private ObjectMapper objectMapper;
 
+    @AfterEach
+    void signOut() {
+        TestPrincipals.signOut();
+    }
+
     @BeforeEach
     void setUp() {
         // 운영(Spring Boot)과 같게 시각을 "HH:mm:ss" 문자열로 직렬화
@@ -58,29 +57,10 @@ class NotificationControllerTest {
                 .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .build();
         mockMvc = MockMvcBuilders.standaloneSetup(notificationController)
-                .setCustomArgumentResolvers(new MockCustomUserDetailsArgumentResolver())
+                .setCustomArgumentResolvers(TestPrincipals.resolver())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .build();
-    }
-
-    private static class MockCustomUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
-
-        @Override
-        public boolean supportsParameter(MethodParameter parameter) {
-            return parameter.hasParameterAnnotation(AuthenticationPrincipal.class) &&
-                    CustomUserDetails.class.isAssignableFrom(parameter.getParameterType());
-        }
-
-        @Override
-        public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-                                       NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-            Member mockMember = mock(Member.class);
-            lenient().when(mockMember.getMemberId()).thenReturn(1L);
-
-            CustomUserDetails mockUserDetails = mock(CustomUserDetails.class);
-            lenient().when(mockUserDetails.getMember()).thenReturn(mockMember);
-            return mockUserDetails;
-        }
+        TestPrincipals.signIn(1L);
     }
 
     private static NotificationSettingsResponse defaultResponse() {

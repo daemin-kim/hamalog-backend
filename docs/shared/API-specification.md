@@ -1254,7 +1254,8 @@ formData.append('image', imageFile); // 선택
 | 삭제 | `/mood-diary/{id}` | `DELETE` | 소유자만 삭제 |
 | 통계 조회 | `/mood-diary/stats/{member-id}` | `GET` | 기분 분포, 연속 작성일 |
 | 캘린더 조회 | `/mood-diary/calendar/{member-id}` | `GET` | 월별 작성 현황 |
-| 검색 | `/mood-diary/search/{member-id}` | `GET` | 내용 검색 |
+
+- **검색(`GET /mood-diary/search/{member-id}`)은 제거됨 → 404** (2026-11). 일기 본문은 암호화해 저장하므로 서버에서 내용을 검색할 수 없어 항상 빈 결과였고, 앱 설계에도 없다. 검색이 필요해지면 기기에서 받은 일기로 앱이 검색한다.
 
 **마음 일기 데이터 구조**
 

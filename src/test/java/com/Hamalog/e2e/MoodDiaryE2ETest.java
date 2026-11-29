@@ -113,6 +113,17 @@ class MoodDiaryE2ETest extends BaseE2ETest {
         }
     }
 
+    @Test
+    @DisplayName("일기 검색 API 는 제거됨 → 404 (암호화된 본문은 서버에서 검색할 수 없어 항상 빈 결과였다)")
+    void searchEndpointRemoved() throws Exception {
+        loginAsTestMember();
+
+        mockMvc.perform(get("/mood-diary/search/{id}", testMember.getMemberId())
+                .param("keyword", "행복")
+                .header("Authorization", bearerToken()))
+            .andExpect(status().isNotFound());
+    }
+
     @Nested
     @DisplayName("시나리오 3: ID 기반 조회·삭제 소유권 (실제 요청처럼 트랜잭션 없이)")
     class OwnershipWithoutTestTransaction {

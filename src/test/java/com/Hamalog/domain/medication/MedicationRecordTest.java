@@ -16,6 +16,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("MedicationRecord Domain Entity Tests")
 class MedicationRecordTest {
 
+    private static final LocalDate SCHEDULED_DATE = LocalDate.of(2025, 1, 1);
+
     @Mock
     private MedicationSchedule mockMedicationSchedule;
     
@@ -50,6 +52,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             isTakeMedication,
             realTakeTime
         );
@@ -74,6 +77,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             isTakeMedication,
             realTakeTime
         );
@@ -95,6 +99,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             isTakeMedication,
             realTakeTime
         );
@@ -115,6 +120,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             isTakeMedication,
             realTakeTime
         );
@@ -135,6 +141,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             isTakeMedication,
             realTakeTime
         );
@@ -151,6 +158,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             false,
             null
         );
@@ -175,6 +183,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             true,
             LocalDateTime.now().minusHours(1)
         );
@@ -198,6 +207,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             true,
             originalTakeTime
         );
@@ -221,6 +231,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             false,
             null
         );
@@ -253,6 +264,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             isTakeMedication,
             realTakeTime
         );
@@ -269,6 +281,7 @@ class MedicationRecordTest {
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
+            SCHEDULED_DATE,
             true,
             LocalDateTime.now()
         );

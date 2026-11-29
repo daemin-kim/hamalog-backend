@@ -33,8 +33,10 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -211,6 +213,16 @@ public class GlobalExceptionHandler {
                 "UNSUPPORTED_MEDIA_TYPE", errorMessage, "MEDIA_TYPE_ERROR");
     }
 
+    /**
+     * 쿼리·경로 파라미터 형식 오류 (예: date=2025-13-40) 와 필수 파라미터 누락은 400 으로 응답한다.
+     */
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
+    public ResponseEntity<ErrorResponse> handleInvalidRequestParameter(Exception ex, HttpServletRequest request) {
+        return handleSimpleException(ex, request, HttpStatus.BAD_REQUEST,
+                ErrorCode.INVALID_PARAMETER.getCode(),
+                ErrorCode.INVALID_PARAMETER.getMessage(), "PARAMETER_ERROR");
+    }
+
     @ExceptionHandler(MissingServletRequestPartException.class)
     public ResponseEntity<ErrorResponse> handleMissingPart(MissingServletRequestPartException ex, HttpServletRequest request) {
         String errorMessage = String.format("Required request part '%s' is missing.", ex.getRequestPartName());
@@ -384,7 +396,7 @@ public class GlobalExceptionHandler {
                  INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED, REFRESH_TOKEN_REVOKED -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
             case OPTIMISTIC_LOCK_FAILED, RESOURCE_CONFLICT, DUPLICATE_MEMBER,
-                 DIARY_ALREADY_EXISTS -> HttpStatus.CONFLICT;
+                 DIARY_ALREADY_EXISTS, DUPLICATE_MEDICATION_RECORD -> HttpStatus.CONFLICT;
             case EXTERNAL_API_TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
             case FILE_SIZE_EXCEEDED -> HttpStatus.PAYLOAD_TOO_LARGE;
             default -> HttpStatus.BAD_REQUEST;

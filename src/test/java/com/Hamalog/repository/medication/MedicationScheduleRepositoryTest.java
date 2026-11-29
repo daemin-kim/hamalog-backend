@@ -9,6 +9,7 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,34 @@ class MedicationScheduleRepositoryTest {
         assertThat(schedules).hasSize(2);
         assertThat(schedules).extracting("name").containsExactlyInAnyOrder("Medicine A", "Medicine B");
         assertThat(schedules).allMatch(schedule -> schedule.getMember().getMemberId().equals(testMember.getMemberId()));
+    }
+
+    @Test
+    @DisplayName("활성 스케줄만 복용 시각(삭제된 시각 포함)과 함께 한 번에 조회한다")
+    void findActiveWithTimesByMemberId_ReturnsActiveSchedulesWithTimes() {
+        // given
+        MedicationSchedule active = createTestMedicationSchedule(testMember, "Active");
+        active.addMedicationTime(LocalTime.of(9, 0));
+        active.addMedicationTime(LocalTime.of(21, 0)).delete(LocalDateTime.of(2026, 11, 29, 12, 0));
+        MedicationSchedule inactive = createTestMedicationSchedule(testMember, "Inactive");
+        inactive.addMedicationTime(LocalTime.of(9, 0));
+        inactive.deactivate();
+        MedicationSchedule others = createTestMedicationSchedule(anotherMember, "Others");
+        entityManager.persistAndFlush(active);
+        entityManager.persistAndFlush(inactive);
+        entityManager.persistAndFlush(others);
+        entityManager.clear();
+
+        // when
+        List<MedicationSchedule> schedules =
+                medicationScheduleRepository.findActiveWithTimesByMemberId(testMember.getMemberId());
+
+        // then
+        assertThat(schedules).singleElement().satisfies(schedule -> {
+            assertThat(schedule.getName()).isEqualTo("Active");
+            assertThat(org.hibernate.Hibernate.isInitialized(schedule.getMedicationTimes())).isTrue();
+            assertThat(schedule.getMedicationTimes()).hasSize(2);
+        });
     }
 
     @Test

@@ -2,12 +2,14 @@ package com.Hamalog.service.medication;
 
 import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.events.medication.MedicationRecordCreated;
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.medication.DuplicateMedicationRecordException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
@@ -17,6 +19,8 @@ import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +39,7 @@ public class MedicationRecordService {
     private final MedicationTimeRepository medicationTimeRepository;
     private final MemberRepository memberRepository;
     private final DomainEventPublisher domainEventPublisher;
+    private final Clock clock;
 
     public List<MedicationRecord> getMedicationRecords(Long medicationScheduleId) {
         if (medicationScheduleId == null || medicationScheduleId <= 0) {
@@ -69,37 +74,16 @@ public class MedicationRecordService {
     public MedicationRecord createMedicationRecord(
             MedicationRecordCreateRequest medicationRecordCreateRequest
     ) {
-        // 입력값 검증
-        validateMedicationRecordCreateRequest(medicationRecordCreateRequest);
-
-        MedicationSchedule medicationSchedule = medicationScheduleRepository.findById(medicationRecordCreateRequest.medicationScheduleId())
-                .orElseThrow(MedicationScheduleNotFoundException::new);
-
-        MedicationTime medicationTime = medicationTimeRepository.findById(medicationRecordCreateRequest.medicationTimeId())
-                .orElseThrow(MedicationTimeNotFoundException::new);
-
-        // 비즈니스 로직 검증: MedicationTime이 해당 MedicationSchedule에 속하는지 확인
-        validateMedicationTimeBelongsToSchedule(medicationTime, medicationSchedule);
-
-        // 복용 시간 검증
-        if (medicationRecordCreateRequest.isTakeMedication() && medicationRecordCreateRequest.realTakeTime() != null) {
-            validateRealTakeTime(medicationRecordCreateRequest.realTakeTime());
-        }
-
-        MedicationRecord medicationRecord = new MedicationRecord(
-                medicationSchedule,
-                medicationTime,
-                medicationRecordCreateRequest.isTakeMedication(),
-                medicationRecordCreateRequest.realTakeTime()
-        );
-
+        MedicationRecord medicationRecord = buildValidatedRecord(medicationRecordCreateRequest);
         MedicationRecord savedRecord = medicationRecordRepository.save(medicationRecord);
+
+        MedicationSchedule medicationSchedule = medicationRecord.getMedicationSchedule();
 
         // 도메인 이벤트 발행
         MedicationRecordCreated event = new MedicationRecordCreated(
                 savedRecord.getMedicationRecordId(),
                 medicationSchedule.getMedicationScheduleId(),
-                medicationTime.getMedicationTimeId(),
+                medicationRecord.getMedicationTime().getMedicationTimeId(),
                 medicationSchedule.getMember().getMemberId(),
                 medicationSchedule.getMember().getLoginId(),
                 savedRecord.getIsTakeMedication(),
@@ -133,7 +117,7 @@ public class MedicationRecordService {
 
         // 복용 시간 검증
         if (medicationRecordUpdateRequest.isTakeMedication() && medicationRecordUpdateRequest.realTakeTime() != null) {
-            validateRealTakeTime(medicationRecordUpdateRequest.realTakeTime());
+            validateRealTakeTime(medicationRecordUpdateRequest.realTakeTime(), LocalDateTime.now(clock));
         }
 
         medicationRecord.update(
@@ -230,22 +214,103 @@ public class MedicationRecordService {
     /**
      * 실제 복용 시간 검증 - 미래 시간은 불가
      */
-    private void validateRealTakeTime(LocalDateTime realTakeTime) {
-        if (realTakeTime.isAfter(LocalDateTime.now())) {
+    private void validateRealTakeTime(LocalDateTime realTakeTime, LocalDateTime now) {
+        if (realTakeTime.isAfter(now)) {
             log.warn("Real take time {} is in the future", realTakeTime);
             throw new InvalidInputException(ErrorCode.INVALID_DATE_RANGE);
         }
     }
 
+    /**
+     * 복용 회차 날짜 결정: 요청값 → 실제 복용 시간의 논리적 날짜 → 오늘(논리적 날짜) 순
+     */
+    private LocalDate resolveScheduledDate(MedicationRecordCreateRequest request, LocalDateTime now) {
+        if (request.scheduledDate() != null) {
+            return request.scheduledDate();
+        }
+        if (request.realTakeTime() != null) {
+            return DosePolicy.logicalDateOf(request.realTakeTime());
+        }
+        return DosePolicy.logicalDateOf(now);
+    }
+
+    /**
+     * 복용 회차 날짜 검증 - 오늘(논리적 날짜)보다 미래는 불가
+     */
+    private void validateScheduledDate(LocalDate scheduledDate, LocalDateTime now) {
+        if (scheduledDate.isAfter(DosePolicy.logicalDateOf(now))) {
+            log.warn("Scheduled date {} is in the future", scheduledDate);
+            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
+        }
+    }
+
+    /**
+     * 삭제된 복용 시간은 삭제 전에 예정됐던 회차만 기록할 수 있다
+     */
+    private void validateTimeNotDeleted(MedicationTime medicationTime, LocalDate scheduledDate) {
+        if (medicationTime.isDeleted()
+                && medicationTime.isDeletedAt(DosePolicy.plannedAt(scheduledDate, medicationTime.getTakeTime()))) {
+            throw new MedicationTimeNotFoundException();
+        }
+    }
+
+    /**
+     * 같은 복용 회차(복약 시간 + 날짜)에 기록이 이미 있으면 409
+     */
+    private void validateNotDuplicated(MedicationTime medicationTime, LocalDate scheduledDate) {
+        if (medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
+                medicationTime.getMedicationTimeId(), scheduledDate)) {
+            log.warn("Medication record already exists - timeId: {}, scheduledDate: {}",
+                    medicationTime.getMedicationTimeId(), scheduledDate);
+            throw new DuplicateMedicationRecordException();
+        }
+    }
+
+    /**
+     * 생성 요청을 검증하고 저장 전 엔티티를 만든다 (단건·일괄 생성 공통 규칙)
+     */
+    private MedicationRecord buildValidatedRecord(MedicationRecordCreateRequest request) {
+        validateMedicationRecordCreateRequest(request);
+
+        MedicationSchedule medicationSchedule = medicationScheduleRepository.findById(request.medicationScheduleId())
+                .orElseThrow(MedicationScheduleNotFoundException::new);
+
+        MedicationTime medicationTime = medicationTimeRepository.findById(request.medicationTimeId())
+                .orElseThrow(MedicationTimeNotFoundException::new);
+
+        // 비즈니스 로직 검증: MedicationTime이 해당 MedicationSchedule에 속하는지 확인
+        validateMedicationTimeBelongsToSchedule(medicationTime, medicationSchedule);
+
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        // 복용 시간 검증
+        if (request.isTakeMedication() && request.realTakeTime() != null) {
+            validateRealTakeTime(request.realTakeTime(), now);
+        }
+
+        LocalDate scheduledDate = resolveScheduledDate(request, now);
+        validateScheduledDate(scheduledDate, now);
+        validateTimeNotDeleted(medicationTime, scheduledDate);
+        validateNotDuplicated(medicationTime, scheduledDate);
+
+        return new MedicationRecord(
+                medicationSchedule,
+                medicationTime,
+                scheduledDate,
+                request.isTakeMedication(),
+                request.realTakeTime()
+        );
+    }
+
     // ========== Batch Methods ==========
 
     /**
-     * 복약 기록 일괄 생성
+     * 복약 기록 일괄 생성 (단건 생성과 같은 검증 규칙, 하나라도 실패하면 전체 롤백)
      */
     @Transactional(rollbackFor = {Exception.class})
     public List<MedicationRecord> createMedicationRecordsBatch(List<MedicationRecordCreateRequest> requests) {
         return requests.stream()
-                .map(this::createMedicationRecordInternal)
+                .map(request -> medicationRecordRepository.save(buildValidatedRecord(request)))
                 .toList();
     }
 
@@ -268,24 +333,5 @@ public class MedicationRecordService {
                     return medicationRecordRepository.save(record);
                 })
                 .toList();
-    }
-
-    private MedicationRecord createMedicationRecordInternal(MedicationRecordCreateRequest request) {
-        MedicationSchedule medicationSchedule = medicationScheduleRepository.findById(request.medicationScheduleId())
-                .orElseThrow(MedicationScheduleNotFoundException::new);
-
-        MedicationTime medicationTime = medicationTimeRepository.findById(request.medicationTimeId())
-                .orElseThrow(MedicationTimeNotFoundException::new);
-
-        validateMedicationTimeBelongsToSchedule(medicationTime, medicationSchedule);
-
-        MedicationRecord medicationRecord = new MedicationRecord(
-                medicationSchedule,
-                medicationTime,
-                request.isTakeMedication(),
-                request.realTakeTime()
-        );
-
-        return medicationRecordRepository.save(medicationRecord);
     }
 }

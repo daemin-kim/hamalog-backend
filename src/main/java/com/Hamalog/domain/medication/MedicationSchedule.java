@@ -118,6 +118,36 @@ public class MedicationSchedule {
     }
 
     /**
+     * 날짜가 복약 기간 [startOfAd, 종료일] 안인지 확인
+     * @param date 논리적 날짜
+     * @return 기간 안이면 true
+     */
+    public boolean isWithinPeriod(LocalDate date) {
+        return !date.isBefore(this.startOfAd) && !date.isAfter(getEndDate());
+    }
+
+    /**
+     * 처방 기간 전체의 복용 회차 수 (복용 시각 수 × 처방 일수)
+     * 삭제된 복용 시각은 삭제 전에 예정됐던 회차만 센다.
+     * @return 전체 회차 수
+     */
+    public int countPlannedDoses() {
+        int total = 0;
+        for (MedicationTime time : this.medicationTimes) {
+            if (!time.isDeleted()) {
+                total += this.prescriptionDays;
+                continue;
+            }
+            for (LocalDate date = this.startOfAd; !date.isAfter(getEndDate()); date = date.plusDays(1)) {
+                if (!time.isDeletedAt(DosePolicy.plannedAt(date, time.getTakeTime()))) {
+                    total++;
+                }
+            }
+        }
+        return total;
+    }
+
+    /**
      * 남은 복약 일수 계산
      * @return 남은 일수 (만료 시 0 반환)
      */

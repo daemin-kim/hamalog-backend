@@ -35,6 +35,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     private static final Set<String> PROTECTED_ENDPOINTS = Set.of(
         "/medication-record",
+        "/medication-doses",
         "/medication-schedule",
         "/side-effect"
     );

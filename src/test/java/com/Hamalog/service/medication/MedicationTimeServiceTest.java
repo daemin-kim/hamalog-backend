@@ -15,7 +15,10 @@ import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -24,7 +27,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -38,8 +40,10 @@ class MedicationTimeServiceTest {
     @Mock
     private MedicationScheduleRepository medicationScheduleRepository;
 
-    @InjectMocks
     private MedicationTimeService medicationTimeService;
+
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
 
     private Member mockMember;
     private MedicationSchedule mockSchedule;
@@ -47,6 +51,12 @@ class MedicationTimeServiceTest {
 
     @BeforeEach
     void setUp() {
+        medicationTimeService = new MedicationTimeService(
+                medicationTimeRepository,
+                medicationScheduleRepository,
+                Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE)
+        );
+
         // Mock Member 설정
         mockMember = mock(Member.class);
         lenient().when(mockMember.getMemberId()).thenReturn(1L);
@@ -78,7 +88,7 @@ class MedicationTimeServiceTest {
             when(time2.getTakeTime()).thenReturn(LocalTime.of(18, 0));
 
             when(medicationScheduleRepository.existsById(scheduleId)).thenReturn(true);
-            when(medicationTimeRepository.findByMedicationSchedule_MedicationScheduleIdOrderByTakeTimeAsc(scheduleId))
+            when(medicationTimeRepository.findByMedicationSchedule_MedicationScheduleIdAndDeletedAtIsNullOrderByTakeTimeAsc(scheduleId))
                     .thenReturn(Arrays.asList(mockTime, time2));
 
             // when
@@ -221,21 +231,25 @@ class MedicationTimeServiceTest {
     }
 
     @Nested
-    @DisplayName("알림 시간 삭제")
+    @DisplayName("알림 시간 삭제 (soft delete)")
     class DeleteMedicationTime {
 
         @Test
-        @DisplayName("성공: 유효한 시간 ID로 삭제")
-        void success() {
+        @DisplayName("성공: 행을 지우지 않고 삭제 시각만 기록한다 (과거 복약 기록 보존)")
+        void success_softDelete() {
             // given
             Long timeId = 1L;
-            when(medicationTimeRepository.existsById(timeId)).thenReturn(true);
+            MedicationTime time = new MedicationTime(mockSchedule, LocalTime.of(9, 0));
+            when(medicationTimeRepository.findByIdWithScheduleAndMember(timeId)).thenReturn(Optional.of(time));
 
             // when
             medicationTimeService.deleteMedicationTime(timeId);
 
             // then
-            verify(medicationTimeRepository).deleteById(timeId);
+            assertThat(time.isDeleted()).isTrue();
+            assertThat(time.getDeletedAt()).isEqualTo(NOW);
+            verify(medicationTimeRepository, never()).deleteById(any());
+            verify(medicationTimeRepository, never()).delete(any());
         }
 
         @Test
@@ -243,11 +257,31 @@ class MedicationTimeServiceTest {
         void fail_timeNotFound() {
             // given
             Long timeId = 999L;
-            when(medicationTimeRepository.existsById(timeId)).thenReturn(false);
+            when(medicationTimeRepository.findByIdWithScheduleAndMember(timeId)).thenReturn(Optional.empty());
 
             // when & then
             assertThatThrownBy(() -> medicationTimeService.deleteMedicationTime(timeId))
                     .isInstanceOf(MedicationTimeNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("실패: 이미 삭제된 시간은 404 (조회·수정·삭제 모두)")
+        void fail_alreadyDeleted() {
+            // given
+            Long timeId = 1L;
+            MedicationTime time = new MedicationTime(mockSchedule, LocalTime.of(9, 0));
+            time.delete(NOW.minusDays(1));
+            when(medicationTimeRepository.findByIdWithScheduleAndMember(timeId)).thenReturn(Optional.of(time));
+
+            // when & then
+            assertThatThrownBy(() -> medicationTimeService.deleteMedicationTime(timeId))
+                    .isInstanceOf(MedicationTimeNotFoundException.class);
+            assertThatThrownBy(() -> medicationTimeService.getMedicationTime(timeId))
+                    .isInstanceOf(MedicationTimeNotFoundException.class);
+            assertThatThrownBy(() -> medicationTimeService.updateMedicationTime(
+                    timeId, new MedicationTimeUpdateRequest(LocalTime.of(10, 0))))
+                    .isInstanceOf(MedicationTimeNotFoundException.class);
+            assertThat(time.getDeletedAt()).isEqualTo(NOW.minusDays(1));
         }
     }
 

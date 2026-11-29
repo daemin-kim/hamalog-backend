@@ -171,7 +171,7 @@ class MedicationRecordControllerTest {
     void createMedicationRecord_ValidRequest_ShouldReturnCreatedRecord() throws Exception {
         // given
         MedicationRecordCreateRequest request = new MedicationRecordCreateRequest(
-                1L, 1L, true, LocalDateTime.now());
+                1L, 1L, true, LocalDateTime.now(), null);
         
         MedicationRecord createdRecord = createTestMedicationRecord(1L);
         when(medicationRecordService.createMedicationRecord(any(MedicationRecordCreateRequest.class)))
@@ -193,7 +193,7 @@ class MedicationRecordControllerTest {
     void createMedicationRecord_ValidRequest_ShouldCallService() throws Exception {
         // given - valid request (Bean validation not tested in standalone MockMvc)
         MedicationRecordCreateRequest request = new MedicationRecordCreateRequest(
-                1L, 1L, true, LocalDateTime.now());
+                1L, 1L, true, LocalDateTime.now(), null);
         
         MedicationRecord createdRecord = createTestMedicationRecord(1L);
         when(medicationRecordService.createMedicationRecord(any(MedicationRecordCreateRequest.class)))

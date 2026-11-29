@@ -76,19 +76,31 @@
 | 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환 |
 | Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환 |
 | Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
-| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 |
-| 로그아웃 | `/auth/logout` | `POST` | 토큰 블랙리스트 등록 |
-| 회원 탈퇴 | `/auth/account` | `DELETE` | 30일 뒤 최종 삭제 예약. Apple 계정은 접수 즉시 Apple 토큰 폐기 |
+| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지) |
+| 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401) |
+| 회원 탈퇴 | `/auth/account` | `DELETE` | 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기 |
 | CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL |
 | CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | - |
-| 로그인 이력 조회 | `/auth/login-history` | `GET` | 페이지네이션 |
-| 활성 세션 조회 | `/auth/sessions` | `GET` | 현재 세션 표시 |
-| 세션 강제 종료 | `/auth/sessions/{session-id}` | `DELETE` | 다른 기기 로그아웃 |
-| 모든 세션 종료 | `/auth/sessions` | `DELETE` | 전체 로그아웃 |
+| 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
+| 로그인한 기기(세션) 조회 | `/auth/sessions` | `GET` | `isCurrentSession`(이 기기) 맨 위, `deviceName` |
+| 세션 종료 (그 기기 로그아웃) | `/auth/sessions/{session-id}` | `DELETE` | 그 기기의 다음 요청부터 401 |
+| 다른 기기에서 모두 로그아웃 | `/auth/sessions?exceptCurrent=true` | `DELETE` | **이 기기는 유지** |
+| 모든 기기에서 로그아웃 | `/auth/sessions` | `DELETE` | 이 기기 포함 전부 |
 
 > - 인증 없이 부르는 `/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout` 은 **IP 당 분 5회·시간 20회** 인증 레이트 리밋을 함께 쓴다 (초과 시 429).
 > - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
-> - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다.
+> - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
+> - 앱은 모든 요청에 `X-Client: hamalog-app/{버전} ({iOS|Android})` 헤더를 붙인다 (예: `hamalog-app/1.0 (iOS)`). 서버가 로그인한 기기 이름("iPhone · 하마로그 앱")을 만드는 데 쓴다 (CORS 허용 헤더).
+
+**로그인 세션 (기기별 로그아웃)**
+
+- 로그인할 때마다(이메일·카카오·Apple·웹) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
+- `POST /auth/refresh` 는 **사용한 refresh token 만** 폐기하고 같은 세션의 새 토큰을 준다. 다른 기기의 세션은 영향을 받지 않는다.
+  - 같은 refresh token 으로 **동시에 두 번** 갱신하면 하나만 `200`, 나머지는 `401 REFRESH_TOKEN_REVOKED` 이고 세션은 유지된다 (이긴 쪽이 받은 새 토큰으로 계속). 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
+  - 폐기된 지 30초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
+  - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션). 어느 것이든 앱은 시작 화면으로 간다.
+- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
+- 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
 
 **인증 API 데이터 구조**
 
@@ -207,53 +219,100 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | **events.type** | **서버 처리** |
 | --- | --- |
 | `email-disabled` / `email-enabled` | 이메일 전달 중단/재개 기록 (우리 서버는 아직 이메일을 보내지 않음) |
-| `consent-revoked` | 사용자가 Apple 설정에서 하마로그 사용 중단 → 이 회원의 모든 refresh token 폐기 (발급된 access token 은 만료(최대 30분)까지 유효) |
-| `account-delete` | Apple 계정 삭제 → refresh token 폐기 + 회원 탈퇴 예약 (`DELETE /auth/account` 와 같은 30일 유예) |
+| `consent-revoked` | 사용자가 Apple 설정에서 하마로그 사용 중단 → 이 회원의 모든 세션 종료 (refresh token 폐기, 발급된 access token 도 즉시 401) |
+| `account-delete` | Apple 계정 삭제 → 모든 세션 종료 + 회원 탈퇴 예약 (`DELETE /auth/account` 와 같은 30일 유예) |
 
 - 응답: 처리 `200`(본문 없음), 모르는 sub·이벤트도 `200`(무시), 서명·형식 검증 실패 `400 APPLE_NOTIFICATION_INVALID`.
 
-**로그인 이력 응답**
+**로그인 기록 응답** (`GET /auth/login-history?page=0&size=20`)
 
 ```json
 {
   "histories": [
     {
-      "loginHistoryId": 1,
-      "loginTime": "2025-12-23T09:00:00",
+      "loginHistoryId": 42,
+      "loginTime": "2026-11-29T13:30:00",
       "ipAddress": "123.45.67.89",
-      "userAgent": "Mozilla/5.0...",
+      "userAgent": "Hamalog/1 CFNetwork/1494.0.7 Darwin/23.4.0",
       "deviceType": "MOBILE",
+      "deviceName": "iPhone · 하마로그 앱",
       "loginStatus": "SUCCESS",
       "isActive": true,
       "logoutTime": null
+    },
+    {
+      "loginHistoryId": 41,
+      "loginTime": "2026-11-29T13:29:10",
+      "ipAddress": "98.76.54.32",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ... Chrome/120.0.0.0 Safari/537.36",
+      "deviceType": "DESKTOP",
+      "deviceName": "Chrome · Mac",
+      "loginStatus": "FAILED",
+      "isActive": false,
+      "logoutTime": null
     }
   ],
-  "totalPages": 5,
-  "totalElements": 100,
+  "totalPages": 1,
+  "totalElements": 2,
   "currentPage": 0,
   "pageSize": 20,
-  "hasNext": true,
-  "hasPrevious": false
+  "hasNext": false,
+  "hasPrevious": false,
+  "recentFailedCount": 1,
+  "retentionDays": 90
 }
 ```
 
-**활성 세션 응답**
+- 최신순, **최근 90일**(`retentionDays`)만 보여 주고 그보다 오래된 기록은 매일 지운다 (아직 로그인돼 있는 세션의 기록은 남김).
+- 실패 기록 = 이메일 로그인에서 비밀번호가 틀린 경우 (없는 이메일은 남기지 않음). 카카오·Apple 은 실패 기록이 생기지 않는다.
+- `recentFailedCount` = 최근 7일 실패 횟수. 앱은 3 이상이면 "최근 7일 동안 로그인 실패가 N번 있었어요" 배너를 띄운다.
+- `deviceType` = 아이콘용 `MOBILE`·`TABLET`·`DESKTOP`·`UNKNOWN`, `deviceName` = 서버가 User-Agent·`X-Client` 로 만든 이름 ("iPhone · 하마로그 앱", "Android · 하마로그 앱", "Chrome · Mac", 못 읽으면 "알 수 없는 기기"). IP 는 화면에 표시하지 않는다.
+- `isActive` = 아직 로그인된 세션인지, `logoutTime` = 그 세션이 끝난 시각.
+
+**로그인한 기기(활성 세션) 응답** (`GET /auth/sessions`)
 
 ```json
 {
-  "totalActiveSessions": 3,
+  "totalActiveSessions": 2,
   "sessions": [
     {
-      "loginHistoryId": 1,
-      "sessionId": "uuid-session-id",
-      "loginTime": "2025-12-23T09:00:00",
+      "loginHistoryId": 42,
+      "sessionId": "3f9c2a1e-7b1d-4c55-9a7e-2d4b8f0c6a11",
+      "loginTime": "2026-11-29T13:30:00",
+      "lastActiveAt": "2026-11-29T15:02:11",
       "ipAddress": "123.45.67.89",
       "deviceType": "MOBILE",
+      "deviceName": "iPhone · 하마로그 앱",
+      "userAgent": "Hamalog/1 CFNetwork/1494.0.7 Darwin/23.4.0",
       "isCurrentSession": true
+    },
+    {
+      "loginHistoryId": 37,
+      "sessionId": "8a0d3b6f-1e2c-4f9a-b7d8-5c6e4a3b2f10",
+      "loginTime": "2026-11-27T09:12:40",
+      "lastActiveAt": "2026-11-28T21:40:03",
+      "ipAddress": "98.76.54.32",
+      "deviceType": "DESKTOP",
+      "deviceName": "Chrome · Mac",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ...",
+      "isCurrentSession": false
     }
   ]
 }
 ```
+
+- `isCurrentSession: true` = 이 요청을 보낸 기기("이 기기"). 항상 맨 위, 나머지는 최근 로그인 순.
+- `lastActiveAt` = 그 세션이 마지막으로 토큰을 갱신한 시각 (없으면 로그인 시각).
+- `totalActiveSessions` 는 이 기기를 포함한 수 ("로그인한 기기 2대").
+
+**세션 종료**
+
+| 요청 | 결과 |
+| --- | --- |
+| `DELETE /auth/sessions/{sessionId}` | `200` "세션이 종료되었습니다." — 그 세션의 refresh token 폐기, 그 기기의 access token 은 다음 요청부터 `401 INVALID_TOKEN`. 이미 끝난 내 세션도 `200`. 없는 세션·다른 회원의 세션은 `404 SESSION_NOT_FOUND` |
+| `DELETE /auth/sessions?exceptCurrent=true` | `200` "다른 기기의 세션이 모두 종료되었습니다." — **이 기기만 남기고** 모두 종료 (비밀번호 변경 후 "다른 기기에서도 로그아웃" 도 이것) |
+| `DELETE /auth/sessions` | `200` "모든 세션이 종료되었습니다." — 이 기기까지 모두 종료 |
+| `POST /auth/logout` | `200` — 이 기기 세션만 종료 |
 
 ---
 
@@ -351,6 +410,27 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 - `optional` 을 생략하면 기존 선택 동의를 그대로 둔다 (처음 동의면 모두 미동의). 보내면 그 값으로 바꾼다.
 - 여러 번 보내도 된다 (약관 개정 후 재동의 시 버전·동의 시각이 갱신됨).
 
+**약관 동의 전 건강 기록 저장 차단** (G3 — 개인정보 수집·이용 동의 없이 건강정보를 저장하지 않음)
+
+`termsConsentRequired: true` 인 회원(카카오·Apple 첫 가입, 예전 회원, 약관 개정 후)이 아래 경로에 **POST·PUT·PATCH** 를 보내면 저장하지 않고 `403 TERMS_CONSENT_REQUIRED` 를 준다. `POST /member/terms` 가 성공하면 바로 풀린다.
+
+| 막는 경로 (하위 경로 포함) | 막지 않는 것 |
+| --- | --- |
+| `/medication-schedule` (시각 추가·이미지·`active`·`group` 포함), `/medication-time`, `/medication-record`, `/medication-doses`, `/medication-group`, `/side-effect`, `/sleep-record`, `/mood-diary` | 같은 경로의 `GET`(내 기록 보기)·`DELETE`(내 기록 지우기), `/member/**`(프로필·약관·동의), `/auth/**`·`/oauth2/**`(로그아웃 포함), `/notification/**`, `/export/**`, `/home/**`·`/daily-log`·`/report`, `/hama/**` |
+
+```json
+{
+  "code": "TERMS_CONSENT_REQUIRED",
+  "message": "약관에 동의한 뒤 건강 기록을 저장할 수 있어요.",
+  "path": "/mood-diary",
+  "violations": null,
+  "timestamp": "2026-11-29T12:00:00",
+  "traceId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+- 앱은 로그인 응답·프로필의 `termsConsentRequired` 로 먼저 약관 화면을 띄우므로 정상 흐름에서는 볼 일이 없다. 받으면 약관 화면으로 보낸다.
+
 **약관 동의 응답** (`POST /member/terms`, `PUT /member/consents` 공통)
 
 ```json
@@ -425,10 +505,12 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 |
 | 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
 | 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
+| 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
 
 **복약 스케줄 데이터 구조**
 
-**스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1)
+**스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1),
+`groupId`·`groupName`·`groupColor`(속한 복약 그룹, 없으면 모두 `null` — 상세·목록·검색·필터·수정 응답 모두. 목록은 그룹을 한 번에 조회)
 
 **등록 요청 (multipart/form-data)**
 
@@ -467,7 +549,13 @@ formData.append('image', imageFile); // 선택
       "startOfAd": "2025-08-02",
       "prescriptionDays": 30,
       "perDay": 1,
-      "alarmType": "VIBE"
+      "alarmType": "VIBE",
+      "isActive": true,
+      "hasImage": false,
+      "endDate": "2025-08-31",
+      "groupId": 3,
+      "groupName": "병원 처방약",
+      "groupColor": "blue"
     }
   ],
   "totalCount": 10,
@@ -477,6 +565,17 @@ formData.append('image', imageFile); // 선택
   "hasPrevious": false
 }
 ```
+
+**복약 그룹 지정** (`PUT /medication-schedule/{id}/group`)
+
+```json
+{ "groupId": 3 }
+```
+
+- 한 약은 그룹 **0~1개**. 다른 그룹에 있던 약은 이 그룹으로 옮겨진다. `{"groupId": null}` 이면 그룹에서 뺀다 (`{}` 도 같음).
+- 응답: `200` + 위 스케줄 응답 (`groupId`·`groupName`·`groupColor` 반영).
+- 내 약만 내 그룹에: 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`, 없거나 다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`.
+- 약관 미동의 회원은 `403 TERMS_CONSENT_REQUIRED` (G3).
 
 ---
 
@@ -648,13 +747,15 @@ formData.append('image', imageFile); // 선택
         {
           "scheduleId": 102, "timeId": 21, "name": "비타민", "memo": null, "hasImage": false,
           "plannedAt": "2026-11-29T09:00:00", "status": "MISSED",
-          "recordId": null, "takenAt": null, "takenCount": 9, "doseIndex": 10, "totalCount": 90
+          "recordId": null, "takenAt": null, "takenCount": 9, "doseIndex": 10, "totalCount": 90,
+          "group": { "groupId": 7, "name": "영양제", "color": "green" }
         },
         {
           "scheduleId": 101, "timeId": 2, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
           "plannedAt": "2026-11-29T09:00:00", "status": "TAKEN",
           "recordId": 503, "takenAt": "2026-11-29T09:10:00", "takenCount": 12,
-      "doseIndex": 13, "totalCount": 28
+          "doseIndex": 13, "totalCount": 28,
+          "group": { "groupId": 3, "name": "병원 처방약", "color": "blue" }
         }
       ]
     },
@@ -666,12 +767,14 @@ formData.append('image', imageFile); // 선택
           "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
           "plannedAt": "2026-11-29T21:00:00", "status": "UPCOMING",
           "recordId": null, "takenAt": null, "takenCount": 12,
-      "doseIndex": 13, "totalCount": 28
+          "doseIndex": 14, "totalCount": 28,
+          "group": { "groupId": 3, "name": "병원 처방약", "color": "blue" }
         },
         {
           "scheduleId": 103, "timeId": 7, "name": "수면제", "memo": null, "hasImage": false,
           "plannedAt": "2026-11-30T01:00:00", "status": "UPCOMING",
-          "recordId": null, "takenAt": null, "takenCount": 0, "doseIndex": 1, "totalCount": 14
+          "recordId": null, "takenAt": null, "takenCount": 0, "doseIndex": 1, "totalCount": 14,
+          "group": null
         }
       ]
     }
@@ -690,6 +793,7 @@ formData.append('image', imageFile); // 선택
 | `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지) |
 | `doseIndex` | 이 회차의 순번 (1부터, 기록과 무관). 시작일·하루 안 복용 순서(04:00 전 시각은 하루의 마지막)로 셈. 홈 `(doseIndex/totalCount)` |
 | `totalCount` | 처방 전체 회차 수 = 처방 일수 × 현재 복용 시각 수 (시각이 바뀌면 다시 계산) |
+| `group` | 약이 속한 복약 그룹 `{groupId, name, color}` (홈 약 줄의 색 점·그룹 이름), 그룹이 없으면 `null`. `color` 는 팔레트 키 소문자. PUT·batch 응답의 회차에도 있다 |
 
 **회차 기록 요청** (`PUT /medication-doses/101/2/2026-11-29`)
 
@@ -712,6 +816,7 @@ formData.append('image', imageFile); // 선택
   "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
   "plannedAt": "2026-11-29T21:00:00", "status": "SKIPPED",
   "recordId": 504, "takenAt": null, "takenCount": 12, "doseIndex": 14, "totalCount": 28,
+  "group": { "groupId": 3, "name": "병원 처방약", "color": "blue" },
   "rewards": [
     { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 25 }
   ]
@@ -814,38 +919,59 @@ formData.append('image', imageFile); // 선택
 
 **복약 스케줄 그룹 API (`/medication-group`)**
 
+그룹 = 사용자가 약에 붙이는 이름표 ("정신과 약", "영양제"). 한 약은 그룹 **0~1개**. 홈은 계속 시간대로 묶고, 그룹은 색 점·이름으로만 보인다.
+
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 그룹 목록 조회 | `/medication-group` | `GET` | JWT 인증 필수 |
-| 그룹 상세 조회 | `/medication-group/{group-id}` | `GET` | - |
-| 그룹 생성 | `/medication-group` | `POST` | - |
-| 그룹 수정 | `/medication-group/{group-id}` | `PUT` | - |
-| 그룹 삭제 | `/medication-group/{group-id}` | `DELETE` | 204 No Content |
+| 그룹 목록 조회 | `/medication-group` | `GET` | 최근 만든 순, `scheduleCount` 포함 |
+| 그룹 상세 조회 | `/medication-group/{group-id}` | `GET` | 다른 회원·없는 그룹 404 |
+| 그룹 생성 | `/medication-group` | `POST` | 201, `scheduleIds` 로 약까지 한 번에 |
+| 그룹 수정 | `/medication-group/{group-id}` | `PUT` | 보낸 필드만, `scheduleIds` 는 약 구성 교체 |
+| 그룹 삭제 | `/medication-group/{group-id}` | `DELETE` | 204, 약은 남고 그룹만 없어짐 |
+| 약 하나의 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | 위 **복약 그룹 지정** 참고 |
 
-**그룹 데이터 구조**
+**그룹 색 (팔레트 키 8개)**: `red` · `orange` · `yellow` · `green` · `teal` · `blue` · `purple` · `pink` — 디자인 범주 색 `category.{key}` 와 같은 키(소문자). 서버는 키만 저장하고 실제 색·다크 모드·대비는 앱 토큰이 맡는다. 요청은 대소문자를 가리지 않고(`"BLUE"` 도 됨), 응답은 항상 소문자. 팔레트 밖 값(예전 `#RRGGBB`)은 `400`. 예전에 저장된 hex 는 가장 가까운 키로 옮겨졌다.
 
 **그룹 생성 요청**
 
 ```json
 {
-  "name": "아침약",
-  "description": "아침에 먹는 약들",
-  "color": "#FF5733"
+  "name": "영양제",
+  "description": "아침 식후",
+  "color": "green",
+  "scheduleIds": [101, 102]
 }
 ```
 
-**그룹 응답**
+- `name` 필수 1~20자 (같은 이름 `409 DUPLICATE_GROUP_NAME`), `description` 선택 0~255자.
+- `color` 생략 시 아직 안 쓴(가장 적게 쓴) 색을 위 순서대로 자동 배정 (등록 화면의 인라인 "+ 새 그룹").
+- `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`.
+
+**그룹 수정 요청** — 바꿀 필드만
+
+```json
+{ "name": "병원 처방약", "color": "blue", "scheduleIds": [101, 103] }
+```
+
+- `scheduleIds` 를 보내면 그룹의 약 구성을 **이 목록으로 바꾼다** (빠진 약은 그룹에서 빠지고, 다른 그룹 약은 옮겨 옴). 생략(`null`)하면 그대로, `[]` 면 모두 뺀다.
+
+**그룹 응답** (생성 201 · 조회 · 수정 200, 목록은 이 객체의 배열)
 
 ```json
 {
-  "groupId": 1,
+  "groupId": 3,
   "memberId": 1,
-  "name": "아침약",
-  "description": "아침에 먹는 약들",
-  "color": "#FF5733",
-  "createdAt": "2025-12-23T10:00:00"
+  "name": "병원 처방약",
+  "description": null,
+  "color": "blue",
+  "scheduleCount": 2,
+  "activeScheduleCount": 1,
+  "createdAt": "2026-11-29T10:00:00"
 }
 ```
+
+- `scheduleCount` = 그룹에 넣은 약 수 (복용을 끝낸 약 포함), `activeScheduleCount` = 그중 복용 중(`isActive`)인 약 수 ("약 3개" 표시는 화면에서 고른다).
+- 오류: 없는 그룹·다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`, 이름 중복 `409 DUPLICATE_GROUP_NAME`, 약관 미동의 회원의 생성·수정 `403 TERMS_CONSENT_REQUIRED`.
 
 ---
 
@@ -1686,6 +1812,15 @@ formData.append('image', imageFile); // 선택
 | JSON 파일 다운로드 | `/export/my-data/download` | `GET` | 파일 첨부 |
 | 복약 기록 CSV | `/export/medication-records` | `GET` | 의사 상담용 |
 
+**내려받기 파일 이름** (G-I7 — 영문, 회원 번호 등 개인정보 없음)
+
+| 요청 | `Content-Disposition` |
+| --- | --- |
+| `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul) |
+| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 최근 3개월) |
+
+- 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
+
 **내보내기 응답**
 
 ```json
@@ -1805,8 +1940,12 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- |
 | `UNAUTHORIZED` | 인증이 필요합니다. | 401 |
 | `FORBIDDEN` | 접근 권한이 없습니다. | 403 |
-| `INVALID_TOKEN` | 유효하지 않은 토큰입니다. | 401 |
+| `INVALID_TOKEN` | 유효하지 않은 토큰입니다. (만료·위조, **종료된 세션**의 access token 포함) | 401 |
 | `TOKEN_EXPIRED` | 토큰이 만료되었습니다. | 401 |
+| `INVALID_REFRESH_TOKEN` | 유효하지 않은 Refresh Token입니다. (없는 토큰) | 401 |
+| `REFRESH_TOKEN_EXPIRED` | Refresh Token이 만료되었습니다. | 401 |
+| `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션) | 401 |
+| `SESSION_NOT_FOUND` | 로그인 세션을 찾을 수 없습니다. (없는 세션·다른 회원의 세션) | 404 |
 
 **회원 관련**
 
@@ -1820,6 +1959,7 @@ formData.append('image', imageFile); // 선택
 | `TERMS_VERSION_MISMATCH` | 약관이 개정되었습니다. 최신 약관을 확인해 주세요. | 400 |
 | `TERMS_NOT_AGREED` | 필수 약관에 동의한 뒤 변경할 수 있습니다. | 409 |
 | `NO_CONSENT_UPDATE_DATA` | 변경할 동의 항목이 없습니다. | 400 |
+| `TERMS_CONSENT_REQUIRED` | 약관에 동의한 뒤 건강 기록을 저장할 수 있어요. (약관 미동의 회원의 건강 기록 POST·PUT·PATCH) | 403 |
 
 **소셜 로그인 관련**
 
@@ -1842,6 +1982,8 @@ formData.append('image', imageFile); // 선택
 | `RECORD_NOT_FOUND` | 복약 기록을 찾을 수 없습니다. | 404 |
 | `TIME_NOT_FOUND` | 복약 시간 정보를 찾을 수 없습니다. | 404 |
 | `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
+| `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
+| `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
 | `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘부터 7일 전까지만 기록할 수 있습니다. | 400 |
 | `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
 

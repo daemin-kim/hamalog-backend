@@ -78,10 +78,13 @@ public record ReportResponse(
             @Schema(description = "복약 기록(먹음·안 먹음)을 남긴 날 수", example = "6")
             int recordDays,
 
+            @Schema(description = "이전 같은 길이 기간에 복약 기록을 남긴 날 수 (비교 문장 3일 규칙용)", example = "5")
+            int previousRecordDays,
+
             @ArraySchema(arraySchema = @Schema(description = "약별 이행 (센 회차가 있는 약만, 이름순)"))
             List<ScheduleAdherence> schedules,
 
-            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 2개, 센 회차가 없으면 빈 배열)"))
+            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 3개, 센 회차가 없으면 빈 배열)"))
             List<String> feedback
     ) {
         public static MedicationReport of(
@@ -89,6 +92,7 @@ public record ReportResponse(
                 DoseTally current,
                 DoseTally previous,
                 int recordDays,
+                int previousRecordDays,
                 List<ScheduleAdherence> schedules,
                 List<String> feedback
         ) {
@@ -102,6 +106,7 @@ public record ReportResponse(
                     current.rate(),
                     previous.counted() > 0 ? previous.rate() : null,
                     recordDays,
+                    previousRecordDays,
                     schedules,
                     feedback);
         }
@@ -173,10 +178,13 @@ public record ReportResponse(
             @Schema(description = "이전 같은 길이 기간의 평균 수면 시간(분). 기록 없으면 null", example = "470", nullable = true)
             Integer previousAverageDurationMinutes,
 
+            @Schema(description = "이전 같은 길이 기간에 수면을 기록한 날 수 (비교 문장 3일 규칙용)", example = "4")
+            int previousRecordDays,
+
             @ArraySchema(arraySchema = @Schema(description = "기록한 날의 수면 (날짜 오름차순, 기록 없는 날은 빠짐)"))
             List<SleepDay> records,
 
-            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 2개, 기록 3일 미만이면 빈 배열)"))
+            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 3개, 기록 3일 미만이면 빈 배열)"))
             List<String> feedback
     ) {
         public static SleepReport of(
@@ -195,6 +203,7 @@ public record ReportResponse(
                     SleepOnDate.from(current.longest()),
                     SleepOnDate.from(current.shortest()),
                     previous.averageDurationMinutes(),
+                    previous.recordDays(),
                     records.stream().map(SleepDay::from).toList(),
                     feedback);
         }
@@ -269,16 +278,32 @@ public record ReportResponse(
             @Schema(description = "가장 많이 기록된 증상 그룹 (\"주로 ○○ 증상이 있어요\"). 시스템 증상 기록이 없으면 null", nullable = true)
             CategorySummary mainCategory,
 
+            @ArraySchema(arraySchema = @Schema(description = "증상 그룹별 기록 횟수·비율 (많은 순, mainCategory 와 같은 계산 - 기록한 증상 항목 수, "
+                    + "직접 입력 증상은 빠짐). 그룹 증상 기록이 없으면 빈 배열"))
+            List<CategoryShare> categories,
+
+            @Schema(description = "이전 같은 길이 기간에 증상을 기록한 날 수 (비교 문장 3일 규칙용)", example = "3")
+            int previousRecordDays,
+
+            @Schema(description = "이전 같은 길이 기간의 하루 점수 평균 (소수 첫째 자리). 기록 없으면 null", example = "4.0",
+                    nullable = true)
+            Double previousAverageScore,
+
             @ArraySchema(arraySchema = @Schema(description = "점수 합이 높은 증상 최대 5개 (점수 합 → 횟수 → 최근 기록 → 이름 순)"))
             List<TopSymptom> top,
 
             @ArraySchema(arraySchema = @Schema(description = "기간의 모든 날짜 (기록 없는 날은 score 0, items 빈 배열)"))
             List<DailyScore> daily,
 
-            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 2개, 기록 3일 미만이면 빈 배열)"))
+            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 3개, 기록 3일 미만이면 빈 배열)"))
             List<String> feedback
     ) {
-        public static SymptomReport of(SymptomStats stats, List<String> feedback) {
+        public static SymptomReport of(
+                SymptomStats stats,
+                SymptomStats previous,
+                List<SymptomStats.CategoryCount> categories,
+                List<String> feedback
+        ) {
             return new SymptomReport(
                     stats.recordDays(),
                     stats.hasEnoughData(),
@@ -287,6 +312,9 @@ public record ReportResponse(
                     stats.peak() == null ? null : DailyScore.from(stats.peak()),
                     stats.risingRun() == null ? null : new DateSpan(stats.risingRun().from(), stats.risingRun().to()),
                     CategorySummary.from(stats.mainCategory()),
+                    categories.stream().map(CategoryShare::from).toList(),
+                    previous.recordDays(),
+                    previous.averageScore(),
                     stats.top().stream().map(TopSymptom::from).toList(),
                     stats.daily().stream().map(DailyScore::from).toList(),
                     feedback);
@@ -351,6 +379,32 @@ public record ReportResponse(
         }
     }
 
+    @Schema(description = "증상 그룹별 기록 횟수·비율")
+    public record CategoryShare(
+            @Schema(description = "그룹 코드", example = "PHYSICAL")
+            SideEffectCategory category,
+
+            @Schema(description = "탭 라벨", example = "신체")
+            String tabLabel,
+
+            @Schema(description = "섹션 제목", example = "신체 증상")
+            String sectionTitle,
+
+            @Schema(description = "기록 횟수 (기록한 증상 항목 수)", example = "6")
+            int count,
+
+            @Schema(description = "심각도 합", example = "12")
+            int totalScore,
+
+            @Schema(description = "그룹 증상 전체 횟수 중 비율 (%, 소수 첫째 자리 - 합이 100.0 이 아닐 수 있음)", example = "60.0")
+            double ratio
+    ) {
+        static CategoryShare from(SymptomStats.CategoryCount count) {
+            return new CategoryShare(count.category(), count.category().getTabLabel(), count.category().getSectionTitle(),
+                    count.count(), count.totalScore(), count.ratio());
+        }
+    }
+
     @Schema(description = "증상별 합계")
     public record TopSymptom(
             @Schema(description = "증상 ID", example = "9")
@@ -390,6 +444,9 @@ public record ReportResponse(
             @Schema(description = "기분별 일수 (7가지 모두)")
             Map<MoodType, Integer> distribution,
 
+            @Schema(description = "이전 같은 길이 기간에 일기를 쓴 날 수 (비교 문장 3일 규칙용)", example = "4")
+            int previousRecordDays,
+
             @ArraySchema(arraySchema = @Schema(description = "주요 감정 최대 3개 (일수 많은 순 → 같으면 최근 기록 우선)"))
             List<MoodRank> top,
 
@@ -402,17 +459,18 @@ public record ReportResponse(
             @ArraySchema(arraySchema = @Schema(description = "날짜별 기분 (기록한 날만, 날짜 오름차순) - 요일 그리드용"))
             List<MoodDay> daily,
 
-            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 2개, 기록 3일 미만이면 빈 배열)"))
+            @ArraySchema(arraySchema = @Schema(description = "하마씨의 리포트 문장 (최대 3개, 기록 3일 미만이면 빈 배열)"))
             List<String> feedback
     ) {
         /** 주요 감정 최대 개수 */
         public static final int TOP_LIMIT = 3;
 
-        public static MoodReport of(MoodStats stats, List<String> feedback) {
+        public static MoodReport of(MoodStats stats, MoodStats previous, List<String> feedback) {
             return new MoodReport(
                     stats.recordDays(),
                     stats.hasEnoughData(),
                     stats.distribution(),
+                    previous.recordDays(),
                     stats.ranking().stream()
                             .limit(TOP_LIMIT)
                             .map(rank -> new MoodRank(rank.moodType(), rank.days(), rank.lastDate()))

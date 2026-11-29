@@ -1581,6 +1581,7 @@ formData.append('image', imageFile); // 선택
     "rate": 64.7,
     "previousRate": 33.3,
     "recordDays": 7,
+    "previousRecordDays": 6,
     "schedules": [
       { "scheduleId": 2, "name": "비타민D", "counted": 4, "taken": 2, "skipped": 0, "missed": 2, "rate": 50.0 },
       { "scheduleId": 1, "name": "혈압약", "counted": 13, "taken": 9, "skipped": 2, "missed": 2, "rate": 69.2 }
@@ -1600,6 +1601,7 @@ formData.append('image', imageFile); // 선택
     "longest": { "date": "2026-11-29", "durationMinutes": 470 },
     "shortest": { "date": "2026-11-27", "durationMinutes": 340 },
     "previousAverageDurationMinutes": 510,
+    "previousRecordDays": 4,
     "records": [
       { "date": "2026-11-25", "sleepAt": "2026-11-24T23:50:00", "wakeAt": "2026-11-25T07:10:00", "durationMinutes": 440, "evaluation": "GOOD", "refreshed": true },
       { "date": "2026-11-26", "sleepAt": "2026-11-25T23:10:00", "wakeAt": "2026-11-26T06:40:00", "durationMinutes": 450, "evaluation": "GOOD", "refreshed": true },
@@ -1626,6 +1628,12 @@ formData.append('image', imageFile); // 선택
     },
     "rising": { "from": "2026-11-27", "to": "2026-11-29" },
     "mainCategory": { "category": "PHYSICAL", "tabLabel": "신체", "sectionTitle": "신체 증상" },
+    "categories": [
+      { "category": "PHYSICAL", "tabLabel": "신체", "sectionTitle": "신체 증상", "count": 6, "totalScore": 12, "ratio": 75.0 },
+      { "category": "EMOTION", "tabLabel": "감정 변화", "sectionTitle": "감정 관련 증상", "count": 2, "totalScore": 3, "ratio": 25.0 }
+    ],
+    "previousRecordDays": 3,
+    "previousAverageScore": 4.0,
     "top": [
       { "sideEffectId": 9, "code": "HEADACHE", "name": "두통", "category": "PHYSICAL", "count": 3, "totalScore": 6 },
       { "sideEffectId": 10, "code": "DIZZINESS", "name": "어지러움", "category": "PHYSICAL", "count": 2, "totalScore": 3 },
@@ -1648,6 +1656,7 @@ formData.append('image', imageFile); // 선택
     "hasEnoughData": true,
     "leaders": ["PEACEFUL", "LETHARGIC"], "evenlyDistributed": false,
     "distribution": { "HAPPY": 0, "EXCITED": 0, "PEACEFUL": 2, "ANXIOUS": 0, "LETHARGIC": 2, "ANGRY": 0, "SAD": 0 },
+    "previousRecordDays": 3,
     "top": [
       { "moodType": "PEACEFUL", "days": 2, "lastDate": "2026-11-29" },
       { "moodType": "LETHARGIC", "days": 2, "lastDate": "2026-11-28" }
@@ -1673,7 +1682,8 @@ formData.append('image', imageFile); // 선택
 | `from` / `to` / `days` | 기간 `[오늘 − (days−1), 오늘]` |
 | `recordDays` | 기간 안에 무엇이든(복약 체크·증상·수면·일기) 기록한 날 수 → 종합 세그먼트 데이터 부족 판단 |
 | `hasEnoughData` (최상위·sleep·symptom·mood) | 그 영역 `recordDays ≥ 3` (D15). `false` 면 "아직 기록이 충분하지 않아요" 화면 |
-| `*.feedback` | 하마씨의 리포트 문장 (규칙 기반, 최대 2문장). 데이터 부족이면 `[]` |
+| `*.feedback` | 하마씨의 리포트 문장 (규칙 기반, 최대 3문장 - writing 4-11). 데이터 부족이면 `[]` |
+| `*.previousRecordDays` (medication·sleep·symptom·mood) | 이전 같은 길이 기간에 그 영역을 기록한 날 수 — 비교 문장·비교 표시의 3일 규칙용 (앱이 어림잡지 않게) |
 
 **복약 (`medication`, 종합 카드)** — 집계 기준은 `/medication-doses`·`/medication-stats` 와 같은 회차 상태
 
@@ -1684,6 +1694,7 @@ formData.append('image', imageFile); // 선택
 | `takenLate` / `skipped` / `missed` | 늦게 먹음 / 안 먹음 / 기록 없는 지난 회차 |
 | `rate` | `taken / counted` (%), `counted = 0` 이면 `0.0` |
 | `previousRate` | 이전 같은 길이 기간의 이행률. 그 기간에 센 회차가 없으면 `null` |
+| `recordDays` / `previousRecordDays` | 복약 기록(먹음·안 먹음)을 남긴 날 수 (이번 / 이전 기간) |
 | `schedules` | 약별 이행 (센 회차가 있는 약만, 이름순). 복용을 끝낸 약도 끝내기 전 회차가 있으면 포함 |
 
 **수면 (`sleep`)** — 기록 날짜 = 기상 날짜
@@ -1705,6 +1716,8 @@ formData.append('image', imageFile); // 선택
 | `peak` | 하루 점수가 가장 높은 날 (같으면 최근) — "최고 점수" 라벨 |
 | `rising` | `peak` 까지 하루 점수가 날마다 높아진 구간 (전날 점수 > 0, 2일 이상). 없으면 `null` |
 | `mainCategory` | 가장 많이 기록된 증상 그룹 ("주로 ○○ 증상이 있어요"). 기록 횟수 → 점수 합 → 그룹 순서. 직접 입력 증상은 제외 |
+| `categories` | 증상 그룹별 `{category, tabLabel, sectionTitle, count, totalScore, ratio}` (많은 순, `mainCategory` 와 같은 계산 = 첫 항목). `count` = 기록한 증상 항목 수(같은 날 같은 증상을 두 번 기록하면 2), `ratio` = 그룹 증상 전체 중 % (소수 첫째 자리, 합이 100.0 이 아닐 수 있음). 직접 입력 증상은 빠짐 |
+| `previousAverageScore` | 이전 같은 길이 기간의 하루 점수 평균 (기록한 날 기준, 기록 없으면 `null`) |
 | `top` | 자주 기록한 증상 최대 5개 (횟수 → 점수 합 → 최근 기록 → 이름 순). `count` = 기록한 횟수 |
 | `daily` | **기간의 모든 날짜** (기록 없는 날 `score: 0`, `items: []`). `items` 는 그날 증상(같은 증상은 가장 높은 심각도 하나, 심각도 높은 순) — 점 탭 말풍선용 |
 

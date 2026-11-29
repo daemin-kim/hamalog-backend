@@ -91,7 +91,7 @@ public record SymptomStats(
                 averageScore,
                 daily,
                 topSymptoms(inPeriod),
-                mainCategory(inPeriod),
+                mainCategory(inPeriod, period),
                 peak,
                 risingRun(daily, peak));
     }
@@ -144,27 +144,40 @@ public record SymptomStats(
                 .toList();
     }
 
-    private static SideEffectCategory mainCategory(List<SymptomEntry> entries) {
+    /**
+     * 증상 그룹별 기록 횟수·심각도 합 (그룹 증상만, 직접 입력 증상은 빠짐) - 많이 기록된 순 (횟수 → 점수 합 → 그룹 순서).
+     * 횟수는 기록한 증상 항목 수다 (같은 날 같은 증상을 두 번 기록하면 2). {@link #mainCategory} 는 이 목록의 첫 그룹.
+     *
+     * @param count      기록 횟수
+     * @param totalScore 심각도 합
+     * @param ratio      그룹 증상 전체 횟수 중 비율 (%, 소수 첫째 자리)
+     */
+    public record CategoryCount(SideEffectCategory category, int count, int totalScore, double ratio) {
+    }
+
+    public static List<CategoryCount> categoryCounts(List<SymptomEntry> entries, LogicalDateRange period) {
         Map<SideEffectCategory, int[]> countAndScore = new EnumMap<>(SideEffectCategory.class);
         entries.stream()
+                .filter(entry -> period.contains(entry.date()))
                 .filter(entry -> Objects.nonNull(entry.category()))
                 .forEach(entry -> {
                     int[] values = countAndScore.computeIfAbsent(entry.category(), key -> new int[2]);
                     values[0]++;
                     values[1] += entry.degree();
                 });
-        // EnumMap 은 그룹 순서로 순회하므로 횟수·점수가 같으면 앞 그룹이 남는다
-        SideEffectCategory best = null;
-        int[] bestValues = null;
-        for (Map.Entry<SideEffectCategory, int[]> entry : countAndScore.entrySet()) {
-            int[] values = entry.getValue();
-            if (bestValues == null || values[0] > bestValues[0]
-                    || (values[0] == bestValues[0] && values[1] > bestValues[1])) {
-                best = entry.getKey();
-                bestValues = values;
-            }
-        }
-        return best;
+        int total = countAndScore.values().stream().mapToInt(values -> values[0]).sum();
+        // EnumMap 은 그룹 순서로 순회하고 정렬은 안정적이라 횟수·점수가 같으면 앞 그룹이 먼저
+        return countAndScore.entrySet().stream()
+                .map(entry -> new CategoryCount(entry.getKey(), entry.getValue()[0], entry.getValue()[1],
+                        Math.round(entry.getValue()[0] * 1000.0 / total) / 10.0))
+                .sorted(Comparator.comparingInt(CategoryCount::count).reversed()
+                        .thenComparing(Comparator.comparingInt(CategoryCount::totalScore).reversed()))
+                .toList();
+    }
+
+    private static SideEffectCategory mainCategory(List<SymptomEntry> entries, LogicalDateRange period) {
+        List<CategoryCount> counts = categoryCounts(entries, period);
+        return counts.isEmpty() ? null : counts.get(0).category();
     }
 
     /**

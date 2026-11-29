@@ -45,7 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * 리포트 탭의 종합·수면·증상·마음 세그먼트를 한 번의 응답으로 만든다. 기간은 오늘로 끝나는 7·30·60일이며,
  * 변화 문장을 위해 바로 앞의 같은 길이 기간도 함께 읽는다.
- * 조회 수: 스케줄 1 + 복약 기록 1 (회차 계산, {@link MedicationDoseReader}) + 수면 1 + 증상 1 + 일기 1.
+ * 조회 수: 스케줄 1 + 복약 기록 1 (회차 계산, {@link MedicationDoseReader}) + 수면 1 + 증상 1 + 일기 1 (모두 이전 기간 포함).
  */
 @Service
 @Transactional(readOnly = true)
@@ -95,13 +95,16 @@ public class ReportService {
         SleepReport sleep = SleepReport.of(sleepStats, previousSleepStats, currentSleeps,
                 ReportFeedbackRules.texts(ReportFeedbackRules.sleep(days, sleepStats, previousSleepStats)));
 
-        // 증상: 이번 기간 (기록 시각 04:00 기준)
-        List<SymptomEntry> symptomEntries = sideEffectSideEffectRecordRepository
-                .findWithRecordByMemberIdAndCreatedAtRange(memberId, current.startAt(), current.endBefore()).stream()
+        // 증상: 이번 + 이전 기간 (기록 시각 04:00 기준)
+        List<SymptomEntry> allSymptomEntries = sideEffectSideEffectRecordRepository
+                .findWithRecordByMemberIdAndCreatedAtRange(memberId, previous.startAt(), current.endBefore()).stream()
                 .map(SymptomEntry::from)
                 .toList();
-        SymptomStats symptomStats = SymptomStats.of(symptomEntries, current);
-        SymptomReport symptom = SymptomReport.of(symptomStats,
+        List<SymptomEntry> symptomEntries = allSymptomEntries.stream().filter(e -> current.contains(e.date())).toList();
+        SymptomStats symptomStats = SymptomStats.of(allSymptomEntries, current);
+        SymptomStats previousSymptomStats = SymptomStats.of(allSymptomEntries, previous);
+        SymptomReport symptom = SymptomReport.of(symptomStats, previousSymptomStats,
+                SymptomStats.categoryCounts(allSymptomEntries, current),
                 ReportFeedbackRules.texts(ReportFeedbackRules.symptom(days, symptomStats, today)));
 
         // 마음: 이번 + 이전 기간 (내용은 읽지 않음)
@@ -111,7 +114,7 @@ public class ReportService {
                 .toList();
         MoodStats moodStats = MoodStats.of(moodEntries, current);
         MoodStats previousMoodStats = MoodStats.of(moodEntries, previous);
-        MoodReport mood = MoodReport.of(moodStats,
+        MoodReport mood = MoodReport.of(moodStats, previousMoodStats,
                 ReportFeedbackRules.texts(ReportFeedbackRules.mood(days, moodStats, previousMoodStats)));
 
         // 종합: 무엇이든 기록한 날
@@ -169,6 +172,7 @@ public class ReportService {
                 current,
                 previous,
                 recordedDoseDates(currentDoses).size(),
+                recordedDoseDates(previousDoses).size(),
                 perSchedule,
                 ReportFeedbackRules.texts(ReportFeedbackRules.medication(days, current, previous, recentMissed)));
     }

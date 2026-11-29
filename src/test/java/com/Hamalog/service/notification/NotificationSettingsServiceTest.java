@@ -38,6 +38,10 @@ class NotificationSettingsServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
+    @org.mockito.Spy
+    private com.Hamalog.service.common.TransactionRunner transactionRunner =
+            com.Hamalog.service.common.TestTransactions.runner();
+
     @InjectMocks
     private NotificationSettingsService notificationSettingsService;
 
@@ -96,7 +100,7 @@ class NotificationSettingsServiceTest {
             // given
             when(notificationSettingsRepository.findByMember_MemberId(MEMBER_ID)).thenReturn(Optional.empty());
             when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
-            when(notificationSettingsRepository.save(any(NotificationSettings.class)))
+            when(notificationSettingsRepository.saveAndFlush(any(NotificationSettings.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
             // when
@@ -114,7 +118,7 @@ class NotificationSettingsServiceTest {
             assertThat(response.sleepReminderTime()).isEqualTo(LocalTime.of(9, 0));
             assertThat(response.createdAt()).isNotNull();
             assertThat(response.updatedAt()).isNull();
-            verify(notificationSettingsRepository).save(any(NotificationSettings.class));
+            verify(notificationSettingsRepository).saveAndFlush(any(NotificationSettings.class));
         }
 
         @Test
@@ -128,7 +132,38 @@ class NotificationSettingsServiceTest {
             assertThatThrownBy(() -> notificationSettingsService.getSettings(MEMBER_ID))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
-            verify(notificationSettingsRepository, never()).save(any());
+            verify(notificationSettingsRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("동시 첫 조회: 다른 요청이 먼저 만들어 유니크 위반이 나면 그 설정을 다시 읽어 돌려준다 (409 아님)")
+        void concurrentFirstReadReReads() {
+            when(notificationSettingsRepository.findByMember_MemberId(MEMBER_ID))
+                    .thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(notificationSettings));
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+            when(notificationSettingsRepository.saveAndFlush(any(NotificationSettings.class)))
+                    .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate",
+                            new java.sql.SQLIntegrityConstraintViolationException("Duplicate entry", "23000", 1062)));
+
+            NotificationSettingsResponse response = notificationSettingsService.getSettings(MEMBER_ID);
+
+            assertThat(response.memberId()).isEqualTo(MEMBER_ID);
+            verify(notificationSettingsRepository, times(2)).findByMember_MemberId(MEMBER_ID);
+        }
+
+        @Test
+        @DisplayName("유니크 위반이 아닌 DB 오류는 그대로 던진다 (다시 읽어 덮지 않음)")
+        void otherIntegrityErrorPropagates() {
+            when(notificationSettingsRepository.findByMember_MemberId(MEMBER_ID)).thenReturn(Optional.empty());
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+            when(notificationSettingsRepository.saveAndFlush(any(NotificationSettings.class)))
+                    .thenThrow(new org.springframework.dao.DataIntegrityViolationException("too long",
+                            new java.sql.SQLException("Data too long", "22001", 1406)));
+
+            assertThatThrownBy(() -> notificationSettingsService.getSettings(MEMBER_ID))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            verify(notificationSettingsRepository, times(1)).findByMember_MemberId(MEMBER_ID);
         }
     }
 
@@ -262,8 +297,12 @@ class NotificationSettingsServiceTest {
         @DisplayName("성공: 설정이 없으면 기본값으로 만든 뒤 수정한다")
         void success_createsThenUpdatesWhenMissing() {
             // given
-            when(notificationSettingsRepository.findByMember_MemberId(MEMBER_ID)).thenReturn(Optional.empty());
+            NotificationSettings created = new NotificationSettings(member);
+            when(notificationSettingsRepository.findByMember_MemberId(MEMBER_ID))
+                    .thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(created));
             when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+            when(notificationSettingsRepository.saveAndFlush(any(NotificationSettings.class))).thenReturn(created);
             var request = new NotificationSettingsUpdateRequest(null, null, null, true, null, null, null, null, null);
 
             // when
@@ -272,7 +311,8 @@ class NotificationSettingsServiceTest {
             // then
             assertThat(response.diaryReminderEnabled()).isTrue();
             assertThat(response.diaryReminderTime()).isEqualTo(LocalTime.of(21, 0));
-            verify(notificationSettingsRepository, times(2)).save(any(NotificationSettings.class));
+            verify(notificationSettingsRepository).saveAndFlush(any(NotificationSettings.class));
+            verify(notificationSettingsRepository).save(any(NotificationSettings.class));
         }
 
         @Test

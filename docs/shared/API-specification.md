@@ -1013,7 +1013,7 @@ formData.append('image', imageFile); // 선택
 | 증상 목록(카탈로그) | `/side-effect/catalog` | `GET` | 시스템 증상 19개(그룹 4개) + 내 직접 입력 증상 |
 | 직접 입력 증상 추가 | `/side-effect/custom` | `POST` | 새로 만들면 201, 같은 이름이 있으면 200 + 기존 증상 |
 | 최근 & MY 증상 | `/side-effect/recent` | `GET` | 오늘 포함 최근 14일, 최신순 배열. `?userId=` 는 호환용(생략 권장) |
-| 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임 |
+| 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임. 여러 번·동시에 보내도 204 (예전에는 동시 첫 숨기기 한쪽이 409) |
 | 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
 | 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 (본인만), 선택 필터 `date` 또는 `from`·`to` |
 | 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
@@ -1225,7 +1225,7 @@ formData.append('image', imageFile); // 선택
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 생성 | `/mood-diary` | `POST` | 하루 1회 제한 |
+| 생성 | `/mood-diary` | `POST` | 하루 1회 제한 (같은 날짜 두 번째는 동시에 보내도 409 `DIARY_ALREADY_EXISTS`, 예전에는 동시 요청이 일반 409 `RESOURCE_CONFLICT`) |
 | 상세 조회 | `/mood-diary/{id}` | `GET` | 소유자만 접근 |
 | 목록 조회 | `/mood-diary/list/{member-id}` | `GET` | 최신순, 페이지네이션 |
 | 날짜별 조회 | `/mood-diary/date/{member-id}` | `GET` | yyyy-MM-dd |
@@ -1884,7 +1884,7 @@ formData.append('image', imageFile); // 선택
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 알림 설정 조회 | `/notification/settings` | `GET` | 없으면 기본값으로 만들어 저장 후 반환 |
+| 알림 설정 조회 | `/notification/settings` | `GET` | 없으면 기본값으로 만들어 저장 후 반환. 처음 조회가 동시에 여러 번 와도 모두 200 (예전에는 한쪽이 409) |
 | 알림 설정 수정 | `/notification/settings` | `PUT` | 바꿀 항목만 전송 (생략·null = 그대로) |
 
 **알림 설정 항목**

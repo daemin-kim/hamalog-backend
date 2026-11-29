@@ -8,6 +8,7 @@ import com.Hamalog.dto.diary.request.MoodDiaryUpdateRequest;
 import com.Hamalog.dto.diary.response.MoodDiaryListResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryResponse;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.Hamalog.exception.DataIntegrityViolations;
 import com.Hamalog.exception.diary.DiaryAlreadyExistsException;
 import com.Hamalog.exception.diary.InvalidDiaryTypeException;
 import com.Hamalog.exception.diary.MoodDiaryNotFoundException;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -60,11 +62,28 @@ public class MoodDiaryService {
 
         MoodDiary moodDiary = createMoodDiaryEntity(member, request);
 
-        MoodDiary savedDiary = moodDiaryRepository.save(moodDiary);
+        MoodDiary savedDiary = saveNewDiary(moodDiary);
         log.info("마음 일기 생성 완료 - moodDiaryId: {}", savedDiary.getMoodDiaryId());
 
         List<MissionRewardResponse> rewards = missionRewardService.rewardMoodRecorded(memberId, savedDiary.getDiaryDate());
         return MoodDiaryResponse.from(savedDiary).withRewards(rewards);
+    }
+
+    /**
+     * 새 일기 저장. 같은 날짜 일기를 거의 동시에 두 번 만들면(연타·두 기기) 둘 다 존재 확인을 통과해 한쪽이
+     * 유니크 위반이 되는데, 예전에는 일반 409 RESOURCE_CONFLICT 였다 → DIARY_ALREADY_EXISTS 로 응답한다.
+     * mood_diary 의 유니크 제약은 (member_id, diary_date) 하나뿐이다.
+     */
+    private MoodDiary saveNewDiary(MoodDiary moodDiary) {
+        try {
+            return moodDiaryRepository.saveAndFlush(moodDiary);
+        } catch (DataIntegrityViolationException e) {
+            if (DataIntegrityViolations.isUniqueViolation(e)) {
+                log.warn("같은 날짜 일기 동시 생성 - diaryDate: {}", moodDiary.getDiaryDate());
+                throw new DiaryAlreadyExistsException();
+            }
+            throw e;
+        }
     }
 
     public MoodDiaryResponse getMoodDiary(Long moodDiaryId, Long memberId) {

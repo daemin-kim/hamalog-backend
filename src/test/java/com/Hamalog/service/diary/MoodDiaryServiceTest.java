@@ -90,7 +90,7 @@ class MoodDiaryServiceTest {
 
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
         when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
-        when(moodDiaryRepository.save(any(MoodDiary.class))).thenReturn(savedDiary);
+        when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenReturn(savedDiary);
 
         // when
         MoodDiaryResponse response = moodDiaryService.createMoodDiary(1L, request);
@@ -101,7 +101,7 @@ class MoodDiaryServiceTest {
         assertThat(response.templateAnswer1()).isEqualTo("A1");
         assertThat(response.rewards()).isEmpty();
 
-        verify(moodDiaryRepository).save(any(MoodDiary.class));
+        verify(moodDiaryRepository).saveAndFlush(any(MoodDiary.class));
         verify(missionRewardService).rewardMoodRecorded(1L, request.diaryDate());
         // 중복 확인 한 번만 (예전에는 연속 작성일을 세느라 지난 날짜마다 최대 365번 더 조회했다)
         verify(moodDiaryRepository, times(1)).existsByMemberAndDiaryDate(any(), any());
@@ -119,7 +119,7 @@ class MoodDiaryServiceTest {
 
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
         when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
-        when(moodDiaryRepository.save(any(MoodDiary.class))).thenReturn(savedDiary);
+        when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenReturn(savedDiary);
         when(missionRewardService.rewardMoodRecorded(1L, request.diaryDate())).thenReturn(List.of(reward));
 
         // when
@@ -146,7 +146,7 @@ class MoodDiaryServiceTest {
 
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
         when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
-        when(moodDiaryRepository.save(any(MoodDiary.class))).thenReturn(savedDiary);
+        when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenReturn(savedDiary);
 
         // when
         MoodDiaryResponse response = moodDiaryService.createMoodDiary(1L, request);
@@ -176,7 +176,38 @@ class MoodDiaryServiceTest {
         assertThatThrownBy(() -> moodDiaryService.createMoodDiary(1L, request))
                 .isInstanceOf(DiaryAlreadyExistsException.class);
 
-        verify(moodDiaryRepository, never()).save(any());
+        verify(moodDiaryRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("같은 날짜 동시 생성: 존재 확인을 통과했어도 유니크 위반이면 DIARY_ALREADY_EXISTS (일반 409 아님)")
+    void createMoodDiary_ConcurrentDuplicate_DiaryAlreadyExists() {
+        MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
+                1L, LocalDate.of(2025, 12, 5), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+        when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
+        when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenThrow(
+                new org.springframework.dao.DataIntegrityViolationException("duplicate",
+                        new java.sql.SQLIntegrityConstraintViolationException("Duplicate entry", "23000", 1062)));
+
+        assertThatThrownBy(() -> moodDiaryService.createMoodDiary(1L, request))
+                .isInstanceOf(DiaryAlreadyExistsException.class);
+        verify(missionRewardService, never()).rewardMoodRecorded(any(), any());
+    }
+
+    @Test
+    @DisplayName("유니크 위반이 아닌 저장 오류(값이 김 등)는 DIARY_ALREADY_EXISTS 로 덮지 않는다")
+    void createMoodDiary_OtherIntegrityError_Propagates() {
+        MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
+                1L, LocalDate.of(2025, 12, 6), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+        when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
+        when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenThrow(
+                new org.springframework.dao.DataIntegrityViolationException("too long",
+                        new java.sql.SQLException("Data too long", "22001", 1406)));
+
+        assertThatThrownBy(() -> moodDiaryService.createMoodDiary(1L, request))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     @Test

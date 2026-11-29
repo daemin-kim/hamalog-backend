@@ -18,11 +18,13 @@ import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.events.medication.MedicationRecordCreated;
+import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.DoseStatus;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.dto.medication.request.DoseBatchRequest;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
@@ -34,6 +36,7 @@ import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
 import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
+import com.Hamalog.service.hama.MissionRewardService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -68,6 +71,9 @@ class MedicationDoseCommandServiceTest {
     @Mock
     private DomainEventPublisher domainEventPublisher;
 
+    @Mock
+    private MissionRewardService missionRewardService;
+
     private MedicationDoseCommandService service;
     private MedicationSchedule schedule;
     private MedicationTime morning;
@@ -88,6 +94,7 @@ class MedicationDoseCommandServiceTest {
                 medicationDoseQueryService,
                 DosePolicy.defaultPolicy(),
                 domainEventPublisher,
+                missionRewardService,
                 clockAt(NOW)
         );
 
@@ -95,6 +102,8 @@ class MedicationDoseCommandServiceTest {
         lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(medicationRecordRepository.countTakenByScheduleIds(anyCollection())).thenReturn(List.of());
+        lenient().when(medicationDoseQueryService.getDailyDoses(eq(MEMBER_ID), any()))
+                .thenAnswer(invocation -> new DailyDoseResponse(invocation.getArgument(1), null, List.of(), null));
     }
 
     private DoseRecordRequest taken(LocalDateTime takenAt) {
@@ -109,7 +118,7 @@ class MedicationDoseCommandServiceTest {
         @DisplayName("성공: 기록이 없으면 생성하고 takenAt 생략 시 현재 시각, 생성 이벤트 발행")
         void success_createWithNow() {
             // given
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.empty());
 
             // when
@@ -135,7 +144,7 @@ class MedicationDoseCommandServiceTest {
         void success_updateExisting() {
             // given
             MedicationRecord existing = record(503L, schedule, morning, TODAY, false, null);
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.of(existing));
 
             // when
@@ -155,7 +164,7 @@ class MedicationDoseCommandServiceTest {
         void success_skipped() {
             // given
             MedicationRecord existing = record(503L, schedule, morning, TODAY, true, TODAY.atTime(9, 5));
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.of(existing));
 
             // when
@@ -173,7 +182,7 @@ class MedicationDoseCommandServiceTest {
         @DisplayName("성공: 예정 시각 전인 오늘 회차도 미리 기록할 수 있다")
         void success_upcomingDoseToday() {
             // given
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(12L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY))
                     .thenReturn(Optional.empty());
 
             // when
@@ -189,7 +198,7 @@ class MedicationDoseCommandServiceTest {
         void success_backfillSevenDays() {
             // given
             LocalDate sevenDaysAgo = TODAY.minusDays(7);
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, sevenDaysAgo))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, sevenDaysAgo))
                     .thenReturn(Optional.empty());
 
             // when
@@ -209,8 +218,8 @@ class MedicationDoseCommandServiceTest {
                     new MedicationDoseReader(medicationScheduleRepository, medicationRecordRepository,
                             DosePolicy.defaultPolicy()),
                     medicationDoseQueryService, DosePolicy.defaultPolicy(), domainEventPublisher,
-                    clockAt(TODAY.plusDays(1).atTime(1, 30)));
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(12L, TODAY))
+                    missionRewardService, clockAt(TODAY.plusDays(1).atTime(1, 30)));
+            when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY))
                     .thenReturn(Optional.empty());
 
             // when & then
@@ -271,7 +280,7 @@ class MedicationDoseCommandServiceTest {
         void fail_deletedTime() {
             // given: 19:00 시각을 어제 20:00 에 삭제 → 어제 19:00 회차는 유효, 오늘 19:00 회차는 없음
             evening.delete(TODAY.minusDays(1).atTime(20, 0));
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(12L, TODAY.minusDays(1)))
+            when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY.minusDays(1)))
                     .thenReturn(Optional.empty());
 
             // when & then
@@ -290,7 +299,7 @@ class MedicationDoseCommandServiceTest {
         @DisplayName("성공: 기록이 있으면 삭제")
         void success_deleteRecord() {
             MedicationRecord existing = record(503L, schedule, morning, TODAY, true, NOW);
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.of(existing));
 
             service.cancelDose(MEMBER_ID, 101L, 11L, TODAY);
@@ -301,7 +310,7 @@ class MedicationDoseCommandServiceTest {
         @Test
         @DisplayName("성공: 기록이 없어도 예외 없이 끝난다")
         void success_noRecord() {
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.empty());
 
             service.cancelDose(MEMBER_ID, 101L, 11L, TODAY);
@@ -318,6 +327,63 @@ class MedicationDoseCommandServiceTest {
     }
 
     @Nested
+    @DisplayName("미션 보상 (오늘 약 기록)")
+    class MissionReward {
+
+        private final MissionRewardResponse reward =
+                new MissionRewardResponse(MissionCode.DOSE_ALL_RECORDED, "오늘 약 기록", 10, 10);
+
+        @Test
+        @DisplayName("성공: 회차 기록 후 같은 날짜로 보상을 판정하고 응답 rewards 에 담는다")
+        void success_recordDoseIncludesRewards() {
+            // given
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
+                    .thenReturn(Optional.empty());
+            when(missionRewardService.rewardDoseRecorded(MEMBER_ID, TODAY)).thenReturn(List.of(reward));
+
+            // when
+            DoseResponse response = service.recordDose(MEMBER_ID, 101L, 11L, TODAY,
+                    new DoseRecordRequest(DoseRecordRequest.Status.SKIPPED, null));
+
+            // then
+            assertThat(response.rewards()).containsExactly(reward);
+            assertThat(response.status()).isEqualTo(DoseStatus.SKIPPED);
+        }
+
+        @Test
+        @DisplayName("성공: 보상이 없으면 빈 배열")
+        void success_noRewardIsEmptyList() {
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
+                    .thenReturn(Optional.empty());
+
+            DoseResponse response = service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null));
+
+            assertThat(response.rewards()).isNotNull().isEmpty();
+        }
+
+        @Test
+        @DisplayName("성공: 일괄 기록도 기록이 끝난 뒤 보상을 판정해 rewards 에 담는다")
+        void success_batchIncludesRewards() {
+            when(medicationRecordRepository.findDoseRecordForUpdate(any(), eq(TODAY)))
+                    .thenReturn(Optional.empty());
+            when(missionRewardService.rewardDoseRecorded(MEMBER_ID, TODAY)).thenReturn(List.of(reward));
+            var request = new DoseBatchRequest(TODAY, List.of(new DoseBatchRequest.DoseKey(101L, 11L)), null);
+
+            DailyDoseResponse response = service.recordDosesBatch(MEMBER_ID, request);
+
+            assertThat(response.rewards()).containsExactly(reward);
+        }
+
+        @Test
+        @DisplayName("실패한 기록은 보상을 판정하지 않는다")
+        void noRewardWhenRecordFails() {
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 11L, TODAY.plusDays(1), taken(null)))
+                    .isInstanceOf(InvalidInputException.class);
+            verify(missionRewardService, never()).rewardDoseRecorded(any(), any());
+        }
+    }
+
+    @Nested
     @DisplayName("회차 일괄 기록")
     class RecordDosesBatch {
 
@@ -325,9 +391,9 @@ class MedicationDoseCommandServiceTest {
         @DisplayName("성공: PLANNED 는 지난 회차는 예정 시각, 아직 오지 않은 회차는 현재 시각으로 기록")
         void success_plannedTime() {
             // given
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(any(), eq(TODAY)))
+            when(medicationRecordRepository.findDoseRecordForUpdate(any(), eq(TODAY)))
                     .thenReturn(Optional.empty());
-            DailyDoseResponse dayView = new DailyDoseResponse(TODAY, null, List.of());
+            DailyDoseResponse dayView = new DailyDoseResponse(TODAY, null, List.of(), null);
             when(medicationDoseQueryService.getDailyDoses(MEMBER_ID, TODAY)).thenReturn(dayView);
             var request = new DoseBatchRequest(TODAY, List.of(
                     new DoseBatchRequest.DoseKey(101L, 11L),
@@ -343,7 +409,8 @@ class MedicationDoseCommandServiceTest {
                     .containsExactly(TODAY.atTime(9, 0), NOW);
             assertThat(saved.getAllValues()).allMatch(MedicationRecord::isTaken);
             verify(domainEventPublisher, never()).publish(any());
-            assertThat(response).isSameAs(dayView);
+            assertThat(response.date()).isEqualTo(TODAY);
+            assertThat(response.rewards()).isEmpty();
         }
 
         @Test
@@ -351,7 +418,7 @@ class MedicationDoseCommandServiceTest {
         void success_nowAndUpsert() {
             // given
             MedicationRecord skipped = record(503L, schedule, morning, TODAY, false, null);
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.of(skipped));
             var request = new DoseBatchRequest(TODAY, List.of(new DoseBatchRequest.DoseKey(101L, 11L)), null);
 
@@ -370,7 +437,7 @@ class MedicationDoseCommandServiceTest {
             MedicationSchedule others = schedule(301L, member(2L), "남의 약", TODAY.minusDays(1), 3);
             time(others, 41L, LocalTime.of(9, 0));
             when(medicationScheduleRepository.findById(301L)).thenReturn(Optional.of(others));
-            when(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(11L, TODAY))
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.empty());
             var request = new DoseBatchRequest(TODAY, List.of(
                     new DoseBatchRequest.DoseKey(101L, 11L),

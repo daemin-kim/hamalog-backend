@@ -41,6 +41,14 @@ public enum ErrorCode {
     INVALID_QUERY_RANGE("INVALID_QUERY_RANGE", "조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다."),
     INVALID_REPORT_PERIOD("INVALID_REPORT_PERIOD", "리포트 기간은 7일, 30일, 60일 중 하나여야 합니다."),
 
+    // Business Logic Errors - 하마씨 꾸미기 · 코인 · 미션 (H)
+    AVATAR_ITEM_NOT_FOUND("AVATAR_ITEM_NOT_FOUND", "아이템을 찾을 수 없습니다."),
+    ITEM_NOT_OWNED("ITEM_NOT_OWNED", "보유하지 않은 아이템은 착용할 수 없습니다."),
+    ITEM_SLOT_MISMATCH("ITEM_SLOT_MISMATCH", "아이템을 다른 슬롯에 착용할 수 없습니다."),
+    INSUFFICIENT_COINS("INSUFFICIENT_COINS", "코인이 부족합니다."),
+    IDEMPOTENCY_KEY_REQUIRED("IDEMPOTENCY_KEY_REQUIRED",
+            "Idempotency-Key 헤더가 필요합니다. (1~100자, 영문·숫자·-·_·.·:)"),
+
     // Business Logic Errors - Mood Diary
     MOOD_DIARY_NOT_FOUND("MOOD_DIARY_NOT_FOUND", "마음 일기를 찾을 수 없습니다."),
     DIARY_ALREADY_EXISTS("DIARY_ALREADY_EXISTS", "해당 날짜에 이미 일기가 작성되어 있습니다."),

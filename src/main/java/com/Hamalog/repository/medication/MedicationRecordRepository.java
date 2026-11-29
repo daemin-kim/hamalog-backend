@@ -3,6 +3,7 @@ package com.Hamalog.repository.medication;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.dto.medication.projection.MedicationRecordProjection;
 import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -71,6 +73,14 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
     // 복용 회차(복약 시간 + 날짜) 기록 조회 (회차 기준 upsert)
     Optional<MedicationRecord> findByMedicationTime_MedicationTimeIdAndScheduledDate(
             Long medicationTimeId, LocalDate scheduledDate);
+
+    // 복용 회차 기록 잠금 조회 (SELECT … FOR UPDATE) - 같은 회차 동시 덮어쓰기·취소를 줄 세워 낙관적 락 충돌을 막는다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT mr FROM MedicationRecord mr " +
+           "WHERE mr.medicationTime.medicationTimeId = :medicationTimeId AND mr.scheduledDate = :scheduledDate")
+    Optional<MedicationRecord> findDoseRecordForUpdate(
+            @Param("medicationTimeId") Long medicationTimeId,
+            @Param("scheduledDate") LocalDate scheduledDate);
 
     // 회원의 기간 내 회차 기록 조회 (논리적 날짜 기준, 날짜를 모르는 과거 기록은 제외)
     @Query("SELECT mr FROM MedicationRecord mr " +

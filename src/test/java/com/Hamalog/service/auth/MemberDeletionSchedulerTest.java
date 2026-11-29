@@ -49,6 +49,10 @@ class MemberDeletionSchedulerTest {
     @Mock
     private com.Hamalog.repository.sleep.SleepRecordRepository sleepRecordRepository;
 
+    // 하마씨 데이터 정리용 (H)
+    @Mock
+    private com.Hamalog.service.hama.HamaMemberDataService hamaMemberDataService;
+
     @InjectMocks
     private MemberDeletionSchedulerService memberDeletionScheduler;
 

@@ -11,6 +11,7 @@ import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
+import com.Hamalog.service.hama.HamaMemberDataService;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class MemberDeletionSchedulerService {
     private final SideEffectRecentHideRepository sideEffectRecentHideRepository;
     private final SideEffectRepository sideEffectRepository;
     private final SleepRecordRepository sleepRecordRepository;
+    private final HamaMemberDataService hamaMemberDataService;
 
     @Scheduled(cron = "0 0 3 * * *") // 매일 03:00 실행
     @Transactional(rollbackFor = {Exception.class})
@@ -69,6 +71,8 @@ public class MemberDeletionSchedulerService {
         sideEffectRecentHideRepository.deleteByMemberId(memberId);
         sideEffectRepository.deleteByMemberId(memberId);
         sleepRecordRepository.deleteByMemberId(memberId);
+        // 하마씨: 지갑 · 코인 내역 · 미션 · 아이템 · 착용 · 구매
+        hamaMemberDataService.deleteAllByMemberId(memberId);
         moodDiaryRepository.deleteByMember_MemberId(memberId);
 
         var medicationScheduleIds = medicationScheduleRepository.findAllByMember_MemberId(memberId)

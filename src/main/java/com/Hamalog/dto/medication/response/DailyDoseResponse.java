@@ -3,6 +3,8 @@ package com.Hamalog.dto.medication.response;
 import com.Hamalog.domain.medication.DoseSlot;
 import com.Hamalog.domain.medication.DoseTally;
 import com.Hamalog.domain.medication.MedicationDose;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
@@ -20,7 +22,12 @@ public record DailyDoseResponse(
 
         @ArraySchema(arraySchema = @Schema(
                 description = "시간대별 회차. MORNING, LUNCH, EVENING 순서로 항상 3개이며 회차가 없으면 doses 가 빈 배열"))
-        List<SlotDoses> slots
+        List<SlotDoses> slots,
+
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @Schema(description = "이번 기록으로 지급된 미션 보상 (POST /batch 응답에만 포함, 없으면 빈 배열). "
+                + "GET 조회에는 없음", nullable = true)
+        List<MissionRewardResponse> rewards
 ) {
     @Schema(description = "하루 회차 요약")
     public record DoseSummary(
@@ -72,6 +79,13 @@ public record DailyDoseResponse(
                                 takenCounts.getOrDefault(dose.schedule().getMedicationScheduleId(), 0L)))
                         .toList()))
                 .toList();
-        return new DailyDoseResponse(date, DoseSummary.from(DoseTally.of(doses)), slots);
+        return new DailyDoseResponse(date, DoseSummary.from(DoseTally.of(doses)), slots, null);
+    }
+
+    /**
+     * 일괄 기록 응답: 지급된 미션 보상을 붙인다
+     */
+    public DailyDoseResponse withRewards(List<MissionRewardResponse> rewards) {
+        return new DailyDoseResponse(date, summary, slots, List.copyOf(rewards));
     }
 }

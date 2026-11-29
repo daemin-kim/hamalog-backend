@@ -4,8 +4,11 @@ import com.Hamalog.domain.medication.DoseStatus;
 import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "복용 회차 (스케줄 × 복용 시각 × 날짜)")
 public record DoseResponse(
@@ -43,7 +46,12 @@ public record DoseResponse(
         int doseIndex,
 
         @Schema(description = "처방 전체 회차 수 (처방 일수 × 현재 복용 시각 수)", example = "28")
-        int totalCount
+        int totalCount,
+
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @Schema(description = "이번 기록으로 지급된 미션 보상 (PUT 기록 응답에만 포함, 없으면 빈 배열). "
+                + "하루 목록의 회차에는 없음", nullable = true)
+        List<MissionRewardResponse> rewards
 ) {
     public static DoseResponse from(MedicationDose dose, long takenCount) {
         MedicationSchedule schedule = dose.schedule();
@@ -60,7 +68,16 @@ public record DoseResponse(
                 record != null && dose.status().isTaken() ? record.getRealTakeTime() : null,
                 takenCount,
                 schedule.doseIndexOf(dose.date(), dose.time()),
-                schedule.getTotalDoseCount()
+                schedule.getTotalDoseCount(),
+                null
         );
+    }
+
+    /**
+     * 기록 응답: 지급된 미션 보상을 붙인다
+     */
+    public DoseResponse withRewards(List<MissionRewardResponse> rewards) {
+        return new DoseResponse(scheduleId, timeId, name, memo, hasImage, plannedAt, status, recordId, takenAt,
+                takenCount, doseIndex, totalCount, List.copyOf(rewards));
     }
 }

@@ -495,6 +495,67 @@ class MedicationE2ETest extends BaseE2ETest {
     }
 
     @Nested
+    @DisplayName("시나리오 5: 같은 회차 연속 기록 (실제 요청처럼 테스트 트랜잭션 없이)")
+    class SequentialDoseWrites {
+
+        private final LocalDate today = TestClockConfig.NOW.toLocalDate();
+
+        private ResultActions putDose(long scheduleId, long timeId, String status) throws Exception {
+            return mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, timeId, today)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"status\":\"" + status + "\"}"));
+        }
+
+        @Test
+        @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+        @DisplayName("SKIPPED → TAKEN → SKIPPED 를 차례로 보내면 모두 200, 기록은 1건 (낙관적 락 409 없음)")
+        void skippedTakenSkipped() throws Exception {
+            loginAsTestMember();
+            String data = String.format("""
+                {"memberId": %d, "name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                 "alarmType": "SOUND"}
+                """, testMember.getMemberId(), today.minusDays(1));
+            String body = mockMvc.perform(multipart("/medication-schedule")
+                    .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long scheduleId = objectMapper.readTree(body).get("medicationScheduleId").asLong();
+            String time = mockMvc.perform(post("/medication-schedule/{id}/times", scheduleId)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"takeTime\": \"11:00\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long timeId = objectMapper.readTree(time).get("medicationTimeId").asLong();
+
+            // 11:00 회차를 12:00 에 기록 (인정 시간 2시간 안 → TAKEN)
+            String first = putDose(scheduleId, timeId, "SKIPPED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SKIPPED"))
+                .andReturn().getResponse().getContentAsString();
+            long recordId = objectMapper.readTree(first).get("recordId").asLong();
+
+            putDose(scheduleId, timeId, "TAKEN")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TAKEN"))
+                .andExpect(jsonPath("$.recordId").value(recordId));
+            putDose(scheduleId, timeId, "SKIPPED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SKIPPED"))
+                .andExpect(jsonPath("$.recordId").value(recordId))
+                .andExpect(jsonPath("$.takenAt").doesNotExist());
+
+            mockMvc.perform(get("/medication-record/list/{id}", scheduleId)
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)));
+        }
+    }
+
+    @Nested
     @DisplayName("시나리오 2: 권한 검증")
     class Authorization {
 

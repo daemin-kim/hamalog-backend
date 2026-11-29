@@ -45,7 +45,8 @@
 }
 ```
 
-- 일부 에러는 추가 정보 `details` 를 함께 보냅니다 (예: `INSUFFICIENT_COINS` 의 `details.shortfall`). 추가 정보가 없으면 `details` 필드 자체가 없습니다.
+- 일부 에러는 추가 정보 `details` 를 함께 보냅니다 (예: `INSUFFICIENT_COINS` 의 `details.shortfall`, `ACCOUNT_DELETION_SCHEDULED` 의 `details.deletionDueAt`·`restoreToken`, `LOGIN_TEMPORARILY_LOCKED` 의 `details.retryAfterMinutes`). 추가 정보가 없으면 `details` 필드 자체가 없습니다.
+- `429`(요청 과다·로그인 잠금)와 `503`(일시 장애)은 `Retry-After` 헤더(초)를 함께 보냅니다.
 - 동시 충돌은 409 입니다: 같은 리소스를 거의 동시에 고쳐 버전이 어긋나면 `OPTIMISTIC_LOCK_FAILED`, 유니크 제약에 걸리면 `RESOURCE_CONFLICT` (예: 기록이 없던 같은 복용 회차를 두 기기가 정확히 동시에 처음 기록). 다시 요청하면 됩니다.
 - **409 는 "이미 있음"(유니크 충돌)일 때만** 입니다. DB 의 다른 무결성 오류(값이 컬럼보다 김·FK 등)는 서버 버그라 `500 DATABASE_ERROR` 입니다 (예전에는 409 `RESOURCE_CONFLICT` 로 보였음).
 - HTTP 상태는 에러 코드마다 하나로 정해져 있습니다 (아래 **에러 코드 목록**). `5xx` 는 서버 문제(서버가 알림을 받음, 잠시 후 재시도), `4xx` 는 요청을 고쳐야 하는 오류입니다.
@@ -81,11 +82,13 @@
 | **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
 | **405** | 메서드 없음 | 지원하지 않는 HTTP 메서드 (`METHOD_NOT_ALLOWED`) |
-| **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용 등 |
+| **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용, 이어받을 수 없는 소셜 계정 등 |
 | **413** | 너무 큼 | 업로드 파일 5MB 초과 (`FILE_SIZE_EXCEEDED`) |
 | **415** | 형식 없음 | 지원하지 않는 Content-Type (`UNSUPPORTED_MEDIA_TYPE`) |
+| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`). `Retry-After` 헤더 |
 | **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
 | **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
+| **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
 
 ---
 
@@ -103,7 +106,8 @@
 | Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
 | 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지) |
 | 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401) |
-| 회원 탈퇴 | `/auth/account` | `DELETE` | 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기 |
+| 회원 탈퇴 | `/auth/account` | `DELETE` | 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기. **유예 중에는 로그인 불가 (403)** |
+| 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답 |
 | CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL |
 | CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | - |
 | 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
@@ -112,7 +116,10 @@
 | 다른 기기에서 모두 로그아웃 | `/auth/sessions?exceptCurrent=true` | `DELETE` | **이 기기는 유지** |
 | 모든 기기에서 로그아웃 | `/auth/sessions` | `DELETE` | 이 기기 포함 전부 |
 
-> - 인증 없이 부르는 `/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout` 은 **IP 당 분 5회·시간 20회** 인증 레이트 리밋을 함께 쓴다 (초과 시 429).
+> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
+> - **건강 기록 API 레이트 리밋** (`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`): access token 의 **회원 당** 분 60회·시간 1000회 (토큰이 없으면 IP 당).
+> - **로그인 실패 잠금** (이메일 로그인, IP 와 무관): 같은 로그인 ID 로 15분 안에 **10번** 틀리면 15분 동안 `429 LOGIN_TEMPORARILY_LOCKED` (잠그는 그 10번째 실패부터). 잠긴 동안은 맞는 비밀번호도 429. 대소문자만 다른 이메일도 같은 계정으로 센다. **없는 이메일도 같은 방식·같은 응답**이라 응답으로 가입 여부를 알 수 없다. 맞는 비밀번호로 로그인하면 실패 횟수는 0 으로.
+> - 경로는 서버가 디코딩해서 판단한다. `%2F`·`%2E`·`%5C`·`%25` 처럼 구분자·점·퍼센트를 인코딩한 경로는 `400 INVALID_REQUEST_PATH` (앱은 쓸 일이 없다).
 > - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
 > - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
 > - 앱은 모든 요청에 `X-Client: hamalog-app/{버전} ({iOS|Android})` 헤더를 붙인다 (예: `hamalog-app/1.0 (iOS)`). 서버가 로그인한 기기 이름("iPhone · 하마로그 앱")을 만드는 데 쓴다 (CORS 허용 헤더).
@@ -124,8 +131,13 @@
   - 같은 refresh token 으로 **동시에 두 번** 갱신하면 하나만 `200`, 나머지는 `401 REFRESH_TOKEN_REVOKED` 이고 세션은 유지된다 (이긴 쪽이 받은 새 토큰으로 계속). 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
   - 폐기된 지 30초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
   - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션). 어느 것이든 앱은 시작 화면으로 간다.
+  - 탈퇴 유예 중인 회원의 refresh 는 `403 ACCOUNT_DELETION_SCHEDULED`(`details.deletionDueAt` 만, 복구 토큰 없음) 이고 그 세션은 끝난다. 앱은 시작 화면 → 로그인하면 복구 안내를 받는다.
+  - 서버는 refresh token 원문을 저장하지 않는다 (SHA-256 해시만). 앱이 받은 값만 유효하다.
 - 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
 - 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
+- **비밀번호를 바꾸면**(`PUT /member/password`) 이 기기만 남기고 다른 기기의 세션은 모두 끝난다 (그 기기들은 다음 요청부터 401).
+- access token 은 모두 세션(`sid`)에 묶인다. `sid` 없는 토큰은 받지 않는다 (401).
+- 인증 확인 중 서버의 DB·Redis 장애는 401 이 아니라 `503 SERVICE_UNAVAILABLE` 이다 → 앱은 **토큰을 지우거나 로그아웃하지 말고** `Retry-After` 뒤 다시 시도한다.
 
 **인증 API 데이터 구조**
 
@@ -162,6 +174,7 @@
   - `optional` 3개(야간 알림 수신·홍보 및 마케팅 이용·마케팅 개인정보 제3자 제공)는 생략하면 모두 미동의.
   - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v1`)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
 - 이미 가입된 이메일: `409 DUPLICATE_MEMBER`.
+- 소셜 로그인 내부 주소(`…@oauth2.internal` 과 그 하위 도메인, 대소문자·악센트 변형 포함): `400 RESERVED_EMAIL_DOMAIN` (`POST /auth/check-email` 도 같음).
 
 ```json
 {
@@ -192,6 +205,57 @@
 
 - `terms_consent_required: true` = 약관 동의 기록이 없거나(카카오·Apple 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
 
+**로그인 오류 (이메일·카카오·Apple 공통)**
+
+| 상황 | 응답 | 앱 처리 |
+| --- | --- | --- |
+| 이메일·비밀번호 불일치 (없는 이메일 포함) | `401 UNAUTHORIZED` "아이디 또는 비밀번호가 올바르지 않습니다." | 다시 입력 |
+| 같은 로그인 ID 로 15분 안에 10번 실패 | `429 LOGIN_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초) | "N분 뒤 다시 시도해 주세요" |
+| 탈퇴 유예 중 (본인 확인은 성공) | `403 ACCOUNT_DELETION_SCHEDULED` + `details.{deletionDueAt, restoreToken, restoreTokenExpiresIn}` | "탈퇴를 취소할까요?" → 예: `POST /auth/account/restore` |
+| 소셜 계정이 같은 내부 ID 의 다른 계정과 겹침 (카카오·Apple) | `409 SOCIAL_ACCOUNT_CONFLICT` | 고객센터 안내 |
+
+```json
+{
+  "code": "LOGIN_TEMPORARILY_LOCKED",
+  "message": "로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.",
+  "path": "/auth/login",
+  "violations": null,
+  "details": { "retryAfterMinutes": 15 },
+  "timestamp": "2026-11-29T10:00:00",
+  "traceId": "..."
+}
+```
+
+```json
+{
+  "code": "ACCOUNT_DELETION_SCHEDULED",
+  "message": "탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요.",
+  "path": "/auth/login",
+  "violations": null,
+  "details": {
+    "deletionDueAt": "2026-12-29T10:00:00",
+    "restoreToken": "q3P9mJx0r8kV2bL7cY5wN1tH6sD4fG8aZ0eU2iO9pQ4",
+    "restoreTokenExpiresIn": 300
+  },
+  "timestamp": "2026-11-29T10:00:00",
+  "traceId": "..."
+}
+```
+
+- 이메일은 **비밀번호가 맞을 때만** 403 이다 (틀리면 계속 401 → 비밀번호를 모르면 탈퇴 여부를 알 수 없다). 카카오·Apple 은 토큰 검증이 끝난 뒤 403.
+- `refresh`·기존 access token 으로 오는 요청에는 `restoreToken` 이 없다 (`details.deletionDueAt` 만). 복구는 다시 로그인해서 받은 토큰으로 한다.
+
+**탈퇴 취소 (계정 복구)** (`POST /auth/account/restore`, 인증 불필요)
+
+```json
+{ "restoreToken": "q3P9mJx0r8kV2bL7cY5wN1tH6sD4fG8aZ0eU2iO9pQ4" }
+```
+
+- 성공: `200` + **로그인 응답**과 같은 본문 (새 세션). 탈퇴 예약이 취소되어 30일 뒤 삭제되지 않는다.
+- `restoreToken` 은 로그인 403 을 받은 뒤 **5분 동안 한 번만** 쓸 수 있고, 그 회원에게만 묶인다. 만료·이미 사용·위조: `401 RESTORE_TOKEN_INVALID` → 앱은 "다시 로그인해 주세요" (다시 로그인하면 새 토큰이 나온다). 누락: `400`.
+- 인증 레이트 리밋 대상 (IP 당 분 30회).
+- Apple 계정은 탈퇴 접수 때 Apple 토큰을 이미 폐기했으므로, 복구 뒤 다음 Apple 로그인 때 새로 받은 `authorizationCode` 로 다시 보관한다.
+
 **이메일 가입 여부 확인** (`POST /auth/check-email`, 인증 불필요)
 
 ```json
@@ -203,7 +267,8 @@
 ```
 
 - 이메일 형식이 아니면 `400` (`violations.loginId`).
-- **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 `/auth/login` 과 같은 인증 레이트 리밋(IP 당 분 5회·시간 20회, 로그인과 한도 공유)으로 대량 조회를 막는다. 로그인 실패 메시지는 계속 "이메일 또는 비밀번호" 를 구분하지 않는다.
+- 소셜 로그인 내부 주소(`…@oauth2.internal`)는 `400 RESERVED_EMAIL_DOMAIN`.
+- **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 인증 레이트 리밋(IP + loginId 당 분 5회·시간 20회, IP 당 분 30회)으로 대량 조회를 막는다. 로그인 실패 메시지·로그인 잠금은 계속 "이메일 또는 비밀번호" 를 구분하지 않는다 (없는 이메일도 같은 응답).
 
 **카카오 앱 로그인** (`POST /oauth2/kakao/token`, 인증 불필요)
 
@@ -214,7 +279,8 @@
 - 응답: 위 **로그인 응답**과 같다. 처음 보는 카카오 사용자는 자동 가입된다 (`terms_consent_required: true`).
 - 서버는 카카오 `GET /v1/user/access_token_info` 로 토큰을 발급한 **앱 ID 가 하마로그 카카오 앱인지** 확인한 뒤 `GET /v2/user/me` 로 사용자 정보를 읽는다 (다른 앱에서 받은 토큰 재사용 차단).
 - 카카오 가입자는 이름·휴대폰·생년월일이 `null` 이다 (가짜 값 저장 안 함). 닉네임은 카카오 닉네임이 닉네임 규칙에 맞으면 그 값, 아니면 **`"카카오유저"`** → 앱은 이 값이면 닉네임 설정 화면을 띄운다.
-- 오류: `400`(토큰 누락) · `401 KAKAO_TOKEN_INVALID`(만료·무효 토큰, 다른 앱 토큰) · `502 KAKAO_API_ERROR` · `504 EXTERNAL_API_TIMEOUT` · `503 KAKAO_LOGIN_NOT_CONFIGURED`(서버에 카카오 앱 ID 미설정).
+- 오류: `400`(토큰 누락) · `401 KAKAO_TOKEN_INVALID`(만료·무효 토큰, 다른 앱 토큰) · `403 ACCOUNT_DELETION_SCHEDULED`(탈퇴 유예 중, 위 **로그인 오류** 참고) · `409 SOCIAL_ACCOUNT_CONFLICT`(같은 내부 ID 로 만들어진 비밀번호 계정이 있음 — 이어받지 않는다) · `502 KAKAO_API_ERROR` · `504 EXTERNAL_API_TIMEOUT` · `503 KAKAO_LOGIN_NOT_CONFIGURED`(서버에 카카오 앱 ID 미설정).
+- 같은 사용자의 첫 로그인이 동시에 두 번 와도 둘 다 `200` 이고 회원은 하나만 생긴다.
 
 **Apple로 로그인** (`POST /oauth2/apple/token`, iOS, 인증 불필요)
 
@@ -223,15 +289,16 @@
   "identityToken": "eyJraWQiOiJXNldjT0tC...",
   "authorizationCode": "c1a2b3...",
   "fullName": { "givenName": "하마", "familyName": "김" },
-  "nonce": "앱이 Apple 인증 요청에 넣은 nonce"
+  "nonce": "앱이 만든 원문 nonce (Apple 요청에는 이 값의 SHA-256 hex)"
 }
 ```
 
-- `identityToken` 만 필수. `fullName` 은 Apple 이 **첫 인증 때만** 주므로 그때만 보내면 된다 (이후 요청 값은 무시).
-- 서버 검증: Apple 공개키(`https://appleid.apple.com/auth/keys`, kid 로 선택·캐시)로 서명, `iss = https://appleid.apple.com`, `aud = 번들 ID`, `exp`, `nonce`(보냈을 때만, 원문 또는 그 SHA-256 hex 와 일치).
+- `identityToken`·`nonce` 필수. `fullName` 은 Apple 이 **첫 인증 때만** 주므로 그때만 보내면 된다 (이후 요청 값은 무시).
+- **nonce (필수)**: 앱이 로그인마다 무작위 원문 nonce 를 만들고, `ASAuthorizationAppleIDRequest.nonce` 에는 **그 SHA-256 hex(소문자)** 를, 이 API 에는 **원문**을 보낸다. 서버는 identity token 의 `nonce` 클레임이 SHA-256(원문) 인지 확인한다. 원문을 그대로 Apple 에 넣거나(클레임 = 원문), 토큰의 클레임 값을 그대로 보내면 `401 APPLE_TOKEN_INVALID` (토큰을 가로챈 사람이 재사용하지 못하게). 누락은 `400`(`violations.nonce`).
+- 서버 검증: Apple 공개키(`https://appleid.apple.com/auth/keys`, kid 로 선택·캐시)로 서명, `iss = https://appleid.apple.com`, `aud = 번들 ID`, `exp`, `nonce`.
 - 회원은 Apple `sub` 로 식별한다. 첫 인증의 이름(`"김하마"`, 영문은 `"John Appleseed"`)과 이메일(이메일 가리기면 `…@privaterelay.appleid.com`)을 저장하고, 이후엔 비어 있을 때만 채운다. 휴대폰·생년월일은 받지 않는다. 닉네임은 **`"애플유저"`** → 앱은 이 값이면 닉네임 화면을 띄운다 (Apple 이 준 이름을 기본값으로).
 - `authorizationCode` 는 탈퇴 때 Apple 토큰을 폐기하려고 Apple refresh token 으로 교환·보관하는 데 쓴다 (서버에 Apple 팀 키가 설정되기 전에는 교환하지 않음, 로그인에는 영향 없음).
-- 응답: **로그인 응답**과 같다. 오류: `400`(identityToken 누락) · `401 APPLE_TOKEN_INVALID`(서명·iss·aud·exp·nonce 불일치) · `502 APPLE_API_ERROR`(공개키 조회 실패) · `503 APPLE_LOGIN_NOT_CONFIGURED`(서버에 번들 ID 미설정).
+- 응답: **로그인 응답**과 같다. 오류: `400`(identityToken·nonce 누락) · `401 APPLE_TOKEN_INVALID`(서명·iss·aud·exp·nonce 불일치) · `403 ACCOUNT_DELETION_SCHEDULED`(탈퇴 유예 중) · `409 SOCIAL_ACCOUNT_CONFLICT` · `502 APPLE_API_ERROR`(공개키 조회 실패) · `503 APPLE_LOGIN_NOT_CONFIGURED`(서버에 번들 ID 미설정).
 
 **Apple 서버 간 알림** (`POST /oauth2/apple/notifications`, Apple 서버 전용)
 
@@ -413,7 +480,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 }
 ```
 
-**비밀번호 변경 요청** (새 비밀번호는 가입과 같은 규칙)
+**비밀번호 변경 요청** (새 비밀번호는 가입과 같은 규칙. 성공하면 이 기기만 남기고 다른 기기의 세션이 모두 끝난다)
 
 ```json
 {
@@ -911,7 +978,7 @@ formData.append('image', imageFile); // 선택
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 이행률 조회 | `/medication-stats/{member-id}/adherence` | `GET` | 기간별 통계 |
+| 이행률 조회 | `/medication-stats/{member-id}/adherence?startDate&endDate` | `GET` | 기간별 통계, 최대 366일 |
 | 현황 요약 | `/medication-stats/{member-id}/summary` | `GET` | 오늘/주간/월간 |
 
 **집계 기준 (회차 상태 기준, 활성 스케줄만)**
@@ -920,6 +987,7 @@ formData.append('image', imageFile); // 선택
 
 - 분모 = 시간이 지난 회차 = TAKEN + TAKEN_LATE + SKIPPED + MISSED (UPCOMING·DUE·미래 날짜 제외)
 - 분자 = TAKEN + TAKEN_LATE
+- 이행률 조회 기간은 양 끝 포함 최대 **366일**. `startDate > endDate` 또는 366일 초과는 `400 INVALID_QUERY_RANGE`.
 
 | **필드** | **의미** |
 | --- | --- |
@@ -931,7 +999,7 @@ formData.append('image', imageFile); // 선택
 | `summary.todayTaken` | 오늘 복용 회차 수 (TAKEN + TAKEN_LATE) |
 | `summary.todayAdherenceRate` | 오늘 이행률 (분모는 시간이 지난 회차) |
 | `summary.weeklyAdherenceRate` / `monthlyAdherenceRate` | 이번 주(월요일~오늘) / 이번 달(1일~오늘) 이행률 |
-| `summary.scheduleSummaries[].totalRecords` | 복약 시작일 ~ 오늘 시간이 지난 회차 수 (기록 없는 회차 포함) |
+| `summary.scheduleSummaries[].totalRecords` | 복약 시작일(366일보다 오래되면 최근 366일) ~ 오늘 시간이 지난 회차 수 (기록 없는 회차 포함) |
 | `summary.scheduleSummaries[].takenCount` | 그중 복용한 회차 수 |
 
 **복약 통계 데이터 구조**
@@ -1255,8 +1323,8 @@ formData.append('image', imageFile); // 선택
 | 날짜별 조회 | `/mood-diary/date/{member-id}` | `GET` | yyyy-MM-dd |
 | 수정 | `/mood-diary/{id}` | `PUT` | 날짜 변경 불가 |
 | 삭제 | `/mood-diary/{id}` | `DELETE` | 소유자만 삭제 |
-| 통계 조회 | `/mood-diary/stats/{member-id}` | `GET` | 기분 분포, 연속 작성일 |
-| 캘린더 조회 | `/mood-diary/calendar/{member-id}` | `GET` | 월별 작성 현황 |
+| 통계 조회 | `/mood-diary/stats/{member-id}?startDate&endDate` | `GET` | 기분 분포, 연속 작성일. 최대 366일, 역순·초과는 400 `INVALID_QUERY_RANGE` |
+| 캘린더 조회 | `/mood-diary/calendar/{member-id}?year&month` | `GET` | 월별 작성 현황. `month` 1~12·`year` 1900~2999 밖은 400 `INVALID_QUERY_RANGE` |
 
 - **검색(`GET /mood-diary/search/{member-id}`)은 제거됨 → 404** (2026-11). 일기 본문은 암호화해 저장하므로 서버에서 내용을 검색할 수 없어 항상 빈 결과였고, 앱 설계에도 없다. 검색이 필요해지면 기기에서 받은 일기로 앱이 검색한다.
 
@@ -2012,6 +2080,12 @@ formData.append('image', imageFile); // 선택
 | `REFRESH_TOKEN_EXPIRED` | Refresh Token이 만료되었습니다. | 401 |
 | `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션) | 401 |
 | `SESSION_NOT_FOUND` | 로그인 세션을 찾을 수 없습니다. (없는 세션·다른 회원의 세션) | 404 |
+| `ACCOUNT_DELETION_SCHEDULED` | 탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요. (`details.deletionDueAt`, 로그인 응답에만 `details.restoreToken`·`restoreTokenExpiresIn`) | 403 |
+| `RESTORE_TOKEN_INVALID` | 탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요. (만료·재사용·위조된 복구 토큰) | 401 |
+| `LOGIN_TEMPORARILY_LOCKED` | 로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요. (`details.retryAfterMinutes`, `Retry-After`) | 429 |
+| `TOO_MANY_REQUESTS` | 요청이 너무 많아요. 잠시 후 다시 시도해 주세요. (레이트 리밋, `Retry-After`) | 429 |
+| `SERVICE_UNAVAILABLE` | 일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요. (인증 확인 중 DB·Redis 장애, `Retry-After`) | 503 |
+| `INVALID_REQUEST_PATH` | 요청 경로가 올바르지 않습니다. (인코딩된 `/`·`.`·`%` 등) | 400 |
 
 **회원 관련**
 
@@ -2019,6 +2093,7 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- |
 | `MEMBER_NOT_FOUND` | 회원을 찾을 수 없습니다. | 404 |
 | `DUPLICATE_MEMBER` | 이미 존재하는 회원입니다. | 409 |
+| `RESERVED_EMAIL_DOMAIN` | 사용할 수 없는 이메일 주소입니다. (소셜 로그인 내부 주소 `…@oauth2.internal` 로 가입·확인) | 400 |
 | `INVALID_CURRENT_PASSWORD` | 현재 비밀번호가 일치하지 않습니다. | 400 |
 | `PASSWORD_CONFIRM_MISMATCH` | 비밀번호와 확인이 일치하지 않습니다. | 400 |
 | `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. | 400 |
@@ -2038,6 +2113,7 @@ formData.append('image', imageFile); // 선택
 | `APPLE_API_ERROR` | Apple 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
 | `APPLE_LOGIN_NOT_CONFIGURED` | Apple 로그인 설정이 완료되지 않았습니다. | 503 |
 | `APPLE_NOTIFICATION_INVALID` | Apple 알림을 검증하지 못했습니다. | 400 |
+| `SOCIAL_ACCOUNT_CONFLICT` | 이 소셜 계정으로는 로그인할 수 없어요. 고객센터에 문의해 주세요. (같은 내부 ID 의 비밀번호 계정·다른 종류 계정을 이어받지 않음) | 409 |
 | `EXTERNAL_API_TIMEOUT` | 외부 API 응답 시간이 초과되었습니다. | 504 |
 
 **복약 관련**
@@ -2075,7 +2151,7 @@ formData.append('image', imageFile); // 선택
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/list` 366일·필터 조합 오류) | 400 |
+| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/list` 366일·필터 조합 오류, `/medication-stats/{id}/adherence`·`/mood-diary/stats/{id}` 366일, `/mood-diary/calendar/{id}` 월·연도 범위) | 400 |
 | `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**

@@ -20,8 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * HTTP 요청/응답 로깅 필터
- * 모든 API 요청에 대한 통합 로깅을 담당합니다.
- * AOP 기반 로깅(ApiLoggingAspect)보다 우선하여 실행됩니다.
+ * 모든 API 요청에 대한 요청 로그를 한 곳에서 남깁니다 (요청당 한 줄, {@link StructuredLogger#api}).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -66,9 +65,6 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         response.setHeader(LoggingConstants.CORRELATION_ID_HEADER, correlationId);
         response.setHeader(REQUEST_ID_HEADER, requestId);
 
-        // AOP에서 중복 로깅 방지를 위한 플래그 설정
-        request.setAttribute(LoggingConstants.API_LOGGING_OWNER_ATTRIBUTE, "FILTER");
-
         String user = securityContextUtils.getCurrentUserId();
         String ip = securityContextUtils.getClientIpAddress(request);
         String ua = securityContextUtils.sanitizeUserAgent(request.getHeader("User-Agent"));
@@ -107,7 +103,6 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             long took = System.currentTimeMillis() - start;
             int status = resolveStatus(statusAwareResponse, requestFailed);
             request.setAttribute(LoggingConstants.RESPONSE_STATUS_ATTRIBUTE, status);
-            request.setAttribute(LoggingConstants.API_LOGGING_OWNER_ATTRIBUTE, null);
 
             log.debug("RES [{}] {} {} | User: {} | Status: {} | Time: {}ms",
                     requestType, request.getMethod(), request.getRequestURI(), user, status, took);

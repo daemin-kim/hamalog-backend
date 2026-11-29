@@ -2,6 +2,7 @@ package com.Hamalog.service.auth;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.request.SignupRequest;
+import com.Hamalog.dto.auth.response.EmailCheckResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
@@ -43,6 +44,14 @@ public class MemberRegistrationService {
 
         log.info("[REGISTRATION] New member registered - loginId: {}",
             maskEmail(request.loginId()));
+    }
+
+    /**
+     * 이미 가입된 로그인 ID(이메일)인지 확인합니다. 2단계 로그인 화면에서 쓴다.
+     * 가입 API 가 중복이면 409 를 주므로 이 값이 추가로 노출하는 정보는 없다.
+     */
+    public EmailCheckResponse checkLoginIdExists(String loginId) {
+        return EmailCheckResponse.from(memberRepository.existsByLoginId(loginId));
     }
 
     /**

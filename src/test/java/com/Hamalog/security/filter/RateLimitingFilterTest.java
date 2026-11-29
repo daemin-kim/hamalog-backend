@@ -104,7 +104,7 @@ class RateLimitingFilterTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"/oauth2/kakao/token"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/auth/check-email", "/oauth2/kakao/token"})
     @DisplayName("로그인 계열 엔드포인트는 /auth/login 과 같은 인증 한도로 제한된다")
     void doFilterInternal_LoginLikeEndpoints_UseAuthLimit(String uri) throws ServletException, IOException {
         // given

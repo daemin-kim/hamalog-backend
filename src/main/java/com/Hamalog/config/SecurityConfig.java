@@ -115,7 +115,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> {
                     // 기본 공개 엔드포인트
                     auth.requestMatchers(
-                            "/auth/login", "/auth/signup", "/auth/refresh",
+                            "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
                             "/error",
                             "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
                             "/api/auth/kakao/callback",

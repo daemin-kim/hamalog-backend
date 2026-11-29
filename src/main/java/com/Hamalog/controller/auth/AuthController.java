@@ -1,10 +1,12 @@
 package com.Hamalog.controller.auth;
 
 import com.Hamalog.config.ApiVersion;
+import com.Hamalog.dto.auth.request.EmailCheckRequest;
 import com.Hamalog.dto.auth.request.LoginRequest;
 import com.Hamalog.dto.auth.request.SignupRequest;
 import com.Hamalog.dto.auth.request.TokenRefreshRequest;
 import com.Hamalog.dto.auth.response.ActiveSessionsResponse;
+import com.Hamalog.dto.auth.response.EmailCheckResponse;
 import com.Hamalog.dto.auth.response.LoginHistoryListResponse;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.dto.auth.response.TokenRefreshResponse;
@@ -61,6 +63,23 @@ public class AuthController {
     public ResponseEntity<String> signup(@Valid @RequestBody SignupRequest request) {
         memberRegistrationService.registerMember(request);
         return ResponseEntity.ok(messageService.getMessage("auth.signup.success"));
+    }
+
+    @Operation(summary = "이메일 가입 여부 확인",
+            description = "2단계 로그인(이메일 먼저 → 비밀번호) 화면용. 가입된 이메일이면 exists=true. "
+                    + "/auth/signup 이 중복 이메일에 409 를 주므로 새로 드러나는 정보는 없고, /auth/login 과 같은 인증 레이트 리밋을 받는다.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "확인 성공",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(implementation = EmailCheckResponse.class))),
+        @ApiResponse(responseCode = "400", description = "이메일 형식 오류",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+        @ApiResponse(responseCode = "429", description = "요청 과다 (인증 레이트 리밋)", content = @Content)
+    })
+    @PostMapping("/check-email")
+    public ResponseEntity<EmailCheckResponse> checkEmail(@Valid @RequestBody EmailCheckRequest request) {
+        return ResponseEntity.ok(memberRegistrationService.checkLoginIdExists(request.loginId()));
     }
 
     @Operation(summary = "로그인", description = "이메일과 비밀번호로 로그인하여 JWT 토큰을 발급받습니다.")

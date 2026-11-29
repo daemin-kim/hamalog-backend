@@ -180,6 +180,21 @@ class MemberRegistrationServiceTest {
     }
 
     @Nested
+    @DisplayName("이메일 가입 여부 확인")
+    class CheckLoginIdExistsTest {
+
+        @Test
+        @DisplayName("저장소 결과를 그대로 exists 로 돌려준다")
+        void checkLoginIdExists() {
+            given(memberRepository.existsByLoginId("a@b.com")).willReturn(true);
+            given(memberRepository.existsByLoginId("new@b.com")).willReturn(false);
+
+            assertThat(memberRegistrationService.checkLoginIdExists("a@b.com").exists()).isTrue();
+            assertThat(memberRegistrationService.checkLoginIdExists("new@b.com").exists()).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("다양한 입력값 테스트")
     class EdgeCaseTest {
 

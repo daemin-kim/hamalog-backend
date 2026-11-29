@@ -44,6 +44,7 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     private static final List<String> EXCLUDED_PATHS = Arrays.asList(
         "/auth/login",
         "/auth/signup",
+        "/auth/check-email",
         "/auth/csrf-token",
         "/auth/refresh",
         "/oauth2/",

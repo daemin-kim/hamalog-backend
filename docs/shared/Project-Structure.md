@@ -149,10 +149,14 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 
 | 패키지 | 파일 | 설명 |
 |--------|------|------|
-| `service/auth/` | `MemberRegistrationService.java` | 회원가입 비즈니스 로직 |
-| | `AuthenticationService.java` | 로그인/로그아웃/토큰 관리 |
+| `service/auth/` | `MemberRegistrationService.java` | 회원가입(약관 동의 포함), 이메일 가입 여부 확인 |
+| | `AuthenticationService.java` | 로그인/로그아웃/토큰 관리 (로그인 응답 발급 공통) |
 | | `MemberDeletionService.java` | 회원 탈퇴 및 관련 데이터 삭제 |
-| | `KakaoOAuth2AuthService.java` | 카카오 OAuth2 인증 처리 |
+| | `MemberConsentService.java` | 약관 동의 기록·선택 동의 변경·동의 필요 여부 |
+| | `KakaoOAuth2AuthService.java` | 카카오 앱 로그인 (SDK 토큰 → 하마로그 토큰) |
+| | `AppleOAuth2AuthService.java` | Apple로 로그인 (identity token → 하마로그 토큰) |
+| | `AppleNotificationService.java` | Apple 서버 간 알림 처리 |
+| | `AppleTokenRevocationHandler.java` | 탈퇴 접수 시 Apple 토큰 폐기 |
 | | `MemberCacheService.java` | 회원 정보 캐싱 서비스 |
 | | `MemberProfileService.java` | 회원 프로필 조회/수정, 비밀번호 변경 |
 | | `MemberDeletedEventHandler.java` | 회원 탈퇴 이벤트 처리 |
@@ -171,8 +175,13 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `RecentSideEffectService.java` | 최근 & MY 증상 (14일), 최근에서 숨기기 |
 | | `SideEffectMasterDataService.java` | 시스템 증상 마스터 동기화 (시작 시 `SideEffectMasterDataInitializer`) |
 | `service/sleep/` | `SleepRecordService.java` | 수면 기록 CRUD (기상 날짜당 1건) |
-| `service/oauth2/` | `KakaoOAuth2UserService.java` | 카카오 OAuth2 사용자 서비스 |
-| | `StatePersistenceService.java` | OAuth2 State 관리 |
+| `service/oauth2/` | `KakaoOAuth2UserService.java` | 웹 카카오 OAuth2 사용자 서비스 |
+| | `KakaoMemberService.java` | 카카오 회원 조회·생성 (웹·앱 공통) |
+| | `KakaoApiClient.java` / `RestTemplateKakaoApiClient.java` | 카카오 API (토큰 정보·사용자 정보) |
+| | `AppleTokenVerifier.java` | Apple JWT(identity token·알림) 서명·클레임 검증, 공개키 캐시 |
+| | `ApplePublicKeyClient.java` / `RestTemplateApplePublicKeyClient.java` | Apple JWKS 조회 |
+| | `AppleAuthClient.java` / `UnconfiguredAppleAuthClient.java` | Apple 토큰 교환·폐기 (팀 키 설정 전엔 미동작) |
+| | `AppleMemberService.java` | Apple 회원 조회·생성·상태 변경 |
 | `service/security/` | `RateLimitingService.java` | 요청 제한 서비스 |
 | | `RefreshTokenService.java` | 리프레시 토큰 관리 |
 | `service/i18n/` | `MessageService.java` | 다국어 메시지 서비스 |
@@ -405,7 +414,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | | `TokenExpiredException.java` | 토큰 만료 예외 |
 | | `RefreshTokenException.java` | 리프레시 토큰 예외 |
 | `exception/oauth2/` | `OAuth2Exception.java` | OAuth2 예외 |
-| | `OAuth2TokenExchangeException.java` | OAuth2 토큰 교환 예외 |
 | `exception/file/` | `FileSaveFailException.java` | 파일 저장 실패 예외 |
 | `exception/validation/` | `InvalidInputException.java` | 잘못된 입력 예외 |
 

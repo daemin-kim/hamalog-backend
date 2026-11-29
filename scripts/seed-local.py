@@ -18,7 +18,13 @@ import uuid
 from datetime import date, datetime, time, timedelta
 
 DEMO_LOGIN_ID = "demo@hamalog.local"
-DEMO_PASSWORD = "HamalogDemo1!"
+DEMO_PASSWORD = "HamalogDemo1!"  # 가입 규칙: 8~20자, 영문·숫자·특수문자 각 1자 이상
+# 가입 요청에 필수 약관 3개 동의가 있어야 한다. version 은 서버 hamalog.terms.version(기본 v1)과 같아야 한다.
+DEMO_AGREEMENTS = {
+    "required": {"ageOver14": True, "termsOfService": True, "privacyPolicy": True},
+    "optional": {"nightNotification": True, "marketing": False, "marketingThirdParty": False},
+    "version": "v1",
+}
 DEMO_PROFILE = {
     "name": "하마",
     "nickName": "하마로그",
@@ -98,7 +104,8 @@ def main():
     today = (now - timedelta(hours=4)).date()
 
     status, _ = api.call("POST", "/auth/signup",
-                         {"loginId": DEMO_LOGIN_ID, "password": DEMO_PASSWORD, **DEMO_PROFILE},
+                         {"loginId": DEMO_LOGIN_ID, "password": DEMO_PASSWORD, **DEMO_PROFILE,
+                          "agreements": DEMO_AGREEMENTS},
                          ok=(200, 201, 409))
     if status == 409:
         print("이미 시드된 서버입니다 (계정 존재). 서버 재시작 후 다시 실행하세요.")

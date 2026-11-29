@@ -67,45 +67,147 @@
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수 |
+| 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수, 필수 약관 동의 필수 |
+| 이메일 가입 여부 확인 | `/auth/check-email` | `POST` | 2단계 로그인용, 인증 레이트 리밋 |
 | 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환 |
+| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환 |
+| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환 |
+| Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
 | 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 |
 | 로그아웃 | `/auth/logout` | `POST` | 토큰 블랙리스트 등록 |
-| 회원 탈퇴 | `/auth/account` | `DELETE` | 모든 데이터 삭제 |
+| 회원 탈퇴 | `/auth/account` | `DELETE` | 30일 뒤 최종 삭제 예약. Apple 계정은 접수 즉시 Apple 토큰 폐기 |
 | CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL |
 | CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | - |
 | 로그인 이력 조회 | `/auth/login-history` | `GET` | 페이지네이션 |
 | 활성 세션 조회 | `/auth/sessions` | `GET` | 현재 세션 표시 |
 | 세션 강제 종료 | `/auth/sessions/{session-id}` | `DELETE` | 다른 기기 로그아웃 |
 | 모든 세션 종료 | `/auth/sessions` | `DELETE` | 전체 로그아웃 |
-| 카카오 로그인 시작 | `/oauth2/auth/kakao` | `GET` | 카카오로 리다이렉션 |
-| 카카오 로그인 콜백 | `/oauth2/auth/kakao/callback` | `GET` | JWT 발급 |
+
+> - 인증 없이 부르는 `/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout` 은 **IP 당 분 5회·시간 20회** 인증 레이트 리밋을 함께 쓴다 (초과 시 429).
+> - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
+> - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다.
 
 **인증 API 데이터 구조**
 
-**회원가입 요청**
+**비밀번호·닉네임 규칙 (회원가입·비밀번호 변경·프로필 수정 공통)**
+
+| **항목** | **규칙** | **위반 시 메시지 (`violations.<필드>`)** |
+| --- | --- | --- |
+| 비밀번호 | 8~20자, 영문·숫자·특수문자 각 1자 이상. 특수문자 = 공백을 뺀 ASCII 기호 `` !"#$%&'()*+,-./:;<=>?@[\]^_`{\|}~ ``. 한글·공백 불가 | 비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요. |
+| 닉네임 | 한글(완성형)·영문·숫자 1~10자 (`하마2` 가능), 공백·특수문자 불가 | 닉네임은 한글, 영문, 숫자 1~10자로 입력해 주세요. |
+
+> 로그인(`/auth/login`)은 규칙 변경 전 가입자를 위해 6자 이상이면 받는다.
+
+**회원가입 요청** (`POST /auth/signup`)
 
 ```json
 {
   "loginId": "user@example.com",
-  "password": "password123",
+  "password": "Hamalog123!",
   "name": "홍길동",
-  "nickName": "길동이",
+  "nickName": "하마2",
   "phoneNumber": "01012345678",
-  "birth": "1990-01-01"
+  "birth": "1990-01-01",
+  "agreements": {
+    "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true },
+    "optional": { "nightNotification": true, "marketing": false, "marketingThirdParty": false },
+    "version": "v1"
+  }
 }
 ```
 
-**로그인 응답**
+- 응답: `200` 본문 문자열("회원가입이 완료되었습니다" 류). 가입 후 앱이 `/auth/login` 으로 자동 로그인한다.
+- `agreements` (약관 동의 객체, `POST /member/terms` 와 같은 모양)
+  - `required` 3개는 **모두 true** 여야 한다. 하나라도 false·누락이면 `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]`.
+  - `optional` 3개(야간 알림 수신·홍보 및 마케팅 이용·마케팅 개인정보 제3자 제공)는 생략하면 모두 미동의.
+  - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v1`)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
+- 이미 가입된 이메일: `409 DUPLICATE_MEMBER`.
+
+```json
+{
+  "code": "INVALID_INPUT",
+  "message": "Request data validation failed",
+  "path": "/auth/signup",
+  "violations": {
+    "password": "비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요.",
+    "agreements.required.ageOver14": "만 14세 이상만 가입할 수 있어요. 만 14세 이상 항목에 동의해 주세요."
+  },
+  "timestamp": "2026-11-29T10:00:00",
+  "traceId": "..."
+}
+```
+
+**로그인 응답** (`/auth/login`, `/oauth2/kakao/token`, `/oauth2/apple/token` 공통)
 
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiJ9...",
-  "refresh_token": "eyJhbGciOiJIUzI1NiJ9...",
+  "refresh_token": "3f2b...",
   "expires_in": 1800,
-  "token_type": "Bearer"
+  "token_type": "Bearer",
+  "member_id": 1,
+  "terms_consent_required": false
 }
 ```
+
+- `terms_consent_required: true` = 약관 동의 기록이 없거나(카카오·Apple 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
+
+**이메일 가입 여부 확인** (`POST /auth/check-email`, 인증 불필요)
+
+```json
+{ "loginId": "user@example.com" }
+```
+
+```json
+{ "exists": true }
+```
+
+- 이메일 형식이 아니면 `400` (`violations.loginId`).
+- **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 `/auth/login` 과 같은 인증 레이트 리밋(IP 당 분 5회·시간 20회, 로그인과 한도 공유)으로 대량 조회를 막는다. 로그인 실패 메시지는 계속 "이메일 또는 비밀번호" 를 구분하지 않는다.
+
+**카카오 앱 로그인** (`POST /oauth2/kakao/token`, 인증 불필요)
+
+```json
+{ "kakaoAccessToken": "카카오 SDK 로그인 결과의 accessToken" }
+```
+
+- 응답: 위 **로그인 응답**과 같다. 처음 보는 카카오 사용자는 자동 가입된다 (`terms_consent_required: true`).
+- 서버는 카카오 `GET /v1/user/access_token_info` 로 토큰을 발급한 **앱 ID 가 하마로그 카카오 앱인지** 확인한 뒤 `GET /v2/user/me` 로 사용자 정보를 읽는다 (다른 앱에서 받은 토큰 재사용 차단).
+- 카카오 가입자는 이름·휴대폰·생년월일이 `null` 이다 (가짜 값 저장 안 함). 닉네임은 카카오 닉네임이 닉네임 규칙에 맞으면 그 값, 아니면 **`"카카오유저"`** → 앱은 이 값이면 닉네임 설정 화면을 띄운다.
+- 오류: `400`(토큰 누락) · `401 KAKAO_TOKEN_INVALID`(만료·무효 토큰, 다른 앱 토큰) · `502 KAKAO_API_ERROR` · `504 EXTERNAL_API_TIMEOUT` · `503 KAKAO_LOGIN_NOT_CONFIGURED`(서버에 카카오 앱 ID 미설정).
+
+**Apple로 로그인** (`POST /oauth2/apple/token`, iOS, 인증 불필요)
+
+```json
+{
+  "identityToken": "eyJraWQiOiJXNldjT0tC...",
+  "authorizationCode": "c1a2b3...",
+  "fullName": { "givenName": "하마", "familyName": "김" },
+  "nonce": "앱이 Apple 인증 요청에 넣은 nonce"
+}
+```
+
+- `identityToken` 만 필수. `fullName` 은 Apple 이 **첫 인증 때만** 주므로 그때만 보내면 된다 (이후 요청 값은 무시).
+- 서버 검증: Apple 공개키(`https://appleid.apple.com/auth/keys`, kid 로 선택·캐시)로 서명, `iss = https://appleid.apple.com`, `aud = 번들 ID`, `exp`, `nonce`(보냈을 때만, 원문 또는 그 SHA-256 hex 와 일치).
+- 회원은 Apple `sub` 로 식별한다. 첫 인증의 이름(`"김하마"`, 영문은 `"John Appleseed"`)과 이메일(이메일 가리기면 `…@privaterelay.appleid.com`)을 저장하고, 이후엔 비어 있을 때만 채운다. 휴대폰·생년월일은 받지 않는다. 닉네임은 **`"애플유저"`** → 앱은 이 값이면 닉네임 화면을 띄운다 (Apple 이 준 이름을 기본값으로).
+- `authorizationCode` 는 탈퇴 때 Apple 토큰을 폐기하려고 Apple refresh token 으로 교환·보관하는 데 쓴다 (서버에 Apple 팀 키가 설정되기 전에는 교환하지 않음, 로그인에는 영향 없음).
+- 응답: **로그인 응답**과 같다. 오류: `400`(identityToken 누락) · `401 APPLE_TOKEN_INVALID`(서명·iss·aud·exp·nonce 불일치) · `502 APPLE_API_ERROR`(공개키 조회 실패) · `503 APPLE_LOGIN_NOT_CONFIGURED`(서버에 번들 ID 미설정).
+
+**Apple 서버 간 알림** (`POST /oauth2/apple/notifications`, Apple 서버 전용)
+
+Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification Endpoint 에 `https://api.hamalog.shop/oauth2/apple/notifications` 를 등록한다.
+
+```json
+{ "payload": "Apple 이 서명한 JWT (events 클레임에 type·sub)" }
+```
+
+| **events.type** | **서버 처리** |
+| --- | --- |
+| `email-disabled` / `email-enabled` | 이메일 전달 중단/재개 기록 (우리 서버는 아직 이메일을 보내지 않음) |
+| `consent-revoked` | 사용자가 Apple 설정에서 하마로그 사용 중단 → 이 회원의 모든 refresh token 폐기 (발급된 access token 은 만료(최대 30분)까지 유효) |
+| `account-delete` | Apple 계정 삭제 → refresh token 폐기 + 회원 탈퇴 예약 (`DELETE /auth/account` 와 같은 30일 유예) |
+
+- 응답: 처리 `200`(본문 없음), 모르는 sub·이벤트도 `200`(무시), 서명·형식 검증 실패 `400 APPLE_NOTIFICATION_INVALID`.
 
 **로그인 이력 응답**
 
@@ -156,6 +258,121 @@
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
+| 내 정보 조회 | `/member/profile` | `GET` | 계정 종류·약관 동의 상태 포함 |
+| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 |
+| 비밀번호 변경 | `/member/password` | `PUT` | 이메일 계정만, 현재 비밀번호 확인 필요 |
+| 약관 동의 | `/member/terms` | `POST` | 카카오·Apple 가입 후, 약관 개정 후 |
+| 선택 동의 변경 | `/member/consents` | `PUT` | 야간 알림·마케팅 동의 켜기/끄기 |
+
+**회원 프로필 데이터 구조**
+
+**프로필 응답** (`GET /member/profile`, `PUT /member/profile` 응답도 같음)
+
+```json
+{
+  "memberId": 1,
+  "loginId": "user@example.com",
+  "accountType": "EMAIL",
+  "email": "user@example.com",
+  "name": "홍길동",
+  "nickName": "길동이",
+  "phoneNumber": "01012345678",
+  "birth": "1990-01-01",
+  "createdAt": "2025-01-01T12:00:00",
+  "termsVersion": "v1",
+  "termsAgreedAt": "2026-11-29T10:00:00",
+  "termsConsentRequired": false,
+  "optionalConsents": {
+    "nightNotification": { "agreed": true, "agreedAt": "2026-11-29T10:00:00" },
+    "marketing": { "agreed": false, "agreedAt": null },
+    "marketingThirdParty": { "agreed": false, "agreedAt": null }
+  }
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `accountType` | `EMAIL` · `KAKAO` · `APPLE`. 마이 > 로그인 정보의 계정 종류, 비밀번호 변경 행은 `EMAIL` 만 |
+| `loginId` | 이메일 계정은 이메일. 카카오·Apple 은 내부 식별자(`kakao_…@oauth2.internal`)라 화면에 보여주지 않는다 |
+| `email` | `EMAIL` = loginId, `APPLE` = Apple 이 준 이메일(가리기면 `…@privaterelay.appleid.com` → "이메일 가림" 표시, 없으면 null), `KAKAO` = null |
+| `name` · `phoneNumber` · `birth` | 이메일 가입은 필수값. 카카오는 셋 다 null, Apple 은 이름만 첫 인증 때 받고 나머지 null |
+| `termsAgreedAt` | 필수 약관 동의 시각. **null 이면 동의한 적 없음** → 앱이 첫 진입 때 약관 화면을 띄운다 |
+| `termsConsentRequired` | 동의한 적 없거나 약관이 개정됨(동의한 버전 ≠ 서버 현재 버전) → 약관 화면 필요 |
+| `optionalConsents` | 선택 동의 3개, 항목마다 동의 여부와 동의 시각 (광고성 정보 수신 동의 일시 기록) |
+
+카카오 계정 예:
+
+```json
+{
+  "memberId": 7,
+  "loginId": "kakao_123456789@oauth2.internal",
+  "accountType": "KAKAO",
+  "email": null,
+  "name": null,
+  "nickName": "카카오유저",
+  "phoneNumber": null,
+  "birth": null,
+  "createdAt": "2026-11-29T10:00:00",
+  "termsVersion": null,
+  "termsAgreedAt": null,
+  "termsConsentRequired": true,
+  "optionalConsents": {
+    "nightNotification": { "agreed": false, "agreedAt": null },
+    "marketing": { "agreed": false, "agreedAt": null },
+    "marketingThirdParty": { "agreed": false, "agreedAt": null }
+  }
+}
+```
+
+**비밀번호 변경 요청** (새 비밀번호는 가입과 같은 규칙)
+
+```json
+{
+  "currentPassword": "currentPassword123",
+  "newPassword": "newPassword456!",
+  "confirmPassword": "newPassword456!"
+}
+```
+
+**약관 동의 요청** (`POST /member/terms`)
+
+```json
+{
+  "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true },
+  "optional": { "nightNotification": false, "marketing": true, "marketingThirdParty": false },
+  "version": "v1"
+}
+```
+
+- 회원가입의 `agreements` 와 같은 모양·규칙 (필수 3개 모두 true, `version` = 서버 현재 버전).
+- `optional` 을 생략하면 기존 선택 동의를 그대로 둔다 (처음 동의면 모두 미동의). 보내면 그 값으로 바꾼다.
+- 여러 번 보내도 된다 (약관 개정 후 재동의 시 버전·동의 시각이 갱신됨).
+
+**약관 동의 응답** (`POST /member/terms`, `PUT /member/consents` 공통)
+
+```json
+{
+  "termsVersion": "v1",
+  "termsAgreedAt": "2026-11-29T10:00:00",
+  "termsConsentRequired": false,
+  "optionalConsents": {
+    "nightNotification": { "agreed": false, "agreedAt": null },
+    "marketing": { "agreed": true, "agreedAt": "2026-11-29T10:00:00" },
+    "marketingThirdParty": { "agreed": false, "agreedAt": null }
+  }
+}
+```
+
+**선택 동의 변경 요청** (`PUT /member/consents`) — 바꿀 항목만 보낸다
+
+```json
+{ "nightNotification": true }
+```
+
+- 이미 동의한 항목을 다시 true 로 보내도 처음 동의 시각을 유지한다. false 로 보내면 동의 시각이 null 이 된다.
+- 필수 약관에 동의한 적 없는 회원은 `409 TERMS_NOT_AGREED` (먼저 `POST /member/terms`), 바꿀 항목이 없으면 `400 NO_CONSENT_UPDATE_DATA`.
+
+---
 | 내 정보 조회 | `/member/profile` | `GET` | JWT 인증 필수 |
 | 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 |
 | 비밀번호 변경 | `/member/password` | `PUT` | 현재 비밀번호 확인 필요 |
@@ -1055,6 +1272,23 @@ formData.append('image', imageFile); // 선택
 | `DUPLICATE_MEMBER` | 이미 존재하는 회원입니다. | 409 |
 | `INVALID_CURRENT_PASSWORD` | 현재 비밀번호가 일치하지 않습니다. | 400 |
 | `PASSWORD_CONFIRM_MISMATCH` | 비밀번호와 확인이 일치하지 않습니다. | 400 |
+| `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. | 400 |
+| `TERMS_VERSION_MISMATCH` | 약관이 개정되었습니다. 최신 약관을 확인해 주세요. | 400 |
+| `TERMS_NOT_AGREED` | 필수 약관에 동의한 뒤 변경할 수 있습니다. | 409 |
+| `NO_CONSENT_UPDATE_DATA` | 변경할 동의 항목이 없습니다. | 400 |
+
+**소셜 로그인 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `KAKAO_TOKEN_INVALID` | 카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. | 401 |
+| `KAKAO_API_ERROR` | 카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
+| `KAKAO_LOGIN_NOT_CONFIGURED` | 카카오 로그인 설정이 완료되지 않았습니다. | 503 |
+| `APPLE_TOKEN_INVALID` | Apple 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. | 401 |
+| `APPLE_API_ERROR` | Apple 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
+| `APPLE_LOGIN_NOT_CONFIGURED` | Apple 로그인 설정이 완료되지 않았습니다. | 503 |
+| `APPLE_NOTIFICATION_INVALID` | Apple 알림을 검증하지 못했습니다. | 400 |
+| `EXTERNAL_API_TIMEOUT` | 외부 API 응답 시간이 초과되었습니다. | 504 |
 
 **복약 관련**
 

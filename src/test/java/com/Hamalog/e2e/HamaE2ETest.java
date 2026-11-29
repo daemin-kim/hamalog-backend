@@ -198,10 +198,47 @@ class HamaE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.balance").value(5))
                     .andExpect(jsonPath("$.earnedToday").value(5))
                     .andExpect(jsonPath("$.missions[0].status").value("DONE"))
-                    .andExpect(jsonPath("$.hasUnseenReward").value(true));
+                    .andExpect(jsonPath("$.hasUnseenReward").value(true))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(1)))
+                    .andExpect(jsonPath("$.unseenRewards[0].title").value("출석"))
+                    .andExpect(jsonPath("$.unseenRewards[0].amount").value(5))
+                    .andExpect(jsonPath("$.unseenRewards[0].date").value(TODAY.toString()));
             mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken()))
                     .andExpect(status().isNoContent());
-            getHama().andExpect(jsonPath("$.hasUnseenReward").value(false));
+            getHama()
+                    .andExpect(jsonPath("$.hasUnseenReward").value(false))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(0)));
+        }
+
+        @Test
+        @DisplayName("보상 연출: seen 에 upToLedgerId 를 보내면 그 뒤에 지급된 보상은 다음 GET 에 남는다 (연출 사이 경합)")
+        void seenUpToLedgerId() throws Exception {
+            loginAsTestMember();
+            attend().andExpect(status().isOk());
+            long attendanceLedgerId = objectMapper.readTree(getHama().andReturn().getResponse().getContentAsString())
+                    .at("/unseenRewards/0/id").asLong();
+
+            // 앱이 출석 보상을 연출하는 사이에 일기 보상이 들어옴
+            createDiary(TODAY).andExpect(status().isCreated());
+            mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"upToLedgerId\":" + attendanceLedgerId + "}"))
+                    .andExpect(status().isNoContent());
+
+            getHama()
+                    .andExpect(jsonPath("$.hasUnseenReward").value(true))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(1)))
+                    .andExpect(jsonPath("$.unseenRewards[0].amount").value(5))
+                    .andExpect(jsonPath("$.unseenRewards[0].id").value(org.hamcrest.Matchers.greaterThan((int) attendanceLedgerId)));
+
+            // 늦게 도착한 옛 seen 요청은 봤음 표시를 되돌리지 않는다
+            mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken()))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"upToLedgerId\":" + attendanceLedgerId + "}"))
+                    .andExpect(status().isNoContent());
+            getHama().andExpect(jsonPath("$.unseenRewards", hasSize(0)));
         }
 
         @Test

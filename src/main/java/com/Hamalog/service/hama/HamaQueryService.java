@@ -82,12 +82,16 @@ public class HamaQueryService {
         }
 
         AvatarCatalog catalog = avatarItemReader.loadCatalog();
+        List<CoinLedgerResponse> unseenRewards = hamaWalletService.unseenRewards(wallet).stream()
+                .map(CoinLedgerResponse::from)
+                .toList();
         return new HamaResponse(
                 today,
                 wallet != null ? wallet.getBalance() : 0,
                 earnedToday,
                 MissionPolicy.DAILY_COIN_CAP,
-                hamaWalletService.hasUnseenReward(wallet),
+                !unseenRewards.isEmpty(),
+                unseenRewards,
                 EquippedItemResponse.mapOf(avatarItemReader.equipped(memberId, catalog)),
                 missions
         );

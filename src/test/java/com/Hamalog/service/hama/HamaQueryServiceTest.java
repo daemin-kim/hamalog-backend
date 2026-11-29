@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.hama.AvatarSlot;
 import com.Hamalog.domain.hama.CoinLedger;
+import com.Hamalog.domain.hama.CoinLedgerType;
 import com.Hamalog.domain.hama.MemberItem;
 import com.Hamalog.domain.hama.MemberWallet;
 import com.Hamalog.domain.hama.MissionCode;
@@ -131,13 +132,20 @@ class HamaQueryServiceTest {
             when(missionCompletionRepository.findByMemberIdAndPeriodKey(MEMBER_ID, "2026-11-29")).thenReturn(List.of(
                     new MissionCompletion(MEMBER_ID, MissionCode.ATTENDANCE, "2026-11-29", 5, NOW),
                     new MissionCompletion(MEMBER_ID, MissionCode.DOSE_ALL_RECORDED, "2026-11-29", 10, NOW)));
-            when(coinLedgerRepository.existsByMemberIdAndType(eq(MEMBER_ID), any())).thenReturn(true);
+            CoinLedger reward = CoinLedger.mission(MEMBER_ID, 5, "출석", 1L, "attendance-1", 5, NOW);
+            when(coinLedgerRepository.findByMemberIdAndTypeOrderByCoinLedgerIdAsc(eq(MEMBER_ID), eq(CoinLedgerType.MISSION), any()))
+                    .thenReturn(List.of(reward));
 
             HamaResponse response = service.getHama(MEMBER_ID);
 
             assertThat(response.balance()).isEqualTo(15);
             assertThat(response.earnedToday()).isEqualTo(15);
             assertThat(response.hasUnseenReward()).isTrue();
+            assertThat(response.unseenRewards()).singleElement().satisfies(item -> {
+                assertThat(item.title()).isEqualTo("출석");
+                assertThat(item.amount()).isEqualTo(5);
+                assertThat(item.date()).isEqualTo(TODAY);
+            });
             assertThat(response.missions()).extracting(MissionStatusResponse::code, MissionStatusResponse::status)
                     .containsExactly(
                             org.assertj.core.groups.Tuple.tuple(MissionCode.ATTENDANCE, MissionStatus.DONE),
@@ -165,10 +173,13 @@ class HamaQueryServiceTest {
             wallet.markSeen(30L);
             when(memberWalletRepository.findById(MEMBER_ID)).thenReturn(Optional.of(wallet));
             when(missionCompletionRepository.findByMemberIdAndPeriodKey(MEMBER_ID, "2026-11-29")).thenReturn(List.of());
-            when(coinLedgerRepository.existsByMemberIdAndTypeAndCoinLedgerIdGreaterThan(eq(MEMBER_ID), any(), eq(30L)))
-                    .thenReturn(false);
+            when(coinLedgerRepository.findByMemberIdAndTypeAndCoinLedgerIdGreaterThanOrderByCoinLedgerIdAsc(
+                    eq(MEMBER_ID), eq(CoinLedgerType.MISSION), eq(30L), any()))
+                    .thenReturn(List.of());
 
-            assertThat(service.getHama(MEMBER_ID).hasUnseenReward()).isFalse();
+            HamaResponse response = service.getHama(MEMBER_ID);
+            assertThat(response.hasUnseenReward()).isFalse();
+            assertThat(response.unseenRewards()).isEmpty();
         }
     }
 

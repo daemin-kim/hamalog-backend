@@ -1807,7 +1807,7 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- | --- |
 | 하마씨 화면 | `/hama` | `GET` | 잔액 · 착용 · 오늘의 미션 |
 | 출석 | `/hama/attendance` | `POST` | 멱등, 앱 포그라운드 진입 때 호출 |
-| 하마씨 화면 봄 | `/hama/seen` | `POST` | 204, 점 배지(`hasUnseenReward`) 끄기 |
+| 하마씨 화면 봄 | `/hama/seen` | `POST` | 204, 점 배지(`hasUnseenReward`) 끄기. 본문(선택) `{"upToLedgerId": 31}` = 연출한 마지막 보상 id 까지만 봤음 (그 뒤 보상은 다음 GET 에 남음). 봤음 표시는 앞으로만 움직인다 |
 | 코인 내역 | `/hama/coins?cursor={id}&size={n}` | `GET` | 최신순, 커서 페이지 (기본 30, 최대 100) |
 | 상점 아이템 | `/hama/items?slot={slot}` | `GET` | `slot` 생략 시 전체 |
 | 착용 저장 | `/hama/avatar` | `PUT` | 보유 아이템만, 미보유 409 |
@@ -1845,6 +1845,9 @@ formData.append('image', imageFile); // 선택
   "earnedToday": 15,
   "dailyCap": 20,
   "hasUnseenReward": true,
+  "unseenRewards": [
+    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00", "date": "2026-11-29" }
+  ],
   "avatar": {
     "CLOTHES": { "itemId": 16, "code": "clothes_raincoat", "name": "노란 우비", "assetKey": "clothes/clothes-raincoat.svg" },
     "ACCESSORY": { "itemId": 7, "code": "acc_sprout", "name": "새싹", "assetKey": "accessory/acc-sprout.svg" },
@@ -1864,6 +1867,7 @@ formData.append('image', imageFile); // 선택
 | `today` | 미션 기준 날짜 (새벽 04:00 전이면 전날) |
 | `earnedToday` / `dailyCap` | 오늘 받은 코인 / 하루 최대 코인 |
 | `hasUnseenReward` | 마지막 `POST /hama/seen` 이후 지급된 미션 보상이 있으면 `true` (홈 하마씨 아이콘 점 배지) |
+| `unseenRewards` | 그 보상들 (오래된 순, 최대 20개, 코인 내역 한 줄과 같은 모양) — 보상 '+n' 연출용. 연출한 뒤 마지막 `id` 를 `POST /hama/seen` 의 `upToLedgerId` 로 보내면, 앱을 다시 켜도 본 보상이 다시 나오지 않고 그 사이 새 보상은 남는다 |
 | `avatar` | 슬롯 → 착용 아이템. 4개 슬롯(`CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND`) 항상 포함, 처음엔 슬롯별 기본 아이템. 그림은 `code`/`assetKey` 로 앱 번들에서 찾습니다 |
 | `missions[].status` | `TODO` 미완료 / `DONE` 오늘 달성 |
 | `missions[].target` | 미완료 미션을 눌렀을 때 이동할 화면 키 (`null` = 이동 없음) |
@@ -1889,9 +1893,9 @@ formData.append('image', imageFile); // 선택
 {
   "balance": 25,
   "items": [
-    { "id": 31, "amount": -20, "type": "PURCHASE", "title": "잠옷 세트 구매", "balanceAfter": 25, "createdAt": "2026-11-29T21:40:00" },
-    { "id": 30, "amount": 10, "type": "MISSION", "title": "오늘 약 기록", "balanceAfter": 45, "createdAt": "2026-11-29T21:00:00" },
-    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00" }
+    { "id": 31, "amount": -20, "type": "PURCHASE", "title": "잠옷 세트 구매", "balanceAfter": 25, "createdAt": "2026-11-29T21:40:00", "date": "2026-11-29" },
+    { "id": 30, "amount": 10, "type": "MISSION", "title": "오늘 약 기록", "balanceAfter": 45, "createdAt": "2026-11-29T21:00:00", "date": "2026-11-29" },
+    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00", "date": "2026-11-29" }
   ],
   "nextCursor": 29,
   "hasNext": true
@@ -1901,6 +1905,7 @@ formData.append('image', imageFile); // 선택
 - `type`: `MISSION`(+ 적립) · `PURCHASE`(− 사용) · `ADJUST`(운영 조정). 날짜별 묶음은 앱에서 `createdAt` 으로 합니다.
 - 구매 문구: 1개면 `"잠옷 세트 구매"`, 여러 개면 `"잠옷 세트 외 1개 구매"`.
 - 마지막 페이지는 `"nextCursor": null, "hasNext": false`.
+- `date` = 04:00 기준 하루 (`createdAt` 이 새벽 3시면 전날) — 내역을 날짜로 묶을 때 앱이 다시 계산하지 않게.
 
 **상점 아이템 응답** (`GET /hama/items?slot=CLOTHES`)
 

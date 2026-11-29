@@ -89,7 +89,12 @@ public class MemberWallet {
      *
      * @param latestLedgerId 지금까지의 마지막 코인 내역 ID (내역이 없으면 null)
      */
-    public void markSeen(Long latestLedgerId) {
-        this.lastSeenLedgerId = latestLedgerId;
+    /**
+     * 이 내역 ID 까지 봤다고 기록한다. 앞으로만 움직인다 (늦게 도착한 요청이 이미 본 표시를 되돌리지 않게).
+     */
+    public void markSeen(Long ledgerId) {
+        if (ledgerId != null && (this.lastSeenLedgerId == null || ledgerId > this.lastSeenLedgerId)) {
+            this.lastSeenLedgerId = ledgerId;
+        }
     }
 }

@@ -2,8 +2,10 @@ package com.Hamalog.repository.medication;
 
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.dto.medication.projection.MedicationRecordProjection;
+import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -65,6 +67,30 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
 
     // 복용 회차(복약 시간 + 날짜) 기록 존재 여부 (중복 생성 방지)
     boolean existsByMedicationTime_MedicationTimeIdAndScheduledDate(Long medicationTimeId, LocalDate scheduledDate);
+
+    // 복용 회차(복약 시간 + 날짜) 기록 조회 (회차 기준 upsert)
+    Optional<MedicationRecord> findByMedicationTime_MedicationTimeIdAndScheduledDate(
+            Long medicationTimeId, LocalDate scheduledDate);
+
+    // 회원의 기간 내 회차 기록 조회 (논리적 날짜 기준, 날짜를 모르는 과거 기록은 제외)
+    @Query("SELECT mr FROM MedicationRecord mr " +
+           "JOIN FETCH mr.medicationTime mt " +
+           "WHERE mr.medicationSchedule.member.memberId = :memberId " +
+           "AND mr.scheduledDate BETWEEN :fromDate AND :toDate")
+    List<MedicationRecord> findByMemberIdAndScheduledDateBetween(
+            @Param("memberId") Long memberId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    // 스케줄별 누적 복용 횟수 (회차 날짜가 있는 복용 완료 기록)
+    @Query("SELECT new com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection(" +
+           "mr.medicationSchedule.medicationScheduleId, COUNT(mr)) " +
+           "FROM MedicationRecord mr " +
+           "WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds " +
+           "AND mr.isTakeMedication = true AND mr.scheduledDate IS NOT NULL " +
+           "GROUP BY mr.medicationSchedule.medicationScheduleId")
+    List<ScheduleTakenCountProjection> countTakenByScheduleIds(@Param("scheduleIds") Collection<Long> scheduleIds);
 
     // Efficient batch delete for member deletion (by schedule IDs)
     @Modifying

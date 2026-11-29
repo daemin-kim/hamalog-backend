@@ -42,6 +42,12 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
     @Query("SELECT DISTINCT ms FROM MedicationSchedule ms LEFT JOIN FETCH ms.medicationTimes WHERE ms.member.memberId = :memberId")
     List<MedicationSchedule> findAllByMemberIdOptimizedForBenchmark(@Param("memberId") Long memberId);
 
+    // 복용 회차 계산용: 활성 스케줄과 복용 시각(삭제된 시각 포함)을 한 번에 조회
+    @Query("SELECT DISTINCT ms FROM MedicationSchedule ms " +
+           "LEFT JOIN FETCH ms.medicationTimes " +
+           "WHERE ms.member.memberId = :memberId AND ms.isActive = true")
+    List<MedicationSchedule> findActiveWithTimesByMemberId(@Param("memberId") Long memberId);
+
     // DTO Projection: 엔티티 전체가 아닌 필요한 필드만 조회하여 성능 최적화
     @Query("SELECT new com.Hamalog.dto.medication.projection.MedicationScheduleProjection(" +
            "ms.medicationScheduleId, ms.member.memberId, ms.name, ms.hospitalName, " +

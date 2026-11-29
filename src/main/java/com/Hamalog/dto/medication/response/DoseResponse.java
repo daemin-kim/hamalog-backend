@@ -1,0 +1,62 @@
+package com.Hamalog.dto.medication.response;
+
+import com.Hamalog.domain.medication.DoseStatus;
+import com.Hamalog.domain.medication.MedicationDose;
+import com.Hamalog.domain.medication.MedicationRecord;
+import com.Hamalog.domain.medication.MedicationSchedule;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.LocalDateTime;
+
+@Schema(description = "복용 회차 (스케줄 × 복용 시각 × 날짜)")
+public record DoseResponse(
+        @Schema(description = "복약 스케줄 ID", example = "101")
+        Long scheduleId,
+
+        @Schema(description = "복용 시각 ID", example = "2")
+        Long timeId,
+
+        @Schema(description = "약 이름", example = "혈압약")
+        String name,
+
+        @Schema(description = "메모", example = "식후 30분", nullable = true)
+        String memo,
+
+        @Schema(description = "약 사진 등록 여부", example = "true")
+        boolean hasImage,
+
+        @Schema(description = "예정 일시 (04:00 이전 복용 시각은 다음 날짜)", example = "2026-11-29T09:00:00")
+        LocalDateTime plannedAt,
+
+        @Schema(description = "회차 상태 (서버 계산)", example = "TAKEN")
+        DoseStatus status,
+
+        @Schema(description = "복약 기록 ID (기록 없으면 null)", example = "503", nullable = true)
+        Long recordId,
+
+        @Schema(description = "복용 시각 (TAKEN·TAKEN_LATE 일 때만)", example = "2026-11-29T09:10:00", nullable = true)
+        LocalDateTime takenAt,
+
+        @Schema(description = "이 스케줄의 누적 복용 횟수", example = "12")
+        long takenCount,
+
+        @Schema(description = "처방 전체 회차 수 (처방 일수 × 복용 시각 수, 삭제된 시각은 삭제 전 회차만)", example = "28")
+        int totalCount
+) {
+    public static DoseResponse from(MedicationDose dose, long takenCount) {
+        MedicationSchedule schedule = dose.schedule();
+        MedicationRecord record = dose.record();
+        return new DoseResponse(
+                schedule.getMedicationScheduleId(),
+                dose.time().getMedicationTimeId(),
+                schedule.getName(),
+                schedule.getMemo(),
+                schedule.hasImage(),
+                dose.plannedAt(),
+                dose.status(),
+                record != null ? record.getMedicationRecordId() : null,
+                record != null && dose.status().isTaken() ? record.getRealTakeTime() : null,
+                takenCount,
+                schedule.countPlannedDoses()
+        );
+    }
+}

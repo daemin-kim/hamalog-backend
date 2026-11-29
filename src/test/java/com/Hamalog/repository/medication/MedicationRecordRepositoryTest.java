@@ -394,6 +394,55 @@ class MedicationRecordRepositoryTest {
                 eveningTime.getMedicationTimeId(), date)).isFalse();
     }
 
+    @Test
+    @DisplayName("회원의 기간 내 회차 기록을 논리적 날짜로 조회한다 (날짜 없는 과거 기록·다른 회원 제외)")
+    void findByMemberIdAndScheduledDateBetween_ReturnsRecordsInRange() {
+        // given
+        LocalDate date = LocalDate.of(2026, 11, 28);
+        MedicationTime anotherTime = createTestMedicationTime(anotherSchedule, LocalTime.of(9, 0));
+        entityManager.persistAndFlush(anotherTime);
+        MedicationRecord inRange = entityManager.persistAndFlush(
+                new MedicationRecord(testSchedule, morningTime, date, true, date.atTime(8, 5)));
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, eveningTime, date.plusDays(5), true, null));
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, eveningTime, null, false, null));
+        entityManager.persistAndFlush(new MedicationRecord(anotherSchedule, anotherTime, date, true, null));
+        entityManager.clear();
+
+        // when
+        List<MedicationRecord> records = medicationRecordRepository.findByMemberIdAndScheduledDateBetween(
+                testMember.getMemberId(), date.minusDays(1), date.plusDays(1));
+
+        // then
+        assertThat(records).extracting(MedicationRecord::getMedicationRecordId)
+                .containsExactly(inRange.getMedicationRecordId());
+        assertThat(records.get(0).getMedicationTime().getMedicationTimeId())
+                .isEqualTo(morningTime.getMedicationTimeId());
+    }
+
+    @Test
+    @DisplayName("회차 기준으로 기록을 찾고, 스케줄별 누적 복용 횟수를 센다")
+    void findByTimeAndDate_AndCountTakenByScheduleIds() {
+        // given
+        LocalDate date = LocalDate.of(2026, 11, 28);
+        MedicationRecord dose = entityManager.persistAndFlush(
+                new MedicationRecord(testSchedule, morningTime, date, true, null));
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, eveningTime, date, true, null));
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, morningTime, date.minusDays(1), false, null));
+        entityManager.persistAndFlush(new MedicationRecord(testSchedule, eveningTime, null, true, null));
+
+        // when & then
+        assertThat(medicationRecordRepository.findByMedicationTime_MedicationTimeIdAndScheduledDate(
+                morningTime.getMedicationTimeId(), date))
+                .get().extracting(MedicationRecord::getMedicationRecordId).isEqualTo(dose.getMedicationRecordId());
+        assertThat(medicationRecordRepository.countTakenByScheduleIds(List.of(
+                testSchedule.getMedicationScheduleId(), anotherSchedule.getMedicationScheduleId())))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.scheduleId()).isEqualTo(testSchedule.getMedicationScheduleId());
+                    assertThat(row.takenCount()).isEqualTo(2L);
+                });
+    }
+
     private Member createTestMember(String loginId) {
         return Member.builder()
                 .loginId(loginId)

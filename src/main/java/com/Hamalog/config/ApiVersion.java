@@ -30,6 +30,11 @@ public final class ApiVersion {
     public static final String MEDICATION_RECORD = "/medication-record";
 
     /**
+     * 복용 회차 API 경로
+     */
+    public static final String MEDICATION_DOSE = "/medication-doses";
+
+    /**
      * 마음 일기 API 경로
      */
     public static final String MOOD_DIARY = "/mood-diary";

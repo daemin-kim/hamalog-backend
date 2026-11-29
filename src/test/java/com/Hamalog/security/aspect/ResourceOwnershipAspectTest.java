@@ -295,9 +295,10 @@ class ResourceOwnershipAspectTest {
     void extractResourceId_RequestBody_ExtractsCorrectly() throws Throwable {
         // given
         setupAuthenticatedUser("testUser");
+        setupMethodWithRequestBody();
         TestRequestBody requestBody = new TestRequestBody();
         requestBody.medicationScheduleId = 999L;
-        when(joinPoint.getArgs()).thenReturn(new Object[]{requestBody});
+        when(joinPoint.getArgs()).thenReturn(new Object[]{requestBody, principalWithMemberId(7L)});
         RequireResourceOwnership annotation = mock(RequireResourceOwnership.class);
         when(annotation.resourceType()).thenReturn(RequireResourceOwnership.ResourceType.MEDICATION_RECORD);
         when(annotation.paramName()).thenReturn("medicationScheduleId");
@@ -344,7 +345,9 @@ class ResourceOwnershipAspectTest {
         setupAuthenticatedUser("testUser");
         TestRequestBody requestBody = new TestRequestBody();
         requestBody.medicationScheduleId = null;
-        when(joinPoint.getArgs()).thenReturn(new Object[]{requestBody});
+        setupMethodWithRequestBody();
+        // 본문 필드가 null 이면, 예전엔 다음 인자(인증 주체)의 memberId 로 검사를 통과시켰다
+        when(joinPoint.getArgs()).thenReturn(new Object[]{requestBody, principalWithMemberId(7L)});
         RequireResourceOwnership annotation = mock(RequireResourceOwnership.class, withSettings().lenient());
         when(annotation.resourceType()).thenReturn(RequireResourceOwnership.ResourceType.MEDICATION_RECORD);
         when(annotation.paramName()).thenReturn("medicationScheduleId");
@@ -356,6 +359,29 @@ class ResourceOwnershipAspectTest {
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))
             .isInstanceOf(CustomException.class)
             .hasMessage(ErrorCode.BAD_REQUEST.getMessage());
+    }
+
+    @Test
+    @DisplayName("REQUEST_BODY: @RequestBody·@RequestPart 가 아닌 인자에서는 ID 를 꺼내지 않는다 → 400")
+    void extractFromRequestBody_IgnoresNonBodyArguments() throws Throwable {
+        setupAuthenticatedUser("testUser");
+        Method method = TestController.class.getMethod("testMethod", Long.class, String.class);
+        when(methodSignature.getMethod()).thenReturn(method);
+        TestPrincipal notABody = principalWithMemberId(7L);
+        when(joinPoint.getArgs()).thenReturn(new Object[]{null, null});
+        RequireResourceOwnership annotation = mock(RequireResourceOwnership.class, withSettings().lenient());
+        when(annotation.resourceType()).thenReturn(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER);
+        when(annotation.paramName()).thenReturn("request");
+        when(annotation.source()).thenReturn(RequireResourceOwnership.ParameterSource.REQUEST_BODY);
+        when(annotation.bodyField()).thenReturn("memberId");
+        when(annotation.strategy()).thenReturn(RequireResourceOwnership.OwnershipStrategy.DIRECT);
+        assertThat(notABody.memberId).isEqualTo(7L);
+
+        assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))
+                .isInstanceOf(CustomException.class)
+                .hasMessage(ErrorCode.BAD_REQUEST.getMessage());
+        verifyNoInteractions(resourceOwnershipValidator);
+        verify(joinPoint, never()).proceed();
     }
 
     @Test
@@ -446,6 +472,19 @@ class ResourceOwnershipAspectTest {
         return annotation;
     }
 
+    private void setupMethodWithRequestBody() throws NoSuchMethodException {
+        Method method = TestControllerWithRequestBody.class.getMethod(
+                "testMethod", TestRequestBody.class, TestPrincipal.class);
+        when(methodSignature.getMethod()).thenReturn(method);
+    }
+
+    private static TestPrincipal principalWithMemberId(Long memberId) {
+        TestPrincipal principal = new TestPrincipal();
+        principal.medicationScheduleId = memberId;
+        principal.memberId = memberId;
+        return principal;
+    }
+
     private void setupMethodWithRequestParam() throws NoSuchMethodException {
         Method method = TestControllerWithRequestParam.class.getMethod("testMethod", Long.class);
         when(methodSignature.getMethod()).thenReturn(method);
@@ -479,5 +518,18 @@ class ResourceOwnershipAspectTest {
     public static class TestRequestBody {
         public Long medicationScheduleId;
         public String name;
+    }
+
+    /** 본문이 아닌 인자 (예: @AuthenticationPrincipal) — 같은 이름의 필드가 있어도 소유권 ID 로 쓰면 안 된다 */
+    public static class TestPrincipal {
+        public Long medicationScheduleId;
+        public Long memberId;
+    }
+
+    public static class TestControllerWithRequestBody {
+        public void testMethod(@org.springframework.web.bind.annotation.RequestBody TestRequestBody body,
+                               TestPrincipal principal) {
+            // Test method for request body extraction
+        }
     }
 }

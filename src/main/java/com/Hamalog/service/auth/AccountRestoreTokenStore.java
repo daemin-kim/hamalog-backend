@@ -83,6 +83,8 @@ public class AccountRestoreTokenStore {
         String hash = sha256Hex(token);
         LocalEntry local = localTokens.remove(hash);
         if (local != null) {
+            // Redis 쓰기가 실제로는 됐는데 타임아웃으로 메모리에도 저장된 경우가 있어 Redis 쪽도 지운다 (1회용)
+            deleteFromRedisQuietly(hash);
             return local.expiresAtMillis() > clock.getAsLong() ? Optional.of(local.memberId()) : Optional.empty();
         }
         if (redisTemplate == null) {
@@ -102,6 +104,17 @@ public class AccountRestoreTokenStore {
     public void cleanupExpired() {
         long now = clock.getAsLong();
         localTokens.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() <= now);
+    }
+
+    private void deleteFromRedisQuietly(String hash) {
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            redisTemplate.delete(KEY_PREFIX + hash);
+        } catch (Exception e) {
+            warnRedisFailure("delete", e);
+        }
     }
 
     private boolean storeInRedis(String hash, Long memberId) {

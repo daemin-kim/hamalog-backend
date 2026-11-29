@@ -34,17 +34,20 @@ public class AccountRestoreService {
      *
      * @param restoreToken 403 ACCOUNT_DELETION_SCHEDULED 의 details.restoreToken
      * @return 로그인 응답 (/auth/login 과 같음)
-     * @throws StatusCustomException 401 RESTORE_TOKEN_INVALID (만료·재사용·위조, 그 사이 계정이 삭제됨)
+     * @throws StatusCustomException 401 RESTORE_TOKEN_INVALID (만료·재사용·위조, 이미 복구함, 그 사이 계정이 삭제됨)
      */
     @Transactional(rollbackFor = {Exception.class})
     public LoginResponse restore(String restoreToken) {
         Long memberId = accountRestoreTokenStore.consume(restoreToken).orElseThrow(AccountRestoreService::invalidToken);
-        Member member = memberRepository.findById(memberId).orElseThrow(AccountRestoreService::invalidToken);
-
-        if (member.isDeletionScheduled()) {
-            member.cancelDeletion();
-            log.info("[AUTH] 탈퇴 예약 취소 (계정 복구) - memberId: {}", SensitiveDataMasker.maskUserId(memberId));
+        // 최종 삭제(MemberDataPurgeService.purgeIfStillDue)와 같은 행 잠금 — 둘이 동시에 같은 회원을 다루지 않는다
+        Member member = memberRepository.findByIdForUpdate(memberId).orElseThrow(AccountRestoreService::invalidToken);
+        if (!member.isDeletionScheduled()) {
+            // 이미 복구했다 (같은 회원의 다른 복구 토큰) → 탈퇴 상태와 무관한 로그인 수단으로 쓰이지 않게 거절
+            throw invalidToken();
         }
+
+        member.cancelDeletion();
+        log.info("[AUTH] 탈퇴 예약 취소 (계정 복구) - memberId: {}", SensitiveDataMasker.maskUserId(memberId));
         return authenticationService.issueLoginTokens(member);
     }
 

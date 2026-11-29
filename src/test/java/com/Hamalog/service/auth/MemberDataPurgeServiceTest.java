@@ -127,6 +127,38 @@ class MemberDataPurgeServiceTest {
     }
 
     @Test
+    @DisplayName("스케줄러용: 회원 행을 잠그고 다시 봤을 때 탈퇴가 취소됐거나 예정 시각 전이면 지우지 않는다")
+    void purgeIfStillDue_SkipsRestoredOrNotYetDue() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.of(2026, 12, 30, 3, 0);
+        Member restored = Member.builder().memberId(4L).loginId("back@example.com").build();
+        Member notYet = Member.builder().memberId(5L).loginId("soon@example.com").build();
+        notYet.scheduleDeletion(now.minusDays(29), 30);
+        when(memberRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(restored));
+        when(memberRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(notYet));
+        when(memberRepository.findByIdForUpdate(6L)).thenReturn(Optional.empty());
+
+        assertThat(service.purgeIfStillDue(4L, now)).isFalse();
+        assertThat(service.purgeIfStillDue(5L, now)).isFalse();
+        assertThat(service.purgeIfStillDue(6L, now)).isFalse();
+        verify(refreshTokenRepository, never()).deleteByMemberId(any());
+        verify(memberRepository, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("스케줄러용: 아직 탈퇴 예약 중이고 예정 시각이 지났으면 지운다")
+    void purgeIfStillDue_PurgesDueMember() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.of(2026, 12, 30, 3, 0);
+        Member due = Member.builder().memberId(7L).loginId("bye@example.com").build();
+        due.scheduleDeletion(now.minusDays(31), 30);
+        when(memberRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(due));
+        when(memberRepository.findById(7L)).thenReturn(Optional.of(due));
+        when(medicationScheduleRepository.findIdsByMemberId(7L)).thenReturn(List.of());
+
+        assertThat(service.purgeIfStillDue(7L, now)).isTrue();
+        verify(memberRepository).delete(due);
+    }
+
+    @Test
     @DisplayName("이미 없는 회원이면 false")
     void alreadyDeleted() {
         when(memberRepository.findById(3L)).thenReturn(Optional.empty());

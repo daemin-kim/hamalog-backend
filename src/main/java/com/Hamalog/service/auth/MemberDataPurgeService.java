@@ -18,6 +18,7 @@ import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
 import com.Hamalog.service.hama.HamaMemberDataService;
 import com.Hamalog.service.medication.FileStorageService;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,6 +68,24 @@ public class MemberDataPurgeService {
     private final MedicationScheduleRepository medicationScheduleRepository;
     // 약 사진 파일
     private final FileStorageService fileStorageService;
+
+    /**
+     * 스케줄러용: 회원 행을 잠그고 <b>아직 탈퇴 예약 중이고 삭제 예정 시각이 지났을 때만</b> 지운다.
+     * 스케줄러가 대상 목록을 뽑은 뒤 그 회원이 탈퇴를 취소(POST /auth/account/restore)했으면 지우지 않는다
+     * (탈퇴 취소도 같은 행을 잠그고 읽으므로 둘은 차례로 실행된다).
+     *
+     * @return 삭제했으면 true
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public boolean purgeIfStillDue(Long memberId, LocalDateTime now) {
+        var member = memberRepository.findByIdForUpdate(memberId).orElse(null);
+        if (member == null || !member.isDeletionScheduled() || member.getDeletionDueAt() == null
+                || member.getDeletionDueAt().isAfter(now)) {
+            log.info("[DELETION] 탈퇴가 취소됐거나 아직 예정 시각 전이라 건너뜀 - memberId: {}", memberId);
+            return false;
+        }
+        return purge(memberId);
+    }
 
     /**
      * @return 삭제했으면 true (이미 없는 회원이면 false)

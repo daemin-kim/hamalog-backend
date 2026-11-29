@@ -33,7 +33,7 @@ public class MemberDeletionSchedulerService {
         for (Member member : targets) {
             Long memberId = member.getMemberId();
             try {
-                if (memberDataPurgeService.purge(memberId)) {
+                if (memberDataPurgeService.purgeIfStillDue(memberId, now)) {
                     log.info("[DELETION] Member purged - loginId: {}, memberId: {}",
                         SensitiveDataMasker.maskEmail(member.getLoginId()),
                         SensitiveDataMasker.maskUserId(memberId));

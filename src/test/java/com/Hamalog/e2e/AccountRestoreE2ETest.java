@@ -40,6 +40,9 @@ class AccountRestoreE2ETest extends BaseE2ETest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private com.Hamalog.service.auth.MemberDataPurgeService memberDataPurgeService;
+
     private ResultActions loginRequest(String loginId, String password) throws Exception {
         return mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(String.format("{\"loginId\":\"%s\",\"password\":\"%s\"}", loginId, password)));
@@ -99,6 +102,29 @@ class AccountRestoreE2ETest extends BaseE2ETest {
         // 이후 일반 로그인은 평소대로
         LoginResponse again = login(testLoginId, TEST_PASSWORD);
         assertThat(again.token()).isNotBlank();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("한 토큰으로 복구하면 같은 회원의 다른 복구 토큰은 쓸 수 없다 (탈퇴 상태와 무관한 로그인 수단 방지), "
+            + "복구한 회원은 최종 삭제 대상에서 빠진다")
+    void otherRestoreTokensDieAfterRestore() throws Exception {
+        loginAsTestMember();
+        requestDeletion();
+        String first = body(loginRequest(testLoginId, TEST_PASSWORD).andExpect(status().isForbidden()))
+                .at("/details/restoreToken").asText();
+        String second = body(loginRequest(testLoginId, TEST_PASSWORD).andExpect(status().isForbidden()))
+                .at("/details/restoreToken").asText();
+
+        restore(first).andExpect(status().isOk());
+        restore(second)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("RESTORE_TOKEN_INVALID"));
+
+        // 스케줄러가 복구 전에 대상 목록을 뽑았더라도, 회원 행을 잠그고 다시 확인해 지우지 않는다
+        assertThat(memberDataPurgeService.purgeIfStillDue(testMember.getMemberId(), LocalDateTime.now().plusDays(31)))
+                .isFalse();
+        assertThat(memberRepository.findById(testMember.getMemberId())).isPresent();
     }
 
     @Test

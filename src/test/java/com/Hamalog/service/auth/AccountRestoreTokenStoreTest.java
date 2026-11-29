@@ -110,6 +110,8 @@ class AccountRestoreTokenStoreTest {
 
             String token = store.issue(9L);
             assertThat(store.consume(token)).contains(9L);
+            // 쓰기가 Redis 에 실제로 반영됐을 수도 있으므로 메모리에서 꺼낼 때 Redis 키도 지운다 (1회용)
+            verify(redisTemplate).delete("account_restore:" + AccountRestoreTokenStore.sha256Hex(token));
 
             when(ops.getAndDelete(anyString())).thenThrow(new RedisConnectionFailureException("down"));
             assertThat(store.consume("unknown-token")).isEmpty();

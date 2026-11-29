@@ -182,6 +182,84 @@ sourceSets {
 	// Kotlin 소스 디렉토리 설정
 	main.kotlin.srcDirs += ['src/main/kotlin']
 	test.kotlin.srcDirs += ['src/test/kotlin']
+	// 실제 MySQL 마이그레이션 검증 (scripts/verify-mysql-migrations.sh 전용, ./gradlew test 에는 포함되지 않음)
+	mysqlTest {
+		compileClasspath += sourceSets.main.output
+		runtimeClasspath += sourceSets.main.output
+	}
+}
+
+configurations {
+	mysqlTestImplementation.extendsFrom testImplementation
+	mysqlTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+// MySQL 8 컨테이너에 V1..최신 Flyway 적용 → prod 프로파일 + ddl-auto=validate 로 앱 기동 → Hibernate 스키마와 비교.
+// 컨테이너는 스크립트가 띄우고 접속 정보를 -Pverify.* 로 넘긴다. check/build 에 연결하지 않는다 (opt-in).
+tasks.register('mysqlMigrationTest', Test) {
+	description = '실제 MySQL 8 에서 Flyway 마이그레이션과 엔티티 매핑을 검증한다 (scripts/verify-mysql-migrations.sh 로 실행)'
+	group = 'verification'
+	testClassesDirs = sourceSets.mysqlTest.output.classesDirs
+	classpath = sourceSets.mysqlTest.runtimeClasspath
+	useJUnitPlatform()
+	outputs.upToDateWhen { false }
+	['verify.mysql.host', 'verify.mysql.port', 'verify.mysql.database', 'verify.mysql.user',
+	 'verify.mysql.password', 'verify.mysql.root-password', 'verify.redis.host', 'verify.redis.port',
+	 'verify.redis.password'].each { key ->
+		def value = providers.gradleProperty(key).orNull
+		if (value != null) {
+			systemProperty key, value
+		}
+	}
+	testLogging {
+		events 'passed', 'failed', 'skipped'
+		exceptionFormat 'full'
+		showStandardStreams = true
+	}
+}
+
+// 기존 E2E 테스트(com.Hamalog.e2e.*)를 H2 대신 실제 MySQL 에서 실행한다.
+// mysqlMigrationTest 가 Flyway 로 만든 <db>_e2e 스키마를 쓰고, Hibernate 는 검증만 한다
+// (spring.jpa.properties.hibernate.hbm2ddl.auto 가 테스트의 ddl-auto=create-drop 보다 우선).
+tasks.register('mysqlE2eTest', Test) {
+	description = 'E2E 테스트를 실제 MySQL(Flyway 스키마)에서 실행한다 (scripts/verify-mysql-migrations.sh 로 실행)'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform()
+	mustRunAfter 'mysqlMigrationTest'
+	filter {
+		includeTestsMatching 'com.Hamalog.e2e.*'
+	}
+	outputs.upToDateWhen { false }
+	jacoco {
+		enabled = false
+	}
+	def prop = { String key -> providers.gradleProperty(key).orNull }
+	def mysqlPort = prop('verify.mysql.port')
+	if (mysqlPort != null) {
+		def mysqlHost = prop('verify.mysql.host') ?: '127.0.0.1'
+		def database = (prop('verify.mysql.database') ?: 'hamalog') + '_e2e'
+		systemProperty 'spring.datasource.url',
+				"jdbc:mysql://${mysqlHost}:${mysqlPort}/${database}?sslMode=REQUIRED&characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul"
+		systemProperty 'spring.datasource.username', 'root'
+		systemProperty 'spring.datasource.password', prop('verify.mysql.root-password') ?: ''
+		systemProperty 'spring.datasource.driver-class-name', 'com.mysql.cj.jdbc.Driver'
+		systemProperty 'spring.jpa.properties.hibernate.hbm2ddl.auto', 'validate'
+		systemProperty 'spring.data.redis.host', prop('verify.redis.host') ?: '127.0.0.1'
+		systemProperty 'spring.data.redis.port', prop('verify.redis.port') ?: '6379'
+		systemProperty 'spring.data.redis.password', prop('verify.redis.password') ?: ''
+		systemProperty 'user.timezone', 'Asia/Seoul'
+	}
+	doFirst {
+		if (mysqlPort == null) {
+			throw new GradleException('scripts/verify-mysql-migrations.sh 로 실행하세요 (-Pverify.mysql.port 등 접속 정보 필요)')
+		}
+	}
+	testLogging {
+		events 'failed'
+		exceptionFormat 'full'
+	}
 }
 
 
@@ -192,6 +270,11 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
 
 tasks.withType(JavaCompile).configureEach {
 	options.getGeneratedSourceOutputDirectory().set(file(querydslDir))
+}
+
+// 검증 소스셋은 애노테이션 처리 결과가 없으므로 QueryDSL 생성 폴더를 건드리지 않게 분리
+tasks.named('compileMysqlTestJava') {
+	options.getGeneratedSourceOutputDirectory().set(layout.buildDirectory.dir('generated/sources/annotationProcessor/java/mysqlTest'))
 }
 
 clean.doLast {

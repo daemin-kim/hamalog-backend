@@ -7,8 +7,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
+import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.service.auth.MemberConsentService;
 import java.util.UUID;
@@ -32,6 +32,12 @@ class TermsConsentE2ETest extends BaseE2ETest {
 
     @Autowired
     private MemberConsentService memberConsentService;
+
+    /** 이 테스트는 약관 동의 기록이 없는 회원(카카오 가입자·예전 회원) 흐름을 본다 */
+    @Override
+    protected boolean testMemberAgreesToTerms() {
+        return false;
+    }
 
     private static final String REQUIRED_ALL_TRUE =
             "{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true}";

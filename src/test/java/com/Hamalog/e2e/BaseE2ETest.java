@@ -7,8 +7,10 @@ import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.config.TestRedisConfig;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.request.LoginRequest;
+import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.service.auth.MemberConsentService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +64,9 @@ public abstract class BaseE2ETest {
     @Autowired
     protected PasswordEncoder passwordEncoder;
 
+    @Autowired
+    protected MemberConsentService memberConsentServiceForTest;
+
     // 테스트용 회원 정보 (기본값)
     protected static final String TEST_PASSWORD = "Test1234!";
     protected static final String TEST_NAME = "테스트유저";
@@ -79,13 +84,39 @@ public abstract class BaseE2ETest {
         // 각 테스트마다 고유한 loginId 생성
         testLoginId = "test" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
         // 기본 테스트 회원 생성
-        testMember = createTestMember(testLoginId, TEST_PASSWORD, TEST_NAME);
+        // 약관 미동의 회원은 건강 기록을 쓸 수 없다 (TermsConsentInterceptor). 미동의 흐름을 보는 테스트만 끈다.
+        testMember = createTestMember(testLoginId, TEST_PASSWORD, TEST_NAME, testMemberAgreesToTerms());
+    }
+
+    /** 기본 테스트 회원이 약관에 동의한 상태로 시작하는지 (약관 미동의 흐름을 보는 테스트는 false 로 덮어쓴다) */
+    protected boolean testMemberAgreesToTerms() {
+        return true;
+    }
+
+    /** 현재 필수 약관에 동의시킨다 (회원가입 또는 POST /member/terms 를 거친 것과 같은 상태) */
+    protected void agreeTerms(Member member) {
+        memberConsentServiceForTest.recordConsent(member, TermsAgreementFixtures.requiredOnly());
     }
 
     /**
-     * 테스트 회원 생성 (고유한 전화번호 자동 생성)
+     * 테스트 회원 생성 (고유한 전화번호 자동 생성, 현재 약관에 동의한 상태)
      */
     protected Member createTestMember(String loginId, String password, String name) {
+        return createTestMember(loginId, password, name, true);
+    }
+
+    /**
+     * 테스트 회원 생성. agreeTerms=false 면 약관 동의 기록이 없는 회원 (카카오 첫 가입·예전 회원과 같은 상태)
+     */
+    protected Member createTestMember(String loginId, String password, String name, boolean agreeTerms) {
+        Member member = saveTestMember(loginId, password, name);
+        if (agreeTerms) {
+            agreeTerms(member);
+        }
+        return member;
+    }
+
+    private Member saveTestMember(String loginId, String password, String name) {
         // 전화번호도 고유하게 생성
         String uniquePhone = "010" + String.format("%08d", Math.abs(loginId.hashCode()) % 100000000);
         Member member = Member.builder()

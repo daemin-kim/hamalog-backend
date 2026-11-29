@@ -18,6 +18,7 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.consent.TermsConsentCache;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ class MemberConsentServiceTest {
     private MemberRepository memberRepository;
 
     private TermsProperties termsProperties;
+    private TermsConsentCache termsConsentCache;
     private MemberConsentService service;
     private Member member;
 
@@ -48,7 +50,8 @@ class MemberConsentServiceTest {
     void setUp() {
         termsProperties = new TermsProperties();
         termsProperties.setVersion("v1");
-        service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties);
+        termsConsentCache = new TermsConsentCache(termsProperties);
+        service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties, termsConsentCache);
         member = Member.builder().memberId(MEMBER_ID).loginId("kakao_1@oauth2.internal").nickName("하마").build();
     }
 
@@ -80,6 +83,8 @@ class MemberConsentServiceTest {
             assertThat(response.optionalConsents().marketing().agreed()).isFalse();
             assertThat(response.optionalConsents().marketing().agreedAt()).isNull();
             assertThat(response.optionalConsents().marketingThirdParty().agreed()).isTrue();
+            // 건강 기록 쓰기 차단 캐시가 바로 풀린다 (트랜잭션 밖이라 즉시)
+            assertThat(termsConsentCache.isKnownAgreed(MEMBER_ID)).isTrue();
         }
 
         @Test

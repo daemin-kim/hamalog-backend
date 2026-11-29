@@ -11,6 +11,7 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.consent.TermsConsentCache;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +35,7 @@ public class MemberConsentService {
     private final MemberConsentRepository memberConsentRepository;
     private final MemberRepository memberRepository;
     private final TermsProperties termsProperties;
+    private final TermsConsentCache termsConsentCache;
 
     /**
      * 회원의 동의 상태 조회 (동의 기록이 없으면 termsAgreedAt=null, termsConsentRequired=true)
@@ -90,7 +92,10 @@ public class MemberConsentService {
             consent.updateOptionalConsents(
                     optional.nightNotification(), optional.marketing(), optional.marketingThirdParty(), now);
         }
-        return memberConsentRepository.save(consent);
+        MemberConsent saved = memberConsentRepository.save(consent);
+        // 건강 기록 쓰기 차단(TermsConsentInterceptor)이 커밋 뒤 바로 풀리게
+        termsConsentCache.markAgreedAfterCommit(member.getMemberId());
+        return saved;
     }
 
     /**

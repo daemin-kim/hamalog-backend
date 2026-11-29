@@ -1,11 +1,13 @@
 package com.Hamalog.config;
 
+import com.Hamalog.security.consent.TermsConsentInterceptor;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
@@ -18,9 +20,20 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final TextPlainJsonHttpMessageConverter textPlainJsonConverter;
+    private final TermsConsentInterceptor termsConsentInterceptor;
 
-    public WebMvcConfig(TextPlainJsonHttpMessageConverter textPlainJsonConverter) {
+    public WebMvcConfig(TextPlainJsonHttpMessageConverter textPlainJsonConverter,
+                        TermsConsentInterceptor termsConsentInterceptor) {
         this.textPlainJsonConverter = textPlainJsonConverter;
+        this.termsConsentInterceptor = termsConsentInterceptor;
+    }
+
+    /**
+     * 약관 미동의 회원의 건강 기록 쓰기 차단. 막을 경로·메서드는 HealthDataWritePaths 한 곳에서 관리한다.
+     */
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(termsConsentInterceptor).addPathPatterns("/**");
     }
 
     @Override

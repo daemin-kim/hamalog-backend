@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.service.security.RateLimitingService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,7 +29,6 @@ class RateLimitingFilterTest {
 
     @Mock
     private RateLimitingService rateLimitingService;
-
 
     @Mock
     private TrustedProxyService trustedProxyService;

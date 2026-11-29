@@ -1,7 +1,5 @@
 package com.Hamalog.e2e;
 
-import java.time.LocalDateTime;
-import com.Hamalog.domain.member.MemberConsent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,10 +7,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Hamalog.domain.member.MemberConsent;
 import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.service.auth.MemberConsentService;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;

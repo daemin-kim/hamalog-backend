@@ -12,8 +12,21 @@ public class CustomUserDetails implements UserDetails {
 
     private final Member member;
 
+    /** 요청을 보낸 로그인 세션 ID (access token 의 sid 클레임). 세션 도입 전 토큰이면 null */
+    private final String sessionId;
+
     public CustomUserDetails(Member member) {
+        this(member, null);
+    }
+
+    public CustomUserDetails(Member member, String sessionId) {
         this.member = member;
+        this.sessionId = sessionId;
+    }
+
+    /** 같은 회원, 다른 세션으로 인증된 주체 */
+    public CustomUserDetails withSessionId(String sessionId) {
+        return new CustomUserDetails(member, sessionId);
     }
 
     /**

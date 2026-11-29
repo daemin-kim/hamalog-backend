@@ -5,7 +5,6 @@ import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.service.oauth2.AppleMemberService;
 import com.Hamalog.service.oauth2.AppleNotificationEvent;
 import com.Hamalog.service.oauth2.AppleTokenVerifier;
-import com.Hamalog.service.security.RefreshTokenService;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,8 +15,9 @@ import org.springframework.stereotype.Service;
  *
  * <ul>
  *   <li>email-disabled / email-enabled: 이메일 전달 상태 기록 (우리 서버는 아직 이메일을 보내지 않지만, 다시 오지 않는 정보라 남긴다)</li>
- *   <li>consent-revoked: 사용자가 Apple 설정에서 하마로그 연결을 끊음 → 모든 RefreshToken 폐기(로그아웃)</li>
- *   <li>account-delete: Apple 계정 삭제 → RefreshToken 폐기 + 회원 탈퇴 예약 (30일 유예 흐름과 같음)</li>
+ *   <li>consent-revoked: 사용자가 Apple 설정에서 하마로그 연결을 끊음 → 모든 로그인 세션 종료
+ *       (refresh token 폐기 + 발급된 access token 즉시 차단)</li>
+ *   <li>account-delete: Apple 계정 삭제 → 모든 세션 종료 + 회원 탈퇴 예약 (30일 유예 흐름과 같음)</li>
  * </ul>
  * 모르는 sub·모르는 이벤트는 무시한다 (Apple 이 재전송하지 않도록 200).
  */
@@ -28,7 +28,7 @@ public class AppleNotificationService {
 
     private final AppleTokenVerifier appleTokenVerifier;
     private final AppleMemberService appleMemberService;
-    private final RefreshTokenService refreshTokenService;
+    private final LoginSessionService loginSessionService;
     private final MemberDeletionService memberDeletionService;
 
     /**
@@ -62,9 +62,9 @@ public class AppleNotificationService {
         }
     }
 
-    /** 모든 RefreshToken 폐기(로그아웃). Apple 과의 연결이 끊겼으므로 보관한 Apple 토큰도 지운다 */
+    /** 모든 세션 종료(로그아웃). Apple 과의 연결이 끊겼으므로 보관한 Apple 토큰도 지운다 */
     private void signOutEverywhere(Member member) {
-        refreshTokenService.revokeAllByMemberId(member.getMemberId());
+        loginSessionService.endAllSessions(member.getMemberId());
         appleMemberService.saveAppleRefreshToken(member.getMemberId(), null);
     }
 }

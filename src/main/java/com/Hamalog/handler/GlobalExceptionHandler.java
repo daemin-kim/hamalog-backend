@@ -431,6 +431,10 @@ public class GlobalExceptionHandler {
             case KAKAO_API_ERROR, APPLE_API_ERROR -> HttpStatus.BAD_GATEWAY;
             case KAKAO_LOGIN_NOT_CONFIGURED, APPLE_LOGIN_NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
             case TERMS_NOT_AGREED -> HttpStatus.CONFLICT;
+            // 로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 (G-I·G3)
+            case SESSION_NOT_FOUND, MEDICATION_GROUP_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case DUPLICATE_GROUP_NAME -> HttpStatus.CONFLICT;
+            case TERMS_CONSENT_REQUIRED -> HttpStatus.FORBIDDEN;
             default -> HttpStatus.BAD_REQUEST;
         };
     }

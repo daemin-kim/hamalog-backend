@@ -16,7 +16,6 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.service.oauth2.AppleMemberService;
 import com.Hamalog.service.oauth2.AppleNotificationEvent;
 import com.Hamalog.service.oauth2.AppleTokenVerifier;
-import com.Hamalog.service.security.RefreshTokenService;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +39,7 @@ class AppleNotificationServiceTest {
     private AppleMemberService appleMemberService;
 
     @Mock
-    private RefreshTokenService refreshTokenService;
+    private LoginSessionService loginSessionService;
 
     @Mock
     private MemberDeletionService memberDeletionService;
@@ -62,25 +61,25 @@ class AppleNotificationServiceTest {
     }
 
     @Test
-    @DisplayName("consent-revoked: 모든 RefreshToken 폐기, 보관한 Apple 토큰 삭제, 탈퇴는 하지 않음")
+    @DisplayName("consent-revoked: 모든 세션 종료, 보관한 Apple 토큰 삭제, 탈퇴는 하지 않음")
     void consentRevoked() {
         stubEvent(AppleNotificationEvent.CONSENT_REVOKED);
 
         service.handle("payload");
 
-        verify(refreshTokenService).revokeAllByMemberId(9L);
+        verify(loginSessionService).endAllSessions(9L);
         verify(appleMemberService).saveAppleRefreshToken(9L, null);
         verifyNoInteractions(memberDeletionService);
     }
 
     @Test
-    @DisplayName("account-delete: RefreshToken 폐기 + 탈퇴 예약")
+    @DisplayName("account-delete: 모든 세션 종료 + 탈퇴 예약")
     void accountDelete() {
         stubEvent(AppleNotificationEvent.ACCOUNT_DELETE);
 
         service.handle("payload");
 
-        verify(refreshTokenService).revokeAllByMemberId(9L);
+        verify(loginSessionService).endAllSessions(9L);
         verify(memberDeletionService).deleteMember(LOGIN_ID, null);
     }
 
@@ -95,7 +94,7 @@ class AppleNotificationServiceTest {
         service.handle("payload");
         verify(appleMemberService).updateEmailDelivery(9L, true);
 
-        verifyNoInteractions(refreshTokenService, memberDeletionService);
+        verifyNoInteractions(loginSessionService, memberDeletionService);
     }
 
     @Test
@@ -107,7 +106,7 @@ class AppleNotificationServiceTest {
 
         service.handle("payload");
 
-        verifyNoInteractions(refreshTokenService, memberDeletionService);
+        verifyNoInteractions(loginSessionService, memberDeletionService);
         verify(appleMemberService, never()).saveAppleRefreshToken(anyLong(), any());
     }
 
@@ -119,6 +118,6 @@ class AppleNotificationServiceTest {
 
         assertThatThrownBy(() -> service.handle("forged"))
                 .extracting("errorCode").isEqualTo(ErrorCode.APPLE_NOTIFICATION_INVALID);
-        verifyNoInteractions(appleMemberService, refreshTokenService, memberDeletionService);
+        verifyNoInteractions(appleMemberService, loginSessionService, memberDeletionService);
     }
 }

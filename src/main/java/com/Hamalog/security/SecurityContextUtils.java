@@ -102,6 +102,15 @@ public class SecurityContextUtils {
     }
 
     /**
+     * 현재 요청의 로그인 클라이언트 정보 (IP·User-Agent·X-Client). 요청 밖이면 {@link LoginClient#UNKNOWN}.
+     */
+    public LoginClient currentLoginClient() {
+        return getCurrentRequest()
+                .map(request -> LoginClient.of(request, getClientIpAddress(request)))
+                .orElse(LoginClient.UNKNOWN);
+    }
+
+    /**
      * 요청 경로를 기반으로 요청 타입을 결정합니다.
      *
      * @param path 요청 경로

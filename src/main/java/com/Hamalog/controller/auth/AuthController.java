@@ -16,6 +16,7 @@ import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.auth.AuthenticationService;
 import com.Hamalog.service.auth.LoginHistoryService;
+import com.Hamalog.service.auth.LoginSessionService;
 import com.Hamalog.service.auth.MemberDeletionService;
 import com.Hamalog.service.auth.MemberRegistrationService;
 import com.Hamalog.service.i18n.MessageService;
@@ -46,6 +47,7 @@ public class AuthController {
     private final AuthenticationService authenticationService;
     private final MemberDeletionService memberDeletionService;
     private final LoginHistoryService loginHistoryService;
+    private final LoginSessionService loginSessionService;
     private final MessageService messageService;
     private final JwtTokenProvider jwtTokenProvider;
 
@@ -120,7 +122,8 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @Operation(summary = "로그아웃", description = "현재 로그인된 사용자를 로그아웃하고 토큰을 무효화합니다.")
+    @Operation(summary = "로그아웃", description = "현재 로그인 세션을 끝냅니다. 이 세션의 refresh token 이 폐기되고 "
+            + "access token 은 바로 401 이 됩니다. 다른 기기의 세션은 그대로입니다.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "로그아웃 성공"),
         @ApiResponse(responseCode = "401", description = "유효하지 않은 토큰",
@@ -180,7 +183,9 @@ public class AuthController {
     }
 
     @GetMapping("/login-history")
-    @Operation(summary = "로그인 이력 조회", description = "현재 로그인된 사용자의 로그인 이력을 조회합니다.")
+    @Operation(summary = "로그인 기록 조회",
+            description = "최근 90일(보관 기간) 로그인 성공·실패 기록을 최신순으로 조회합니다. "
+                    + "recentFailedCount = 최근 7일 로그인 실패 횟수.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "조회 성공",
                 content = @Content(mediaType = "application/json",
@@ -202,7 +207,8 @@ public class AuthController {
     }
 
     @GetMapping("/sessions")
-    @Operation(summary = "활성 세션 조회", description = "현재 활성화된 로그인 세션 목록을 조회합니다.")
+    @Operation(summary = "로그인한 기기(활성 세션) 조회",
+            description = "아직 로그인된 세션 목록. 이 요청을 보낸 세션은 isCurrentSession=true 로 맨 위에 옵니다.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "조회 성공",
                 content = @Content(mediaType = "application/json",
@@ -212,23 +218,23 @@ public class AuthController {
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     public ResponseEntity<ActiveSessionsResponse> getActiveSessions(
-            HttpServletRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
         Long memberId = userDetails.getMember().getMemberId();
-        String currentSessionId = extractSessionIdFromToken(request);
-        ActiveSessionsResponse response = loginHistoryService.getActiveSessions(memberId, currentSessionId);
+        ActiveSessionsResponse response = loginSessionService.getActiveSessions(memberId, userDetails.getSessionId());
         return ResponseEntity.ok(response);
     }
 
     @DeleteMapping("/sessions/{session-id}")
-    @Operation(summary = "세션 강제 종료", description = "특정 세션을 강제로 종료합니다. (다른 기기에서 로그아웃)")
+    @Operation(summary = "세션 종료 (그 기기에서 로그아웃)",
+            description = "내 세션 하나를 끝냅니다. 그 세션의 refresh token 이 폐기되고, 그 기기의 access token 은 "
+                    + "다음 요청부터 401 이 됩니다. 이미 끝난 내 세션이면 그대로 200.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "세션 종료 성공"),
         @ApiResponse(responseCode = "401", description = "인증 실패",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
-        @ApiResponse(responseCode = "404", description = "세션을 찾을 수 없음",
+        @ApiResponse(responseCode = "404", description = "SESSION_NOT_FOUND: 없는 세션 또는 다른 회원의 세션",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
@@ -238,29 +244,31 @@ public class AuthController {
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
         Long memberId = userDetails.getMember().getMemberId();
-        loginHistoryService.terminateSession(memberId, sessionId);
+        loginSessionService.endSession(memberId, sessionId);
         return ResponseEntity.ok("세션이 종료되었습니다.");
     }
 
     @DeleteMapping("/sessions")
-    @Operation(summary = "모든 세션 종료", description = "현재 사용자의 모든 세션을 종료합니다. (모든 기기에서 로그아웃)")
+    @Operation(summary = "여러 세션 종료",
+            description = "exceptCurrent=true 면 이 기기만 남기고 다른 기기에서 모두 로그아웃합니다. "
+                    + "생략하거나 false 면 이 기기를 포함해 모든 기기에서 로그아웃합니다.")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "모든 세션 종료 성공"),
+        @ApiResponse(responseCode = "200", description = "세션 종료 성공"),
         @ApiResponse(responseCode = "401", description = "인증 실패",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    public ResponseEntity<String> terminateAllSessions(
+    public ResponseEntity<String> terminateSessions(
+            @Parameter(description = "true = 현재 세션 제외 (다른 기기에서 모두 로그아웃)", example = "true")
+            @RequestParam(defaultValue = "false") boolean exceptCurrent,
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
         Long memberId = userDetails.getMember().getMemberId();
-        loginHistoryService.terminateAllSessions(memberId);
+        if (exceptCurrent) {
+            loginSessionService.endOtherSessions(memberId, userDetails.getSessionId());
+            return ResponseEntity.ok("다른 기기의 세션이 모두 종료되었습니다.");
+        }
+        loginSessionService.endAllSessions(memberId);
         return ResponseEntity.ok("모든 세션이 종료되었습니다.");
-    }
-
-    private String extractSessionIdFromToken(HttpServletRequest request) {
-        // 현재 JWT에는 세션 ID가 포함되어 있지 않음
-        // 향후 JWT에 세션 ID를 포함하도록 확장 가능
-        return null;
     }
 }

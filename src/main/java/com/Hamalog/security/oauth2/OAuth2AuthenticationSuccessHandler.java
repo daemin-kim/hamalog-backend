@@ -4,7 +4,10 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.LoginClient;
+import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.JwtTokenProvider;
+import com.Hamalog.service.auth.LoginSessionService;
 import com.Hamalog.service.oauth2.KakaoMemberService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -30,6 +33,8 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
     private final JwtTokenProvider jwtTokenProvider;
     private final String redirectBase;
     private final MemberRepository memberRepository;
+    private final LoginSessionService loginSessionService;
+    private final TrustedProxyService trustedProxyService;
     private final Set<String> allowedRedirectHosts;
 
     // Default allowed hosts (development + production)
@@ -43,11 +48,15 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
     public OAuth2AuthenticationSuccessHandler(
             JwtTokenProvider jwtTokenProvider,
             MemberRepository memberRepository,
+            LoginSessionService loginSessionService,
+            TrustedProxyService trustedProxyService,
             @Value("${hamalog.oauth2.redirect-uri:https://api.hamalog.shop/oauth/kakao}") String redirectBase,
             @Value("${hamalog.cors.allowed-origins:}") String allowedOrigins
     ) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.memberRepository = memberRepository;
+        this.loginSessionService = loginSessionService;
+        this.trustedProxyService = trustedProxyService;
 
         // 허용된 origins에서 호스트 추출
         this.allowedRedirectHosts = extractHostsFromOrigins(allowedOrigins);
@@ -127,7 +136,10 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
         Member member = memberRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
 
-        String token = jwtTokenProvider.createToken(loginId, member.getMemberId(), null);
+        // 웹 로그인도 세션을 만든다 (refresh token 없이 access token 수명만큼). 로그인한 기기 목록·세션 종료 대상이 된다.
+        LoginClient client = LoginClient.of(request, trustedProxyService.resolveClientIp(request).orElse(request.getRemoteAddr()));
+        String sessionId = loginSessionService.startSession(member, client, false).sessionId();
+        String token = jwtTokenProvider.createAccessToken(loginId, member.getMemberId(), sessionId);
 
         Cookie tokenCookie = new Cookie("auth_token", token);
         tokenCookie.setHttpOnly(true);

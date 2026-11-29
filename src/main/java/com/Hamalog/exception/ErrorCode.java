@@ -96,6 +96,12 @@ public enum ErrorCode {
     NO_CONSENT_UPDATE_DATA("NO_CONSENT_UPDATE_DATA", "변경할 동의 항목이 없습니다."),
     // ===== (계정·약관 동의·카카오 앱 로그인 끝) =====
 
+    // ===== 로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 (gaps G-I·G3, HTTP 상태는 GlobalExceptionHandler) =====
+    SESSION_NOT_FOUND("SESSION_NOT_FOUND", "로그인 세션을 찾을 수 없습니다."),
+    MEDICATION_GROUP_NOT_FOUND("MEDICATION_GROUP_NOT_FOUND", "복약 그룹을 찾을 수 없습니다."),
+    TERMS_CONSENT_REQUIRED("TERMS_CONSENT_REQUIRED", "약관에 동의한 뒤 건강 기록을 저장할 수 있어요."),
+    // ===== (로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 끝) =====
+
     // Validation Errors
     BAD_REQUEST("BAD_REQUEST", "잘못된 요청입니다."),
     INVALID_INPUT("INVALID_INPUT", "입력값이 유효하지 않습니다."),

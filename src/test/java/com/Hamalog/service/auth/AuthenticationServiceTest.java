@@ -3,6 +3,7 @@ package com.Hamalog.service.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -15,9 +16,12 @@ import com.Hamalog.dto.auth.response.TokenRefreshResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.LoginClient;
+import com.Hamalog.security.SecurityContextUtils;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
-import com.Hamalog.service.security.RefreshTokenService;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -47,7 +52,10 @@ class AuthenticationServiceTest {
     private TokenBlacklistService tokenBlacklistService;
 
     @Mock
-    private RefreshTokenService refreshTokenService;
+    private LoginSessionService loginSessionService;
+
+    @Mock
+    private LoginHistoryService loginHistoryService;
 
     @Mock
     private AuthenticationManager authenticationManager;
@@ -58,8 +66,14 @@ class AuthenticationServiceTest {
     @Mock
     private MemberConsentService memberConsentService;
 
+    @Mock
+    private SecurityContextUtils securityContextUtils;
+
     @InjectMocks
     private AuthenticationService authenticationService;
+
+    private static final String SID = "session-1";
+    private static final LoginClient CLIENT = new LoginClient("127.0.0.1", "Mozilla/5.0", null);
 
     private Member testMember;
     private RefreshToken testRefreshToken;
@@ -76,11 +90,14 @@ class AuthenticationServiceTest {
         testRefreshToken = RefreshToken.builder()
             .id(1L)
             .member(testMember)
+            .sessionId(SID)
             .tokenValue("refresh-token-value")
             .createdAt(LocalDateTime.now())
             .expiresAt(LocalDateTime.now().plusDays(7))
             .rotatedAt(LocalDateTime.now())
             .build();
+
+        lenient().when(securityContextUtils.currentLoginClient()).thenReturn(CLIENT);
     }
 
     @Nested
@@ -88,7 +105,7 @@ class AuthenticationServiceTest {
     class AuthenticateAndGenerateTokenTest {
 
         @Test
-        @DisplayName("로그인 성공 - JWT 토큰과 RefreshToken이 반환된다")
+        @DisplayName("로그인 성공 - 새 세션을 만들고 sid 가 담긴 JWT 와 그 세션의 RefreshToken 이 반환된다")
         void authenticateAndGenerateToken_Success() {
             // given
             String loginId = "test@example.com";
@@ -100,11 +117,11 @@ class AuthenticationServiceTest {
             given(authentication.getName()).willReturn(loginId);
             given(memberRepository.findByLoginId(loginId))
                 .willReturn(Optional.of(testMember));
+            given(loginSessionService.startSession(testMember, CLIENT, true))
+                .willReturn(new LoginSessionService.IssuedSession(SID, testRefreshToken));
             given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
-            given(jwtTokenProvider.createToken(loginId, testMember.getMemberId(), null))
+            given(jwtTokenProvider.createAccessToken(loginId, testMember.getMemberId(), SID))
                 .willReturn(expectedToken);
-            given(refreshTokenService.createRefreshToken(testMember.getMemberId()))
-                .willReturn(testRefreshToken);
 
             // when
             LoginResponse response = authenticationService.authenticateAndGenerateToken(loginId, password);
@@ -115,12 +132,12 @@ class AuthenticationServiceTest {
             assertThat(response.expiresIn()).isEqualTo(1800L);
 
             verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
-            verify(jwtTokenProvider).createToken(loginId, testMember.getMemberId(), null);
-            verify(refreshTokenService).createRefreshToken(testMember.getMemberId());
+            verify(loginSessionService).startSession(testMember, CLIENT, true);
+            verify(loginHistoryService, never()).recordLoginFailure(anyString(), any(), anyString());
         }
 
         @Test
-        @DisplayName("로그인 실패 - 잘못된 인증 정보로 예외 발생")
+        @DisplayName("로그인 실패 - 잘못된 인증 정보면 실패 기록을 남기고 예외 발생")
         void authenticateAndGenerateToken_BadCredentials_ThrowsException() {
             // given
             String loginId = "test@example.com";
@@ -134,8 +151,9 @@ class AuthenticationServiceTest {
                 .isInstanceOf(BadCredentialsException.class)
                 .hasMessage("Bad credentials");
 
-            verify(jwtTokenProvider, never()).createToken(anyString(), anyLong(), any());
-            verify(refreshTokenService, never()).createRefreshToken(anyLong());
+            verify(loginHistoryService).recordLoginFailure(loginId, CLIENT, "BAD_CREDENTIALS");
+            verify(jwtTokenProvider, never()).createAccessToken(anyString(), anyLong(), anyString());
+            verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
         }
 
         @Test
@@ -155,7 +173,7 @@ class AuthenticationServiceTest {
                 .isInstanceOf(CustomException.class)
                 .hasMessage(ErrorCode.MEMBER_NOT_FOUND.getMessage());
 
-            verify(jwtTokenProvider, never()).createToken(anyString(), anyLong(), any());
+            verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
         }
     }
 
@@ -164,16 +182,31 @@ class AuthenticationServiceTest {
     class LogoutUserTest {
 
         @Test
-        @DisplayName("로그아웃 성공 - 유효한 토큰이 블랙리스트에 등록된다")
-        void logoutUser_ValidToken_Success() {
+        @DisplayName("로그아웃 성공 - 토큰을 블랙리스트에 올리고 현재 세션을 끝낸다")
+        void logoutUser_ValidToken_EndsCurrentSession() {
             // given
             String token = "valid-jwt-token";
+            Claims claims = Jwts.claims().add("sid", SID).add("memberId", 1).build();
+            given(jwtTokenProvider.getAllClaims(token)).willReturn(claims);
 
             // when
             authenticationService.logoutUser(token);
 
             // then
             verify(tokenBlacklistService).blacklistToken(token);
+            verify(loginSessionService).endCurrentSession(1L, SID);
+        }
+
+        @Test
+        @DisplayName("로그아웃 - 세션 도입 전 토큰(sid 없음)은 블랙리스트만")
+        void logoutUser_LegacyToken_OnlyBlacklisted() {
+            String token = "legacy-jwt-token";
+            given(jwtTokenProvider.getAllClaims(token)).willReturn(Jwts.claims().add("memberId", 1).build());
+
+            authenticationService.logoutUser(token);
+
+            verify(tokenBlacklistService).blacklistToken(token);
+            verify(loginSessionService, never()).endCurrentSession(anyLong(), anyString());
         }
 
         @Test
@@ -201,19 +234,6 @@ class AuthenticationServiceTest {
             // then
             verify(tokenBlacklistService, never()).blacklistToken(anyString());
         }
-
-        @Test
-        @DisplayName("로그아웃 - 빈 문자열 토큰은 블랙리스트에 등록되지 않는다")
-        void logoutUser_EmptyToken_NotBlacklisted() {
-            // given
-            String token = "";
-
-            // when
-            authenticationService.logoutUser(token);
-
-            // then
-            verify(tokenBlacklistService, never()).blacklistToken(anyString());
-        }
     }
 
     @Nested
@@ -221,26 +241,25 @@ class AuthenticationServiceTest {
     class RefreshAccessTokenTest {
 
         @Test
-        @DisplayName("토큰 갱신 성공 - 새 AccessToken과 RefreshToken이 반환된다")
+        @DisplayName("토큰 갱신 성공 - 같은 세션(sid)의 새 AccessToken과 RefreshToken이 반환된다")
         void refreshAccessToken_Success() {
             // given
             String oldRefreshTokenValue = "old-refresh-token";
             String newAccessToken = "new-access-token";
 
             RefreshToken rotatedToken = RefreshToken.builder()
-                .id(1L)
+                .id(2L)
                 .member(testMember)
+                .sessionId(SID)
                 .tokenValue("new-refresh-token")
                 .createdAt(LocalDateTime.now())
                 .expiresAt(LocalDateTime.now().plusDays(7))
                 .rotatedAt(LocalDateTime.now())
                 .build();
 
-            given(refreshTokenService.rotateToken(oldRefreshTokenValue))
-                .willReturn(rotatedToken);
-            given(memberRepository.findById(1L))
-                .willReturn(Optional.of(testMember));
-            given(jwtTokenProvider.createToken(testMember.getLoginId(), testMember.getMemberId(), null))
+            given(loginSessionService.rotate(oldRefreshTokenValue, CLIENT))
+                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, rotatedToken));
+            given(jwtTokenProvider.createAccessToken(testMember.getLoginId(), testMember.getMemberId(), SID))
                 .willReturn(newAccessToken);
             given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
 
@@ -251,42 +270,46 @@ class AuthenticationServiceTest {
             assertThat(response.accessToken()).isEqualTo(newAccessToken);
             assertThat(response.refreshToken()).isEqualTo("new-refresh-token");
             assertThat(response.expiresIn()).isEqualTo(1800L);
-
-            verify(refreshTokenService).rotateToken(oldRefreshTokenValue);
-            verify(memberRepository).findById(1L);
-            verify(jwtTokenProvider).createToken(testMember.getLoginId(), testMember.getMemberId(), null);
         }
 
         @Test
-        @DisplayName("토큰 갱신 실패 - 회원을 찾을 수 없음")
-        void refreshAccessToken_MemberNotFound_ThrowsException() {
-            // given
-            String refreshTokenValue = "refresh-token";
-
-            Member nonExistentMember = Member.builder()
-                .memberId(999L)
-                .loginId("nonexistent@example.com")
-                .password("password")
-                .name("없는유저")
-                .build();
-
+        @DisplayName("잠금 경합(교착 희생)에 지면 다시 시도한다")
+        void refreshAccessToken_RetriesOnLockFailure() {
             RefreshToken rotatedToken = RefreshToken.builder()
-                .id(1L)
-                .member(nonExistentMember)  // 존재하지 않는 회원
-                .tokenValue("new-refresh-token")
-                .build();
+                .id(2L).member(testMember).sessionId(SID).tokenValue("new-refresh-token").build();
+            given(loginSessionService.rotate("token", CLIENT))
+                .willThrow(new CannotAcquireLockException("deadlock"))
+                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, rotatedToken));
+            given(jwtTokenProvider.createAccessToken(anyString(), anyLong(), anyString())).willReturn("access");
 
-            given(refreshTokenService.rotateToken(refreshTokenValue))
-                .willReturn(rotatedToken);
-            given(memberRepository.findById(999L))
-                .willReturn(Optional.empty());
+            TokenRefreshResponse response = authenticationService.refreshAccessToken("token");
 
-            // when & then
-            assertThatThrownBy(() -> authenticationService.refreshAccessToken(refreshTokenValue))
+            assertThat(response.refreshToken()).isEqualTo("new-refresh-token");
+            verify(loginSessionService, times(2)).rotate("token", CLIENT);
+        }
+
+        @Test
+        @DisplayName("잠금 경합이 계속되면 401 REFRESH_TOKEN_REVOKED (500 이 아님)")
+        void refreshAccessToken_GivesUpAfterRetries() {
+            given(loginSessionService.rotate("token", CLIENT)).willThrow(new CannotAcquireLockException("deadlock"));
+
+            assertThatThrownBy(() -> authenticationService.refreshAccessToken("token"))
                 .isInstanceOf(CustomException.class)
-                .hasMessage(ErrorCode.MEMBER_NOT_FOUND.getMessage());
+                .hasMessage(ErrorCode.REFRESH_TOKEN_REVOKED.getMessage());
+            verify(loginSessionService, times(3)).rotate("token", CLIENT);
+        }
 
-            verify(jwtTokenProvider, never()).createToken(anyString(), anyLong(), any());
+        @Test
+        @DisplayName("토큰 갱신 실패 - 로테이션이 거절하면 그대로 전달")
+        void refreshAccessToken_Rejected_ThrowsException() {
+            given(loginSessionService.rotate("refresh-token", CLIENT))
+                .willThrow(new CustomException(ErrorCode.REFRESH_TOKEN_REVOKED));
+
+            assertThatThrownBy(() -> authenticationService.refreshAccessToken("refresh-token"))
+                .isInstanceOf(CustomException.class)
+                .hasMessage(ErrorCode.REFRESH_TOKEN_REVOKED.getMessage());
+
+            verify(jwtTokenProvider, never()).createAccessToken(anyString(), anyLong(), anyString());
         }
     }
 

@@ -9,7 +9,8 @@ import lombok.*;
 @Table(name = "refresh_tokens", indexes = {
     @Index(name = "idx_refresh_tokens_member_id", columnList = "member_id"),
     @Index(name = "idx_refresh_tokens_token_value", columnList = "token_value"),
-    @Index(name = "idx_refresh_tokens_expires_at", columnList = "expires_at")
+    @Index(name = "idx_refresh_tokens_expires_at", columnList = "expires_at"),
+    @Index(name = "idx_refresh_tokens_session_id", columnList = "session_id")
 })
 @Getter
 @Setter
@@ -32,6 +33,18 @@ public class RefreshToken {
 
     @Column(nullable = false, unique = true, length = 500)
     private String tokenValue;
+
+    /**
+     * 이 토큰이 속한 로그인 세션 ID (JWT 의 sid 클레임, login_history.session_id 와 같은 값).
+     * 로테이션해도 같은 값이 이어지므로 "같은 sid 계열" = 한 기기의 로그인 한 번.
+     * 세션 도입(2026-11) 전에 발급된 토큰은 null 이며, 다음 갱신 때 새 세션으로 옮겨진다.
+     */
+    @Column(name = "session_id", length = 100)
+    private String sessionId;
+
+    /** 폐기 시각 (로테이션·세션 종료). 동시 갱신 경합(직후 재사용)과 탈취 재사용을 구분하는 데 쓴다 */
+    @Column(name = "revoked_at")
+    private LocalDateTime revokedAt;
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
@@ -69,6 +82,13 @@ public class RefreshToken {
 
     public boolean isValid() {
         return !revoked && !isExpired() && !reuseDetected;
+    }
+
+    /**
+     * 폐기된 지 grace 이내인지 (같은 토큰으로 거의 동시에 들어온 갱신 요청을 탈취로 보지 않기 위함)
+     */
+    public boolean isRevokedWithin(LocalDateTime now, long graceSeconds) {
+        return revoked && revokedAt != null && !revokedAt.isBefore(now.minusSeconds(graceSeconds));
     }
 
     public void markReuse(String fingerprint) {

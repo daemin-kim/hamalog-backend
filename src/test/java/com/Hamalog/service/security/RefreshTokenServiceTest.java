@@ -1,16 +1,16 @@
 package com.Hamalog.service.security;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.security.RefreshToken;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.security.RefreshTokenRepository;
 import java.time.LocalDateTime;
-import java.util.Optional;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,119 +26,85 @@ class RefreshTokenServiceTest {
     @Mock
     private RefreshTokenRepository repository;
 
-    @Mock
-    private MemberRepository memberRepository;
-
-    @Mock
-    private Member mockMember;
+    private Member member;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        service = new RefreshTokenService(repository, memberRepository);
-        // refreshTokenExpiryMs 값을 604800000ms (7일)로 설정
+        service = new RefreshTokenService(repository);
         ReflectionTestUtils.setField(service, "refreshTokenExpiryMs", 604800000L);
-
-        // Mock Member 설정
-        when(mockMember.getMemberId()).thenReturn(1L);
+        member = Member.builder().memberId(1L).loginId("test@example.com").build();
+        when(repository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
-    @DisplayName("RefreshToken 생성 성공")
-    void testCreateRefreshToken() {
-        Long memberId = 1L;
+    @DisplayName("세션에 RefreshToken 발급 - 같은 회원의 다른 세션 토큰은 건드리지 않는다")
+    void createRefreshToken_KeepsOtherSessions() {
+        LocalDateTime now = LocalDateTime.now();
 
-        when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-        when(repository.save(any(RefreshToken.class))).thenAnswer(invocation -> {
-            RefreshToken token = invocation.getArgument(0);
-            token.setId(1L);
-            return token;
-        });
+        RefreshToken token = service.createRefreshToken(member, "sid-1", now);
 
-        RefreshToken refreshToken = service.createRefreshToken(memberId);
-
-        assertNotNull(refreshToken);
-        assertEquals(memberId, refreshToken.getMemberId());
-        assertFalse(refreshToken.isRevoked());
-        assertTrue(refreshToken.isValid());
-
-        verify(repository).revokeAllByMemberId(memberId);  // 기존 토큰 폐지
+        assertThat(token.getSessionId()).isEqualTo("sid-1");
+        assertThat(token.getTokenValue()).hasSize(64);
+        assertThat(token.getExpiresAt()).isEqualTo(now.plusDays(7));
+        assertThat(token.isRevoked()).isFalse();
+        // 예전에는 여기서 회원의 모든 토큰을 폐기해 다른 기기가 로그아웃됐다
+        verify(repository, never()).revokeBySessionIds(anyCollection(), any());
+        verify(repository, never()).revokeByIds(anyCollection(), any());
     }
 
     @Test
-    @DisplayName("RefreshToken 회전 성공 (Token Rotation)")
-    void testRotateToken() {
-        Long memberId = 1L;
-        String oldTokenValue = "old-token-value";
+    @DisplayName("로테이션 폐기는 compare-and-set: 이미 폐기됐으면 false")
+    void revokeForRotation_CompareAndSet() {
+        RefreshToken token = RefreshToken.builder().id(5L).member(member).tokenValue("t").build();
+        LocalDateTime now = LocalDateTime.now();
+        when(repository.revokeIfActive(5L, now)).thenReturn(1, 0);
 
-        RefreshToken oldToken = RefreshToken.builder()
-            .id(1L)
-            .member(mockMember)
-            .tokenValue(oldTokenValue)
-            .createdAt(LocalDateTime.now())
-            .expiresAt(LocalDateTime.now().plusDays(7))
-            .rotatedAt(LocalDateTime.now())
-            .revoked(false)
-            .build();
-
-        when(repository.findByTokenValue(oldTokenValue))
-            .thenReturn(Optional.of(oldToken));
-
-        when(memberRepository.findById(memberId)).thenReturn(Optional.of(mockMember));
-        when(repository.save(any(RefreshToken.class))).thenAnswer(invocation -> {
-            RefreshToken token = invocation.getArgument(0);
-            if (token.getId() == null) {
-                token.setId(2L);
-            }
-            return token;
-        });
-
-        RefreshToken newToken = service.rotateToken(oldTokenValue);
-
-        assertNotNull(newToken);
-        assertTrue(oldToken.isRevoked());  // 기존 토큰 폐지됨
-        assertNotEquals(oldToken.getTokenValue(), newToken.getTokenValue());
-        verify(repository, times(2)).save(any(RefreshToken.class));
+        assertThat(service.revokeForRotation(token, now)).isTrue();
+        assertThat(service.revokeForRotation(token, now)).isFalse();
     }
 
     @Test
-    @DisplayName("유효하지 않은 RefreshToken 회전 실패")
-    void testRotateInvalidToken() {
-        when(repository.findByTokenValue("invalid-token"))
-            .thenReturn(Optional.empty());
+    @DisplayName("세션 단위 폐기 - 빈 목록이면 쿼리하지 않는다")
+    void revokeBySessionIds() {
+        LocalDateTime now = LocalDateTime.now();
+        when(repository.revokeBySessionIds(List.of("sid-1"), now)).thenReturn(2);
 
-        assertThrows(CustomException.class, () -> {
-            service.rotateToken("invalid-token");
-        });
+        assertThat(service.revokeBySessionIds(List.of("sid-1"), now)).isEqualTo(2);
+        assertThat(service.revokeBySessionIds(List.of(), now)).isZero();
+        verify(repository, times(1)).revokeBySessionIds(anyCollection(), any());
     }
 
     @Test
-    @DisplayName("만료된 RefreshToken 회전 실패")
-    void testRotateExpiredToken() {
-        RefreshToken expiredToken = RefreshToken.builder()
-            .member(mockMember)
-            .tokenValue("expired-token")
-            .createdAt(LocalDateTime.now().minusDays(8))
-            .expiresAt(LocalDateTime.now().minusHours(1))
-            .rotatedAt(LocalDateTime.now().minusDays(8))
-            .revoked(false)
-            .build();
+    @DisplayName("세션 없는 예전 토큰은 PK 로 폐기한다 (회원 단위 UPDATE 없음)")
+    void revokeLegacyTokens() {
+        LocalDateTime now = LocalDateTime.now();
+        when(repository.findActiveLegacyTokenIds(1L)).thenReturn(List.of(10L, 11L));
+        when(repository.revokeByIds(List.of(10L, 11L), now)).thenReturn(2);
 
-        when(repository.findByTokenValue("expired-token"))
-            .thenReturn(Optional.of(expiredToken));
+        assertThat(service.revokeLegacyTokens(1L, now)).isEqualTo(2);
 
-        assertThrows(CustomException.class, () -> {
-            service.rotateToken("expired-token");
-        });
+        when(repository.findActiveLegacyTokenIds(2L)).thenReturn(List.of());
+        assertThat(service.revokeLegacyTokens(2L, now)).isZero();
+        verify(repository, times(1)).revokeByIds(anyList(), any());
     }
 
     @Test
-    @DisplayName("사용자의 모든 RefreshToken 폐지")
-    void testRevokeAllByMemberId() {
-        Long memberId = 1L;
+    @DisplayName("재사용 기록")
+    void recordReuse() {
+        RefreshToken token = RefreshToken.builder().id(5L).member(member).tokenValue("t").revoked(true).build();
 
-        service.revokeAllByMemberId(memberId);
+        service.recordReuse(token, "1.2.3.4 | UA");
 
-        verify(repository).revokeAllByMemberId(memberId);
+        assertThat(token.isReuseDetected()).isTrue();
+        assertThat(token.getReuseCount()).isEqualTo(1L);
+        assertThat(token.getReuseClientFingerprint()).isEqualTo("1.2.3.4 | UA");
+    }
+
+    @Test
+    @DisplayName("만료 토큰 정리")
+    void cleanupExpiredTokens() {
+        service.cleanupExpiredTokens();
+        verify(repository).deleteExpiredTokens(any(LocalDateTime.class));
     }
 }

@@ -25,19 +25,25 @@ public class JwtTokenProvider {
     private final String fallbackSecret;
     private final long validityInMilliseconds;
     private final TokenBlacklistService tokenBlacklistService;
+    private final RevokedSessionRegistry revokedSessionRegistry;
     private final Environment environment;
     private final String issuer;
+
+    /** 로그인 세션 ID 클레임. 세션을 끝내면 이 값으로 access token 을 즉시 막는다 */
+    public static final String SESSION_ID_CLAIM = "sid";
 
     public JwtTokenProvider(
             @Value("${jwt.secret:}") String fallbackSecret,
             @Value("${jwt.expiry:3600000}") long validityInMilliseconds,
             @Value("${jwt.issuer:hamalog}") String issuer,
             TokenBlacklistService tokenBlacklistService,
+            RevokedSessionRegistry revokedSessionRegistry,
             Environment environment) {
         this.fallbackSecret = fallbackSecret;
         this.validityInMilliseconds = validityInMilliseconds;
         this.issuer = issuer;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.revokedSessionRegistry = revokedSessionRegistry;
         this.environment = environment;
     }
 
@@ -115,6 +121,16 @@ public class JwtTokenProvider {
         return createToken(loginId, memberId, null);
     }
 
+    /**
+     * 로그인 세션에 묶인 access token. 로그인·갱신은 모두 이 메서드로 발급한다.
+     */
+    public String createAccessToken(String loginId, Long memberId, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new IllegalArgumentException("sessionId must not be blank when creating an access token");
+        }
+        return createToken(loginId, memberId, Map.of(SESSION_ID_CLAIM, sessionId));
+    }
+
     public String createToken(String loginId, Long memberId, Map<String, Object> extraClaims) {
         if (memberId == null) {
             throw new IllegalArgumentException("memberId must not be null when creating a token");
@@ -146,7 +162,12 @@ public class JwtTokenProvider {
             return false;
         }
         try {
-            parseClaims(token);
+            Claims claims = parseClaims(token);
+            String sessionId = claims.get(SESSION_ID_CLAIM, String.class);
+            if (sessionId != null && revokedSessionRegistry.isRevoked(sessionId)) {
+                log.info("JWT 의 로그인 세션이 종료됨");
+                return false;
+            }
             return true;
         } catch (ExpiredJwtException e) {
             log.info("JWT 만료됨");
@@ -168,6 +189,11 @@ public class JwtTokenProvider {
 
     public Claims getAllClaims(String token) {
         return parseClaims(token);
+    }
+
+    /** 토큰의 로그인 세션 ID (세션 도입 전 토큰은 null) */
+    public String getSessionIdFromToken(String token) {
+        return parseClaims(token).get(SESSION_ID_CLAIM, String.class);
     }
 
     private Claims parseClaims(String token) {

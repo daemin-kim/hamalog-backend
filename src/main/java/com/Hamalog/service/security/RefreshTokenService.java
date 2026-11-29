@@ -2,11 +2,11 @@ package com.Hamalog.service.security;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.security.RefreshToken;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.security.RefreshTokenRepository;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +15,13 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * RefreshToken 저장·폐기
+ *
+ * <p>토큰은 로그인 세션(sid)에 묶인다. 한 회원이 여러 기기에서 로그인하면 세션마다 토큰이 따로 있고,
+ * 로그인·로테이션은 다른 세션의 토큰을 건드리지 않는다. 세션 흐름(로테이션 판정, 세션 종료)은
+ * {@link com.Hamalog.service.auth.LoginSessionService} 가 맡는다.
+ */
 @Slf4j
 @Service
 @Transactional(rollbackFor = {Exception.class})
@@ -22,67 +29,67 @@ import org.springframework.transaction.annotation.Transactional;
 public class RefreshTokenService {
 
     private final RefreshTokenRepository refreshTokenRepository;
-    private final MemberRepository memberRepository;
 
     @Value("${jwt.refresh-token.expiry:604800000}")
     private long refreshTokenExpiryMs;
 
     /**
-     * 새로운 RefreshToken 생성 및 저장
+     * 세션에 새 RefreshToken 발급 (로그인·로테이션). 같은 회원의 다른 세션 토큰은 그대로 둔다.
      */
-    public RefreshToken createRefreshToken(Long memberId) {
-        // 기존 토큰 제거 (사용자당 1개만 유지)
-        revokeAllByMemberId(memberId);
-
-        Member member = memberRepository.findById(memberId)
-            .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
-
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime expiresAt = now.plusSeconds(refreshTokenExpiryMs / 1000);
-
+    public RefreshToken createRefreshToken(Member member, String sessionId, LocalDateTime now) {
         RefreshToken token = RefreshToken.builder()
             .member(member)
+            .sessionId(sessionId)
             .tokenValue(generateSecureToken())
             .createdAt(now)
-            .expiresAt(expiresAt)
+            .expiresAt(expiresAtFrom(now))
             .rotatedAt(now)
             .revoked(false)
             .build();
 
-        log.debug("[SECURITY] RefreshToken created - memberId: {}", memberId);
+        log.debug("[SECURITY] RefreshToken created - memberId: {}", member.getMemberId());
         return refreshTokenRepository.save(token);
     }
 
-    /**
-     * RefreshToken 검증 및 새로운 토큰 발급 (Token Rotation)
-     */
-    public RefreshToken rotateToken(String refreshToken) {
-        RefreshToken token = refreshTokenRepository.findByTokenValue(refreshToken)
-            .orElseThrow(() -> {
-                log.warn("[SECURITY] Invalid refresh token attempt");
-                return new CustomException(ErrorCode.UNAUTHORIZED);
-            });
+    /** 지금 발급하면 언제 만료되는지 (세션 만료 시각 계산용) */
+    public LocalDateTime expiresAtFrom(LocalDateTime now) {
+        return now.plusSeconds(refreshTokenExpiryMs / 1000);
+    }
 
-        if (!token.isValid()) {
-            log.warn("[SECURITY] Refresh token is invalid or expired - memberId: {}", token.getMemberId());
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-
-        // ✅ Token Rotation: 기존 토큰 폐지 및 새 토큰 발급
-        token.setRevoked(true);
-        refreshTokenRepository.save(token);
-
-        log.debug("[SECURITY] Old refresh token revoked - memberId: {}", token.getMemberId());
-
-        return createRefreshToken(token.getMemberId());
+    @Transactional(readOnly = true)
+    public Optional<RefreshToken> findByTokenValue(String tokenValue) {
+        return refreshTokenRepository.findByTokenValue(tokenValue);
     }
 
     /**
-     * 사용자의 모든 RefreshToken 폐지 (로그아웃)
+     * 로테이션에 쓴 토큰을 폐기한다. 아직 살아 있을 때만 폐기하고 true (동시 요청 중 한 쪽만 true).
      */
-    public void revokeAllByMemberId(Long memberId) {
-        refreshTokenRepository.revokeAllByMemberId(memberId);
-        log.info("[SECURITY] All refresh tokens revoked - memberId: {}", memberId);
+    public boolean revokeForRotation(RefreshToken token, LocalDateTime now) {
+        return refreshTokenRepository.revokeIfActive(token.getId(), now) == 1;
+    }
+
+    /** 탈취 의심(폐기된 토큰 재사용) 기록 */
+    public void recordReuse(RefreshToken token, String fingerprint) {
+        token.markReuse(fingerprint);
+        token.incrementReuseCounter();
+        refreshTokenRepository.save(token);
+    }
+
+    /** 세션(들)의 살아 있는 토큰 폐기 */
+    public int revokeBySessionIds(Collection<String> sessionIds, LocalDateTime now) {
+        if (sessionIds.isEmpty()) {
+            return 0;
+        }
+        return refreshTokenRepository.revokeBySessionIds(sessionIds, now);
+    }
+
+    /** 세션이 없는(세션 도입 전 발급) 살아 있는 토큰 폐기 */
+    public int revokeLegacyTokens(Long memberId, LocalDateTime now) {
+        List<Long> ids = refreshTokenRepository.findActiveLegacyTokenIds(memberId);
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return refreshTokenRepository.revokeByIds(ids, now);
     }
 
     /**

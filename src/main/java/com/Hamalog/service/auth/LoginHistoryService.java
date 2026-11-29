@@ -2,179 +2,108 @@ package com.Hamalog.service.auth;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.security.LoginHistory;
-import com.Hamalog.domain.security.LoginHistory.DeviceType;
 import com.Hamalog.domain.security.LoginHistory.LoginStatus;
-import com.Hamalog.dto.auth.response.ActiveSessionsResponse;
-import com.Hamalog.dto.auth.response.ActiveSessionsResponse.SessionInfo;
 import com.Hamalog.dto.auth.response.LoginHistoryListResponse;
 import com.Hamalog.dto.auth.response.LoginHistoryResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.security.LoginHistoryRepository;
+import com.Hamalog.security.DeviceNameParser;
+import com.Hamalog.security.DeviceNameParser.DeviceInfo;
+import com.Hamalog.security.LoginClient;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * 로그인 기록 (성공·실패) 조회·보관 (gaps G-I3·G-I4)
+ *
+ * <p>성공 행은 세션이기도 하다 — 세션 생성·종료는 {@link LoginSessionService}.
+ * 보관 기간(기본 90일)이 지난 기록은 매일 지우되, 아직 살아 있는 세션 행은 남긴다.
+ */
 @Service
 @Transactional(readOnly = true)
-@RequiredArgsConstructor
 @Slf4j
 public class LoginHistoryService {
 
+    /** 로그인 기록 화면 상단 요약: 최근 7일 실패 횟수 */
+    static final int RECENT_FAILURE_DAYS = 7;
+
     private final LoginHistoryRepository loginHistoryRepository;
     private final MemberRepository memberRepository;
+    private final int retentionDays;
 
-    /**
-     * 로그인 성공 기록
-     */
-    @Transactional(rollbackFor = {Exception.class})
-    public String recordLoginSuccess(Long memberId, String ipAddress, String userAgent) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
-
-        String sessionId = generateSessionId();
-        DeviceType deviceType = parseDeviceType(userAgent);
-
-        LoginHistory loginHistory = LoginHistory.builder()
-                .member(member)
-                .ipAddress(ipAddress)
-                .userAgent(truncateUserAgent(userAgent))
-                .deviceType(deviceType)
-                .loginStatus(LoginStatus.SUCCESS)
-                .sessionId(sessionId)
-                .build();
-
-        loginHistoryRepository.save(loginHistory);
-        log.info("Login success recorded for member: {}, sessionId: {}", memberId, sessionId);
-
-        return sessionId;
+    public LoginHistoryService(
+            LoginHistoryRepository loginHistoryRepository,
+            MemberRepository memberRepository,
+            @Value("${hamalog.security.login-history.retention-days:90}") int retentionDays) {
+        this.loginHistoryRepository = loginHistoryRepository;
+        this.memberRepository = memberRepository;
+        this.retentionDays = retentionDays;
     }
 
     /**
-     * 로그인 실패 기록
+     * 로그인 실패 기록 (비밀번호 틀림). 로그인 트랜잭션이 롤백돼도 남도록 따로 커밋한다.
+     * 없는 이메일이면 남기지 않는다 (회원이 없어 볼 사람이 없다).
      */
-    @Transactional(rollbackFor = {Exception.class})
-    public void recordLoginFailure(Long memberId, String ipAddress, String userAgent, String failureReason) {
-        Member member = memberRepository.findById(memberId).orElse(null);
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = {Exception.class})
+    public void recordLoginFailure(String loginId, LoginClient client, String failureReason) {
+        Member member = memberRepository.findByLoginId(loginId).orElse(null);
         if (member == null) {
-            log.warn("Login failure for unknown member, IP: {}", ipAddress);
+            log.debug("Login failure for unknown loginId, IP: {}", client.ipAddress());
             return;
         }
 
-        DeviceType deviceType = parseDeviceType(userAgent);
-
-        LoginHistory loginHistory = LoginHistory.builder()
+        DeviceInfo device = DeviceNameParser.parse(client.userAgent(), client.clientHeader());
+        loginHistoryRepository.save(LoginHistory.builder()
                 .member(member)
-                .ipAddress(ipAddress)
-                .userAgent(truncateUserAgent(userAgent))
-                .deviceType(deviceType)
+                .ipAddress(client.ipAddress())
+                .userAgent(client.userAgent())
+                .deviceType(device.type())
+                .deviceName(device.name())
                 .loginStatus(LoginStatus.FAILED)
                 .failureReason(failureReason)
-                .build();
-
-        loginHistoryRepository.save(loginHistory);
-        log.warn("Login failure recorded for member: {}, reason: {}", memberId, failureReason);
+                .build());
+        log.warn("Login failure recorded for member: {}, reason: {}", member.getMemberId(), failureReason);
     }
 
     /**
-     * 로그인 이력 조회 (페이지네이션)
+     * 로그인 기록 조회 (보관 기간 안, 최신순, 페이지네이션) + 최근 7일 실패 횟수
      */
     public LoginHistoryListResponse getLoginHistory(Long memberId, int page, int size) {
         if (size > 100) size = 100;
         if (size < 1) size = 10;
+        if (page < 0) page = 0;
 
+        LocalDateTime now = LocalDateTime.now();
         Pageable pageable = PageRequest.of(page, size);
-        Page<LoginHistory> historyPage = loginHistoryRepository.findByMember_MemberIdOrderByLoginTimeDesc(memberId, pageable);
+        Page<LoginHistory> historyPage = loginHistoryRepository
+                .findByMember_MemberIdAndLoginTimeGreaterThanEqualOrderByLoginTimeDescLoginHistoryIdDesc(
+                        memberId, now.minusDays(retentionDays), pageable);
+        long recentFailedCount = loginHistoryRepository.countByStatusSince(
+                memberId, LoginStatus.FAILED, now.minusDays(RECENT_FAILURE_DAYS));
 
         Page<LoginHistoryResponse> responsePage = historyPage.map(LoginHistoryResponse::from);
-        return LoginHistoryListResponse.from(responsePage);
+        return LoginHistoryListResponse.from(responsePage, recentFailedCount, retentionDays);
     }
 
     /**
-     * 활성 세션 조회
+     * 보관 기간이 지난 로그인 기록 정리 (매일 04:10). 살아 있는 세션 행은 남긴다.
      */
-    public ActiveSessionsResponse getActiveSessions(Long memberId, String currentSessionId) {
-        List<LoginHistory> activeSessions = loginHistoryRepository.findActiveSessionsByMemberId(memberId);
-
-        List<SessionInfo> sessionInfos = activeSessions.stream()
-                .map(session -> new SessionInfo(
-                        session.getLoginHistoryId(),
-                        session.getSessionId(),
-                        session.getLoginTime(),
-                        session.getIpAddress(),
-                        session.getDeviceType() != null ? session.getDeviceType().name() : "UNKNOWN",
-                        session.getUserAgent(),
-                        session.getSessionId() != null && session.getSessionId().equals(currentSessionId)
-                ))
-                .toList();
-
-        return ActiveSessionsResponse.of(activeSessions.size(), sessionInfos);
-    }
-
-    /**
-     * 특정 세션 종료
-     */
+    @Scheduled(cron = "0 10 4 * * *")
     @Transactional(rollbackFor = {Exception.class})
-    public void terminateSession(Long memberId, String sessionId) {
-        LoginHistory session = loginHistoryRepository.findBySessionIdAndMember_MemberId(sessionId, memberId)
-                .orElseThrow(() -> new CustomException(ErrorCode.INVALID_TOKEN));
-
-        session.deactivateSession();
-        log.info("Session terminated: {} for member: {}", sessionId, memberId);
-    }
-
-    /**
-     * 회원의 모든 세션 종료 (로그아웃 시)
-     */
-    @Transactional(rollbackFor = {Exception.class})
-    public void terminateAllSessions(Long memberId) {
-        int deactivated = loginHistoryRepository.deactivateAllSessionsByMemberId(memberId, LocalDateTime.now());
-        log.info("All sessions terminated for member: {}, count: {}", memberId, deactivated);
-    }
-
-    /**
-     * 세션 ID로 세션 종료 (다른 기기에서 로그아웃)
-     */
-    @Transactional(rollbackFor = {Exception.class})
-    public void terminateSessionById(String sessionId) {
-        int deactivated = loginHistoryRepository.deactivateSession(sessionId, LocalDateTime.now());
-        if (deactivated > 0) {
-            log.info("Session deactivated: {}", sessionId);
+    public int purgeExpiredHistory() {
+        LocalDateTime now = LocalDateTime.now();
+        int deleted = loginHistoryRepository.deleteExpiredHistory(now.minusDays(retentionDays), now);
+        if (deleted > 0) {
+            log.info("[SECURITY] 보관 기간({}일)이 지난 로그인 기록 {}건 삭제", retentionDays, deleted);
         }
-    }
-
-    private String generateSessionId() {
-        return UUID.randomUUID().toString();
-    }
-
-    private DeviceType parseDeviceType(String userAgent) {
-        if (userAgent == null) {
-            return DeviceType.UNKNOWN;
-        }
-
-        String ua = userAgent.toLowerCase();
-        if (ua.contains("mobile") || ua.contains("android") || ua.contains("iphone")) {
-            return DeviceType.MOBILE;
-        } else if (ua.contains("tablet") || ua.contains("ipad")) {
-            return DeviceType.TABLET;
-        } else if (ua.contains("windows") || ua.contains("macintosh") || ua.contains("linux")) {
-            return DeviceType.DESKTOP;
-        }
-        return DeviceType.UNKNOWN;
-    }
-
-    private String truncateUserAgent(String userAgent) {
-        if (userAgent == null) {
-            return null;
-        }
-        return userAgent.length() > 500 ? userAgent.substring(0, 500) : userAgent;
+        return deleted;
     }
 }

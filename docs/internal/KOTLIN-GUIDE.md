@@ -1,3 +1,5 @@
+> ⚠️ 2026-11-29: Kotlin 소스(`src/main/kotlin` 유틸 2개, Java 에서 호출하는 곳 없음)와 Kotlin 플러그인·stdlib·ktlint 는 제거됐습니다. 이 문서는 당시 기록으로만 보존합니다.
+
 # Hamalog Kotlin 가이드
 
 > 이 문서는 Java 개발자를 위한 Kotlin 빠른 학습 가이드입니다.

@@ -1,3 +1,5 @@
+> ⚠️ 2026-11-29: `MemberCacheService` 와 커스텀 `CachingAspect`(`@Cacheable`/`@CacheEvict`) 는 제거됐습니다 — SpEL 키를 평가하지 않아 모든 회원이 캐시 키 하나를 공유하는 버그가 있었고 호출하는 곳도 없었습니다. 현재 로컬 캐시는 Caffeine 을 직접 쓰는 `TermsConsentCache` 같은 개별 구현뿐입니다. 이 문서는 당시 설계 기록으로만 보존합니다.
+
 # 🗄️ Hamalog 캐싱 패턴
 
 > 이 문서는 Hamalog 프로젝트의 **2-Tier 캐시(Caffeine + Redis)** 기반 캐싱 전략과 패턴을 설명합니다.

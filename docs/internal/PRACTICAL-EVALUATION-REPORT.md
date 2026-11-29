@@ -1,3 +1,5 @@
+> ⚠️ 2026-11-29: 이 리포트가 언급하는 `BusinessAuditAspect`·`CachingAspect`·도메인 이벤트 저장소·audit/performance 로그·QueryDSL·Kotlin 은 제거됐습니다. 이 문서는 평가 당시(2026-01-14) 기준 기록입니다.
+
 # 🎯 Hamalog 프로젝트 실무 평가 리포트
 
 > **평가 기준**: 신입 개발자 포트폴리오 + 스타트업 프로덕션 코드 기준

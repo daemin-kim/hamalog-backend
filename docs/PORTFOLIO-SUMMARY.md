@@ -92,7 +92,7 @@
 
 - **Zero Trust 배포**: Cloudflare Tunnel → 외부 포트 노출 없음
 - **AOP 횡단 관심사**: 소유권 검증, 로깅, 성능 측정, 재시도
-- **로그 분리**: application.log, security.log, audit.log, performance.log
+- **로그 분리**: application.log, security.log (audit.log·performance.log 는 2026-11-29 제거)
 
 ---
 

@@ -1,7 +1,9 @@
 # ADR-0004: Domain Event 패턴 도입
 
 ## 상태
-Accepted
+Superseded (2026-11-29)
+
+> ⚠️ 2026-11-29: 도메인 이벤트 저장소(`EventStoreService`·`EventPersistenceHandler`, `domain_event` 테이블 — V35 에서 삭제)와 로그만 남기거나 아무도 읽지 않는 Redis 키를 지우던 이벤트 핸들러를 모두 제거했습니다. 저장소는 쓰기 요청마다 `REQUIRES_NEW` 로 커넥션을 하나 더 잡아(풀 5개에서 동시 쓰기 5건이면 교착) 건강 정보와 탈퇴 회원의 액세스 토큰까지 JSON 으로 영구 보관했지만 읽는 코드가 없었습니다. 남은 것은 탈퇴 접수 커밋 뒤 Apple 토큰을 폐기하는 `MemberDeletedEvent`(회원 ID 만, `@TransactionalEventListener(AFTER_COMMIT)`) 하나입니다. 이 문서는 당시 결정 기록으로만 보존합니다.
 
 ## 컨텍스트
 

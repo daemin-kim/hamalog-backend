@@ -24,16 +24,13 @@ Service (비즈니스 로직, 트랜잭션)
     ↓
 Repository (데이터 접근, JPA)
     ↓
-Domain (엔티티, 도메인 이벤트)
+Domain (엔티티)
 ```
 
-### AOP 횡단 관심사
-- `ApiLoggingAspect` - API 요청/응답 로깅
-- `ServiceLoggingAspect` - 서비스 메서드 로깅
-- `PerformanceMonitoringAspect` - 성능 모니터링
-- `BusinessAuditAspect` - 비즈니스 감사 로깅
-- `RetryAspect` - 재시도 로직
-- `CachingAspect` - 캐싱 처리
+### 횡단 관심사
+- `ResourceOwnershipAspect` (`security/aspect/`) - `@RequireResourceOwnership` 리소스 소유권 검증 (남아 있는 유일한 Aspect)
+- `RequestLoggingFilter` - 요청 로그 (요청당 한 줄, `StructuredLogger`)
+- 커밋 뒤 후처리는 필요한 곳만 `@TransactionalEventListener(AFTER_COMMIT)` (예: 탈퇴 접수 → Apple 토큰 폐기)
 
 ## 코딩 컨벤션
 
@@ -157,10 +154,7 @@ class MoodDiaryServiceTest {
 
 
 ### 캐싱
-```java
-@Cacheable(value = "memberProfile", key = "#memberId")
-@CacheEvict(value = "memberProfile", key = "#memberId")
-```
+- Spring Cache(`@Cacheable`)·커스텀 캐싱 Aspect 는 쓰지 않는다. 필요한 곳만 Caffeine 을 직접 쓴다 (예: `TermsConsentCache`).
 
 ## 파일 위치
 | 유형 | 경로 |
@@ -203,8 +197,8 @@ class MoodDiaryServiceTest {
 | ADR | 경로 |
 |-----|------|
 | JWT + CSRF 이중 보호 | `docs/internal/adr/0002-jwt-csrf-dual-protection.md` |
-| AOP 기반 횡단 관심사 | `docs/internal/adr/0003-aop-cross-cutting-concerns.md` |
-| Domain Event 패턴 | `docs/internal/adr/0004-domain-event-pattern.md` |
+| AOP 기반 횡단 관심사 (Superseded) | `docs/internal/adr/0003-aop-cross-cutting-concerns.md` |
+| Domain Event 패턴 (Superseded) | `docs/internal/adr/0004-domain-event-pattern.md` |
 | Redis 캐시 전략 | `docs/internal/adr/0005-redis-cache-strategy.md` |
 | 민감 데이터 암호화 | `docs/internal/adr/0006-sensitive-data-encryption.md` |
 

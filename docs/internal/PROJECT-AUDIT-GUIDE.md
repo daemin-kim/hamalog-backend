@@ -1,3 +1,5 @@
+> ⚠️ 2026-11-29: 이 점검표가 가리키는 `BusinessAuditAspect`·`CachingAspect`·`SecurityEventMonitor`·도메인 이벤트 저장소·QueryDSL·Kotlin 등은 제거됐습니다. 이 문서는 작성 당시(2026-01-20) 기준 기록입니다.
+
 # 🔍 Hamalog 프로젝트 전체 점검 가이드
 
 > 📌 **목적**: 이 문서는 Hamalog 프로젝트의 코드, 보안, API, 트랜잭션, 문서 등 모든 영역을 체계적으로 점검하기 위한 종합 체크리스트입니다.

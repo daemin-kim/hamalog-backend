@@ -107,7 +107,7 @@ class AuthControllerTest {
 
         signupRequest = new SignupRequest(
                 "test@example.com",
-                "password123",
+                "Password123!",
                 "테스트유저",
                 "테스터",
                 "01012345678",
@@ -139,7 +139,7 @@ class AuthControllerTest {
         // Given - 빈 이메일로 유효하지 않은 요청 생성
         SignupRequest invalidRequest = new SignupRequest(
                 "", // 빈 이메일
-                "password123",
+                "Password123!",
                 "테스트유저",
                 "테스터",
                 "01012345678",

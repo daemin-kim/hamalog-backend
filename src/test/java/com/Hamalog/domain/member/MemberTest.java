@@ -134,8 +134,8 @@ class MemberTest {
     }
 
     @Test
-    @DisplayName("nickName에 숫자가 포함된 경우 검증 실패")
-    void createMember_NumberInNickName_ValidationFails() {
+    @DisplayName("nickName에 숫자가 포함돼도 검증 통과 (예: 하마2)")
+    void createMember_NumberInNickName_ValidationPasses() {
         // Given
         Member member = Member.builder()
                 .loginId("test@example.com")
@@ -151,9 +151,7 @@ class MemberTest {
         Set<ConstraintViolation<Member>> violations = validator.validate(member);
 
         // Then
-        assertThat(violations).hasSize(1);
-        assertThat(violations.iterator().next().getMessage())
-                .isEqualTo("Nickname can only contain Korean and English characters.");
+        assertThat(violations).isEmpty();
     }
 
     @Test
@@ -176,7 +174,7 @@ class MemberTest {
         // Then
         assertThat(violations).hasSize(1);
         assertThat(violations.iterator().next().getMessage())
-                .isEqualTo("Nickname can only contain Korean and English characters.");
+                .isEqualTo("닉네임은 한글, 영문, 숫자 1~10자로 입력해 주세요.");
     }
 
     @Test

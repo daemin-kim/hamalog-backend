@@ -2,6 +2,7 @@ package com.Hamalog.domain.member;
 
 import com.Hamalog.security.encryption.EncryptedLocalDateConverter;
 import com.Hamalog.security.encryption.EncryptedStringConverter;
+import com.Hamalog.validation.ValidNickname;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Pattern;
@@ -40,7 +41,7 @@ public class Member {
     private String phoneNumber;
 
     @Column(name = "nickname", length = 10, nullable = false)
-    @Pattern(regexp = "^[가-힣a-zA-Z]{1,10}$", message = "{member.nickname.pattern}")
+    @ValidNickname
     @Size(max = 10, message = "{member.nickname.size}")
     private String nickName;
 

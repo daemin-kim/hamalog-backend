@@ -32,10 +32,11 @@ public class MedicationScheduleGroup {
     @OneToMany(mappedBy = "medicationScheduleGroup", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<MedicationScheduleMedicationScheduleGroup> scheduleLinks = new ArrayList<>();
 
-    @Column(length = 20, nullable = false)
+    // 보이는 글자 20자·100자 (최악 UTF-16 160·800단위, V22)
+    @Column(length = 160, nullable = false)
     private String name;
 
-    @Column(length = 255)
+    @Column(length = 800)
     private String description;
 
     /** 디자인 범주 색 8개 중 하나 (키 저장). 예전 hex 값은 읽을 때 가장 가까운 키로 바뀐다 */

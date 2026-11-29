@@ -189,6 +189,82 @@ class InputLimitE2ETest extends RecordE2ESupport {
         }
     }
 
+    @Nested
+    @DisplayName("글자 수 = 보이는 글자 (이모지·ZWJ 이모지는 한 글자, QA-015)")
+    class EmojiGraphemes {
+
+        private static final String PILL = "💊";
+        private static final String FAMILY = "👨‍👩‍👧‍👦";
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("자유 일기: 한글·이모지·ZWJ 이모지 섞어 1,500자 저장·그대로 읽힘, 1,501자는 400")
+        void diaryWithEmoji() throws Exception {
+            loginAsTestMember();
+            String content = "가".repeat(500) + FAMILY.repeat(500) + PILL.repeat(500);
+            String created = mockMvc.perform(post("/mood-diary")
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memberId", testMember.getMemberId(),
+                                    "diaryDate", TODAY.minusDays(8).toString(), "moodType", "HAPPY",
+                                    "diaryType", "FREE_FORM", "freeContent", content))))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            long diaryId = objectMapper.readTree(created).get("moodDiaryId").asLong();
+            mockMvc.perform(get("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
+                    .andExpect(jsonPath("$.freeContent").value(content));
+
+            mockMvc.perform(post("/mood-diary")
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memberId", testMember.getMemberId(),
+                                    "diaryDate", TODAY.minusDays(9).toString(), "moodType", "HAPPY",
+                                    "diaryType", "FREE_FORM", "freeContent", content + PILL))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.violations.freeContent").value(containsString("1,500자")));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("약 이름 이모지 20자(UTF-16 49)는 201 (예전 @Size(20) 은 400), 21자는 400")
+        void medicationNameWithEmoji() throws Exception {
+            loginAsTestMember();
+            String name = PILL.repeat(19) + FAMILY;
+            mockMvc.perform(schedule(name)).andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.name").value(name));
+            mockMvc.perform(schedule(name + PILL)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.violations.name").value(containsString("20자")));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("그룹 이름: 서로 다른 이모지는 다른 이름 (MySQL 비교 규칙이 이모지를 같은 글자로 보지 않음), 증상 이름 ZWJ 섞어 20자 (UTF-16 157)")
+        void groupAndSymptomWithEmoji() throws Exception {
+            loginAsTestMember();
+            for (String name : new String[] {"💊", "🌿", FAMILY.repeat(13) + PILL.repeat(7)}) {
+                mockMvc.perform(post("/medication-group")
+                                .header("Authorization", bearerToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json(Map.of("name", name))))
+                        .andExpect(status().isCreated());
+            }
+            mockMvc.perform(post("/side-effect/custom")
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("name", FAMILY.repeat(13) + PILL.repeat(7)))))
+                    .andExpect(status().isCreated());
+        }
+
+        private org.springframework.test.web.servlet.RequestBuilder schedule(String name) throws Exception {
+            String data = json(Map.of("memberId", testMember.getMemberId(), "name", name,
+                    "startOfAd", TODAY.toString(), "prescriptionDays", 7, "perDay", 1, "alarmType", "SOUND"));
+            return multipart("/medication-schedule")
+                    .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE,
+                            data.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .header("Authorization", bearerToken());
+        }
+    }
+
     private String json(Object body) throws Exception {
         return objectMapper.writeValueAsString(body);
     }

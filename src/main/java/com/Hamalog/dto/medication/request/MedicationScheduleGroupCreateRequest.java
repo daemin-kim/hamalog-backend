@@ -1,6 +1,7 @@
 package com.Hamalog.dto.medication.request;
 
 import com.Hamalog.domain.medication.MedicationGroupColor;
+import com.Hamalog.validation.MaxGraphemes;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -9,11 +10,11 @@ import java.util.List;
 
 public record MedicationScheduleGroupCreateRequest(
     @NotBlank(message = "그룹 이름은 필수입니다")
-    @Size(max = 20, message = "그룹 이름은 20자 이하여야 합니다")
+    @MaxGraphemes(value = 20, message = "{medicationGroup.name.size}")
     @Schema(description = "그룹 이름 (1~20자)", example = "영양제")
     String name,
 
-    @Size(max = 100, message = "{medicationGroup.description.size}")
+    @MaxGraphemes(value = 100, message = "{medicationGroup.description.size}")
     @Schema(description = "설명 (선택, 0~100자)", example = "아침 식후")
     String description,
 

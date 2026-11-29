@@ -34,10 +34,11 @@ public class MedicationSchedule {
     @OrderBy("takeTime ASC")
     private List<MedicationTime> medicationTimes = new ArrayList<>();
 
-    @Column(length = 20, nullable = false)
+    // 보이는 글자 20자 (최악 UTF-16 160단위, V22)
+    @Column(length = 160, nullable = false)
     private String name;
 
-    @Column(name = "hospital_name", length = 20)
+    @Column(name = "hospital_name", length = 160)
     private String hospitalName;
 
     @Column(name = "prescription_date")

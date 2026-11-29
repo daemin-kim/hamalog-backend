@@ -2,8 +2,8 @@ package com.Hamalog.domain.diary;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.security.encryption.EncryptedStringConverter;
+import com.Hamalog.validation.MaxGraphemes;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.*;
@@ -42,30 +42,30 @@ public class MoodDiary {
     @Column(name = "diary_type", nullable = false, length = 20)
     private DiaryType diaryType;
 
-    // 본문은 평문 최대 500자(템플릿 답변)·1500자(자유 형식)지만 암호화(AES-GCM + Base64)하면 한글 기준
-    // 2,040자·6,040자가 된다 → 컬럼은 TEXT (V22). @Size 는 평문 길이 검증.
+    // 본문은 평문 최대 500자(템플릿 답변)·1500자(자유 형식, 보이는 글자 기준)지만 암호화(AES-GCM + Base64)하면
+    // 최악(UTF-16 8단위/글자, UTF-8 24바이트/글자) 16,040자·48,040자가 된다 → 컬럼은 TEXT (V22, 65,535바이트).
     @Column(name = "template_answer1", columnDefinition = "TEXT")
-    @Size(max = 500, message = "{moodDiary.templateAnswer1.size}")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer1.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer1;
 
     @Column(name = "template_answer2", columnDefinition = "TEXT")
-    @Size(max = 500, message = "{moodDiary.templateAnswer2.size}")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer2.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer2;
 
     @Column(name = "template_answer3", columnDefinition = "TEXT")
-    @Size(max = 500, message = "{moodDiary.templateAnswer3.size}")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer3.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer3;
 
     @Column(name = "template_answer4", columnDefinition = "TEXT")
-    @Size(max = 500, message = "{moodDiary.templateAnswer4.size}")
+    @MaxGraphemes(value = 500, message = "{moodDiary.templateAnswer4.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String templateAnswer4;
 
     @Column(name = "free_content", columnDefinition = "TEXT")
-    @Size(max = 1500, message = "{moodDiary.freeContent.size}")
+    @MaxGraphemes(value = 1500, message = "{moodDiary.freeContent.size}")
     @Convert(converter = EncryptedStringConverter.class)
     private String freeContent;
 

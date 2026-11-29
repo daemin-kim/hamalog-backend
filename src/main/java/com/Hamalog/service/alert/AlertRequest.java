@@ -1,5 +1,6 @@
 package com.Hamalog.service.alert;
 
+import com.Hamalog.logging.SensitiveDataMasker;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
@@ -10,7 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
  *
  * @param method HTTP 메서드
  * @param uri    요청 경로
- * @param query  쿼리 문자열 (없으면 null)
+ * @param query  쿼리 문자열 (없으면 null, 검색어 같은 자유 텍스트 값은 가림)
  */
 public record AlertRequest(String method, String uri, String query) {
 
@@ -20,7 +21,8 @@ public record AlertRequest(String method, String uri, String query) {
         if (request == null) {
             return NONE;
         }
-        return new AlertRequest(request.getMethod(), request.getRequestURI(), request.getQueryString());
+        return new AlertRequest(request.getMethod(), request.getRequestURI(),
+                SensitiveDataMasker.maskQueryString(request.getQueryString()));
     }
 
     /** "GET /path?query" (요청 정보가 없으면 N/A) */

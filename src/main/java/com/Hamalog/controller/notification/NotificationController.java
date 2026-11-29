@@ -3,9 +3,7 @@ package com.Hamalog.controller.notification;
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.notification.request.NotificationSettingsUpdateRequest;
 import com.Hamalog.dto.notification.response.NotificationSettingsResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.notification.NotificationSettingsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -17,7 +15,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -46,9 +43,8 @@ public class NotificationController {
     })
     @GetMapping("/settings")
     public ResponseEntity<NotificationSettingsResponse> getNotificationSettings(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         NotificationSettingsResponse response = notificationSettingsService.getSettings(memberId);
         return ResponseEntity.ok(response);
     }
@@ -67,20 +63,10 @@ public class NotificationController {
     })
     @PutMapping("/settings")
     public ResponseEntity<NotificationSettingsResponse> updateNotificationSettings(
-            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @CurrentMemberId Long memberId,
             @Valid @RequestBody NotificationSettingsUpdateRequest request
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         NotificationSettingsResponse response = notificationSettingsService.updateSettings(memberId, request);
         return ResponseEntity.ok(response);
-    }
-
-    // ============= 헬퍼 메서드 =============
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

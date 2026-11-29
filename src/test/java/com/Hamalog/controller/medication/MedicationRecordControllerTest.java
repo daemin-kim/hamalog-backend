@@ -12,6 +12,7 @@ import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
 import com.Hamalog.service.medication.MedicationRecordService;
+import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -19,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,16 +28,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.support.WebDataBinderFactory;
-import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.method.support.HandlerMethodArgumentResolver;
-import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
 
@@ -53,35 +48,20 @@ class MedicationRecordControllerTest {
 
     private ObjectMapper objectMapper;
 
+    @AfterEach
+    void signOut() {
+        TestPrincipals.signOut();
+    }
+
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(medicationRecordController)
-                .setCustomArgumentResolvers(new MockUserDetailsArgumentResolver())
+                .setCustomArgumentResolvers(TestPrincipals.resolver())
                 .setHandlerExceptionResolvers(new SimpleExceptionResolver())
                 .build();
         objectMapper = new ObjectMapper();
         objectMapper.findAndRegisterModules(); // Register JavaTimeModule for LocalDateTime
-    }
-
-    /**
-     * Custom argument resolver for @AuthenticationPrincipal UserDetails parameters
-     */
-    private static class MockUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
-        
-        @Override
-        public boolean supportsParameter(MethodParameter parameter) {
-            return parameter.hasParameterAnnotation(AuthenticationPrincipal.class) &&
-                   UserDetails.class.isAssignableFrom(parameter.getParameterType());
-        }
-
-        @Override
-        public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-                                    NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-            // Return a mock UserDetails for testing
-            UserDetails mockUserDetails = mock(UserDetails.class);
-            lenient().when(mockUserDetails.getUsername()).thenReturn("testuser");
-            return mockUserDetails;
-        }
+        TestPrincipals.signIn(1L);
     }
 
     /**

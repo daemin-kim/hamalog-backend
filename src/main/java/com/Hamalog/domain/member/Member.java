@@ -91,7 +91,7 @@ public class Member {
     private Long version;
 
     /**
-     * 프로필 정보 수정
+     * 프로필 정보 수정 - null 인 값은 그대로 둔다. 휴대폰 번호는 빈 문자열이면 지운다 (선택 항목, 디자인 Y29 ✕).
      */
     public void updateProfile(String name, String nickName, String phoneNumber, LocalDate birth) {
         if (name != null) {
@@ -101,7 +101,7 @@ public class Member {
             this.nickName = nickName;
         }
         if (phoneNumber != null) {
-            this.phoneNumber = phoneNumber;
+            this.phoneNumber = phoneNumber.isBlank() ? null : phoneNumber;
         }
         if (birth != null) {
             this.birth = birth;

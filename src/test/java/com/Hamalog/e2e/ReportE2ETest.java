@@ -86,7 +86,6 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(medication.get("previousRate").isNull()).isTrue();
             assertThat(medication.get("schedules").get(0).get("scheduleId").asLong()).isEqualTo(scheduleId);
             assertThat(texts(medication.get("feedback"))).containsExactly(
-                    "지난 7일 동안 예정된 7번 중 5번 먹었어요.",
                     "아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요.");
 
             // 수면: 평균 440분, 취침 23:00·00:00·23:30 → 23:30, 기상 07:00·07:00·06:30 → 06:50
@@ -148,6 +147,41 @@ class ReportE2ETest extends RecordE2ESupport {
                     .andExpect(jsonPath("$.symptom.daily.length()").value(30))
                     .andExpect(jsonPath("$.symptom.peak").isEmpty())
                     .andExpect(jsonPath("$.mood.top.length()").value(0));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("이전 기간 영역별 기록일 수·증상 그룹별 횟수와 비율·이전 기간 증상 평균 (앱이 어림잡지 않게)")
+        void previousPeriodAndCategories() throws Exception {
+            loginAsTestMember();
+            // 이전 7일(오늘−13 ~ 오늘−7): 증상 2일(2점·4점), 수면 1일, 일기 2일
+            // (복약은 소급 기록이 오늘 포함 7일까지라 API 로 이전 기간 기록을 만들 수 없음 → ReportServiceTest 에서 확인)
+            createSymptom(TODAY.minusDays(9).atTime(10, 0), "HEADACHE:2");
+            createSymptom(TODAY.minusDays(8).atTime(10, 0), "HEADACHE:3", "DIZZINESS:1");
+            createSleep(TODAY.minusDays(9) + "T23:00", TODAY.minusDays(8) + "T07:00");
+            createDiary(TODAY.minusDays(10), "PEACEFUL", null);
+            createDiary(TODAY.minusDays(8), "HAPPY", null);
+            // 이번 7일: 신체 3번(두통 2·어지러움 1) · 감정 2번(불안·우울) → 신체 60%, 감정 40%
+            createSymptom(TODAY.minusDays(2).atTime(10, 0), "HEADACHE:1", "ANXIOUS:2");
+            createSymptom(TODAY.minusDays(1).atTime(10, 0), "HEADACHE:2", "DIZZINESS:1", "DEPRESSED:1");
+
+            JsonNode report = getJson("/report");
+
+            assertThat(report.at("/medication/previousRecordDays").asInt()).isZero();
+            assertThat(report.at("/sleep/previousRecordDays").asInt()).isEqualTo(1);
+            assertThat(report.at("/mood/previousRecordDays").asInt()).isEqualTo(2);
+            JsonNode symptom = report.get("symptom");
+            assertThat(symptom.get("previousRecordDays").asInt()).isEqualTo(2);
+            assertThat(symptom.get("previousAverageScore").asDouble()).isEqualTo(3.0);
+            JsonNode categories = symptom.get("categories");
+            assertThat(categories).hasSize(2);
+            assertThat(categories.get(0).get("category").asText()).isEqualTo("PHYSICAL");
+            assertThat(categories.get(0).get("count").asInt()).isEqualTo(3);
+            assertThat(categories.get(0).get("ratio").asDouble()).isEqualTo(60.0);
+            assertThat(categories.get(0).get("tabLabel").asText()).isNotBlank();
+            assertThat(categories.get(1).get("category").asText()).isEqualTo("EMOTION");
+            assertThat(categories.get(1).get("ratio").asDouble()).isEqualTo(40.0);
+            assertThat(symptom.at("/mainCategory/category").asText()).as("목록의 첫 그룹과 같다").isEqualTo("PHYSICAL");
         }
 
         @Test

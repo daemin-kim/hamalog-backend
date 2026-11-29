@@ -2,9 +2,7 @@ package com.Hamalog.controller.home;
 
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.home.response.DailyLogResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.home.DailyLogService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -18,7 +16,6 @@ import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -52,17 +49,8 @@ public class DailyLogController {
     public ResponseEntity<DailyLogResponse> getDailyLog(
             @Parameter(description = "조회 날짜 (yyyy-MM-dd, 생략 시 오늘)", example = "2026-11-29")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(dailyLogService.getDailyLog(memberId, date));
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

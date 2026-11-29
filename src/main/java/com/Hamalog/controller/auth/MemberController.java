@@ -7,12 +7,10 @@ import com.Hamalog.dto.auth.request.ProfileUpdateRequest;
 import com.Hamalog.dto.auth.request.TermsAgreementRequest;
 import com.Hamalog.dto.auth.response.MemberConsentResponse;
 import com.Hamalog.dto.auth.response.MemberProfileResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
+import com.Hamalog.security.annotation.CurrentSessionId;
 import com.Hamalog.service.auth.MemberConsentService;
 import com.Hamalog.service.auth.MemberProfileService;
-import com.Hamalog.service.i18n.MessageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -23,7 +21,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Member Profile API", description = "회원 프로필·약관 동의 관련 API")
@@ -35,7 +32,6 @@ public class MemberController {
 
     private final MemberProfileService memberProfileService;
     private final MemberConsentService memberConsentService;
-    private final MessageService messageService;
 
     @Operation(summary = "내 프로필 조회",
             description = "현재 로그인한 사용자의 프로필 정보를 조회합니다.")
@@ -48,9 +44,8 @@ public class MemberController {
     })
     @GetMapping("/profile")
     public ResponseEntity<MemberProfileResponse> getMyProfile(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         MemberProfileResponse response = memberProfileService.getProfile(memberId);
         return ResponseEntity.ok(response);
     }
@@ -68,30 +63,30 @@ public class MemberController {
     @PutMapping("/profile")
     public ResponseEntity<MemberProfileResponse> updateProfile(
             @Valid @RequestBody ProfileUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         MemberProfileResponse response = memberProfileService.updateProfile(memberId, request);
         return ResponseEntity.ok(response);
     }
 
     @Operation(summary = "비밀번호 변경",
             description = "현재 로그인한 사용자의 비밀번호를 변경합니다. 현재 비밀번호 확인이 필요합니다. "
-                    + "바꾸면 이 기기만 남기고 다른 기기의 세션은 모두 끝납니다 (그 기기들은 다음 요청부터 401).")
+                    + "바꾸면 이 기기만 남기고 다른 기기의 세션은 모두 끝납니다 (그 기기들은 다음 요청부터 401). "
+                    + "성공하면 204 (본문 없음).")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "비밀번호 변경 성공"),
+            @ApiResponse(responseCode = "204", description = "비밀번호 변경 성공 (본문 없음)", content = @Content),
             @ApiResponse(responseCode = "400", description = "잘못된 요청 (현재 비밀번호 불일치, 비밀번호 확인 불일치 등)", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
             @ApiResponse(responseCode = "404", description = "회원을 찾을 수 없음", content = @Content)
     })
     @PutMapping("/password")
-    public ResponseEntity<String> changePassword(
+    public ResponseEntity<Void> changePassword(
             @Valid @RequestBody PasswordChangeRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId,
+            @CurrentSessionId String sessionId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
-        memberProfileService.changePassword(memberId, userDetails.getSessionId(), request);
-        return ResponseEntity.ok(messageService.getMessage("auth.password.change.success"));
+        memberProfileService.changePassword(memberId, sessionId, request);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "약관 동의",
@@ -108,9 +103,8 @@ public class MemberController {
     @PostMapping("/terms")
     public ResponseEntity<MemberConsentResponse> agreeTerms(
             @Valid @RequestBody TermsAgreementRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(memberConsentService.agreeTerms(memberId, request));
     }
 
@@ -127,17 +121,8 @@ public class MemberController {
     @PutMapping("/consents")
     public ResponseEntity<MemberConsentResponse> updateConsents(
             @Valid @RequestBody ConsentUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(memberConsentService.updateOptionalConsents(memberId, request));
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

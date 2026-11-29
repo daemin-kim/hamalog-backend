@@ -115,7 +115,7 @@ class AppleLoginE2ETest extends BaseE2ETest {
 
             mockMvc.perform(delete("/auth/account")
                             .header("Authorization", "Bearer " + login.get("access_token").asText()))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent());
 
             verify(appleAuthClient, timeout(5000)).revokeRefreshToken("apple-rt-1");
         }

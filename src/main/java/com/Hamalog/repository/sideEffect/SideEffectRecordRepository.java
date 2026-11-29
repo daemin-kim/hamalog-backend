@@ -19,6 +19,15 @@ public interface SideEffectRecordRepository extends JpaRepository<SideEffectReco
     @Query("DELETE FROM SideEffectRecord ser WHERE ser.member.memberId = :memberId")
     void deleteByMemberId(@Param("memberId") Long memberId);
 
+    /**
+     * 약을 지울 때 그 약에 연결된 증상 기록의 연결만 끊는다 (기록은 남김). 운영 MySQL 은 FK ON DELETE SET NULL(V1)이지만
+     * Hibernate 가 만든 로컬·테스트 스키마에는 없어서 명시적으로 끊는다.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE SideEffectRecord ser SET ser.linkedMedicationSchedule = null "
+            + "WHERE ser.linkedMedicationSchedule.medicationScheduleId = :scheduleId")
+    int unlinkMedicationSchedule(@Param("scheduleId") Long scheduleId);
+
     // 회원별 부작용 기록 목록 조회 (페이징, 최신순)
     @EntityGraph(attributePaths = {"member"})
     Page<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtDesc(Long memberId, Pageable pageable);

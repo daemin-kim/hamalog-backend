@@ -13,7 +13,9 @@ import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.dto.auth.response.TokenRefreshResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
+import com.Hamalog.security.annotation.CurrentSessionId;
+import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.auth.AccountRestoreService;
 import com.Hamalog.service.auth.AuthenticationService;
@@ -21,11 +23,9 @@ import com.Hamalog.service.auth.LoginHistoryService;
 import com.Hamalog.service.auth.LoginSessionService;
 import com.Hamalog.service.auth.MemberDeletionService;
 import com.Hamalog.service.auth.MemberRegistrationService;
-import com.Hamalog.service.i18n.MessageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -34,9 +34,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Authentication API", description = "인증 관련 API (회원가입, 로그인, 로그아웃, 토큰 갱신, 로그인 이력)")
@@ -51,12 +48,12 @@ public class AuthController {
     private final AccountRestoreService accountRestoreService;
     private final LoginHistoryService loginHistoryService;
     private final LoginSessionService loginSessionService;
-    private final MessageService messageService;
     private final JwtTokenProvider jwtTokenProvider;
 
-    @Operation(summary = "회원가입", description = "이메일 형식의 loginId와 비밀번호로 신규 회원을 등록합니다.")
+    @Operation(summary = "회원가입", description = "이메일 형식의 loginId와 비밀번호로 신규 회원을 등록합니다. "
+            + "성공하면 204 (본문 없음, 2026-11 전에는 200 + 안내 문구) — 이어서 POST /auth/login 으로 로그인합니다.")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "회원가입 성공"),
+        @ApiResponse(responseCode = "204", description = "회원가입 성공 (본문 없음)", content = @Content),
         @ApiResponse(responseCode = "400", description = "잘못된 요청 (유효성 검증 실패)",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ValidationErrorResponse"))),
@@ -65,9 +62,9 @@ public class AuthController {
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     @PostMapping("/signup")
-    public ResponseEntity<String> signup(@Valid @RequestBody SignupRequest request) {
+    public ResponseEntity<Void> signup(@Valid @RequestBody SignupRequest request) {
         memberRegistrationService.registerMember(request);
-        return ResponseEntity.ok(messageService.getMessage("auth.signup.success"));
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "이메일 가입 여부 확인",
@@ -130,38 +127,28 @@ public class AuthController {
 
     @PostMapping("/logout")
     @Operation(summary = "로그아웃", description = "현재 로그인 세션을 끝냅니다. 이 세션의 refresh token 이 폐기되고 "
-            + "access token 은 바로 401 이 됩니다. 다른 기기의 세션은 그대로입니다.")
+            + "access token 은 바로 401 이 됩니다. 다른 기기의 세션은 그대로입니다. 성공하면 204 (본문 없음).")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "로그아웃 성공"),
+        @ApiResponse(responseCode = "204", description = "로그아웃 성공 (본문 없음)", content = @Content),
         @ApiResponse(responseCode = "401", description = "유효하지 않은 토큰",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    public ResponseEntity<String> logout(HttpServletRequest request) {
-        String authorizationHeader = request.getHeader("Authorization");
-        
-        // Bearer 토큰 형식 검증
-        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
-            throw new CustomException(ErrorCode.INVALID_TOKEN);
-        }
-
-        String token = authorizationHeader.substring(7);
-
-        // 토큰 유효성 검증
-        if (!jwtTokenProvider.validateToken(token)) {
-            throw new CustomException(ErrorCode.INVALID_TOKEN);
-        }
+    public ResponseEntity<Void> logout(HttpServletRequest request) {
+        String token = BearerTokens.resolve(request)
+                .filter(jwtTokenProvider::validateToken)
+                .orElseThrow(() -> new CustomException(ErrorCode.INVALID_TOKEN));
 
         authenticationService.logoutUser(token);
-        return ResponseEntity.ok(messageService.getMessage("auth.logout.success"));
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/account")
-    @Operation(summary = "회원 탈퇴", description = "현재 로그인된 회원의 계정을 삭제합니다. 모든 관련 데이터(복용 기록, 부작용 기록 등)도 함께 삭제됩니다.")
+    @Operation(summary = "회원 탈퇴",
+            description = "현재 로그인된 회원의 탈퇴를 예약합니다 (30일 뒤 모든 관련 데이터와 함께 최종 삭제, 접수 즉시 모든 기기 로그아웃). "
+                    + "성공하면 204 (본문 없음).")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "회원 탈퇴 성공",
-                    content = @Content(mediaType = "application/json",
-                            examples = @ExampleObject(value = "회원 탈퇴가 예약되었습니다. 30일 후 최종 삭제됩니다."))),
+            @ApiResponse(responseCode = "204", description = "탈퇴 예약 성공 (본문 없음)", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증되지 않은 사용자",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
@@ -169,24 +156,9 @@ public class AuthController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    public ResponseEntity<String> deleteAccount(HttpServletRequest request) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated() || 
-            "anonymousUser".equals(authentication.getName())) {
-            return ResponseEntity.status(401).body(messageService.getMessage("auth.authentication.required"));
-        }
-
-        String loginId = authentication.getName();
-        
-        String token = null;
-        String authorizationHeader = request.getHeader("Authorization");
-        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
-            token = authorizationHeader.substring(7);
-        }
-
-        memberDeletionService.deleteMember(loginId, token);
-
-        return ResponseEntity.ok(messageService.getMessage("auth.account.deletion.scheduled"));
+    public ResponseEntity<Void> deleteAccount(@CurrentMemberId Long memberId, HttpServletRequest request) {
+        memberDeletionService.deleteMember(memberId, BearerTokens.resolve(request).orElse(null));
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/account/restore")
@@ -226,9 +198,8 @@ public class AuthController {
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지 크기 (최대 100)", example = "20")
             @RequestParam(defaultValue = "20") int size,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
         LoginHistoryListResponse response = loginHistoryService.getLoginHistory(memberId, page, size);
         return ResponseEntity.ok(response);
     }
@@ -245,19 +216,19 @@ public class AuthController {
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     public ResponseEntity<ActiveSessionsResponse> getActiveSessions(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId,
+            @CurrentSessionId String sessionId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
-        ActiveSessionsResponse response = loginSessionService.getActiveSessions(memberId, userDetails.getSessionId());
+        ActiveSessionsResponse response = loginSessionService.getActiveSessions(memberId, sessionId);
         return ResponseEntity.ok(response);
     }
 
     @DeleteMapping("/sessions/{session-id}")
     @Operation(summary = "세션 종료 (그 기기에서 로그아웃)",
             description = "내 세션 하나를 끝냅니다. 그 세션의 refresh token 이 폐기되고, 그 기기의 access token 은 "
-                    + "다음 요청부터 401 이 됩니다. 이미 끝난 내 세션이면 그대로 200.")
+                    + "다음 요청부터 401 이 됩니다. 이미 끝난 내 세션이면 그대로 204 (본문 없음).")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "세션 종료 성공"),
+        @ApiResponse(responseCode = "204", description = "세션 종료 성공 (본문 없음)", content = @Content),
         @ApiResponse(responseCode = "401", description = "인증 실패",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
@@ -265,37 +236,36 @@ public class AuthController {
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    public ResponseEntity<String> terminateSession(
+    public ResponseEntity<Void> terminateSession(
             @Parameter(description = "종료할 세션 ID", required = true)
             @PathVariable("session-id") String sessionId,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
         loginSessionService.endSession(memberId, sessionId);
-        return ResponseEntity.ok("세션이 종료되었습니다.");
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/sessions")
     @Operation(summary = "여러 세션 종료",
             description = "exceptCurrent=true 면 이 기기만 남기고 다른 기기에서 모두 로그아웃합니다. "
-                    + "생략하거나 false 면 이 기기를 포함해 모든 기기에서 로그아웃합니다.")
+                    + "생략하거나 false 면 이 기기를 포함해 모든 기기에서 로그아웃합니다. 성공하면 204 (본문 없음).")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "세션 종료 성공"),
+        @ApiResponse(responseCode = "204", description = "세션 종료 성공 (본문 없음)", content = @Content),
         @ApiResponse(responseCode = "401", description = "인증 실패",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
-    public ResponseEntity<String> terminateSessions(
+    public ResponseEntity<Void> terminateSessions(
             @Parameter(description = "true = 현재 세션 제외 (다른 기기에서 모두 로그아웃)", example = "true")
             @RequestParam(defaultValue = "false") boolean exceptCurrent,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId,
+            @CurrentSessionId String currentSessionId
     ) {
-        Long memberId = userDetails.getMember().getMemberId();
         if (exceptCurrent) {
-            loginSessionService.endOtherSessions(memberId, userDetails.getSessionId());
-            return ResponseEntity.ok("다른 기기의 세션이 모두 종료되었습니다.");
+            loginSessionService.endOtherSessions(memberId, currentSessionId);
+        } else {
+            loginSessionService.endAllSessions(memberId);
         }
-        loginSessionService.endAllSessions(memberId);
-        return ResponseEntity.ok("모든 세션이 종료되었습니다.");
+        return ResponseEntity.noContent().build();
     }
 }

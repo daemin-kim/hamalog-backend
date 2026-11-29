@@ -30,6 +30,9 @@ class DeviceNameParserTest {
         "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0 Mobile/15E148 Safari/604.1 | | Chrome · iPad | TABLET",
         "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0 | | Firefox · Linux | DESKTOP",
         "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 | | Chrome · Android | TABLET",
+        // 웹으로 연 하마로그 앱 (X-Client ... (Web)) 은 브라우저로 본다
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 | hamalog-app/1.0 (Web) | Chrome · Mac | DESKTOP",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1 | hamalog-app/1.0 (web) | Safari · iPhone | MOBILE",
     })
     void parse(String userAgent, String clientHeader, String expectedName, DeviceType expectedType) {
         DeviceInfo info = DeviceNameParser.parse(userAgent, clientHeader);
@@ -49,6 +52,6 @@ class DeviceNameParserTest {
     @Test
     @DisplayName("X-Client 플랫폼을 모르면 \"하마로그 앱\"")
     void unknownAppPlatform() {
-        assertThat(DeviceNameParser.parse(null, "hamalog-app/1.0 (web)").name()).isEqualTo("하마로그 앱");
+        assertThat(DeviceNameParser.parse(null, "hamalog-app/1.0 (tvOS)").name()).isEqualTo("하마로그 앱");
     }
 }

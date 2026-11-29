@@ -17,8 +17,8 @@ public record ProfileUpdateRequest(
         @Schema(description = "닉네임 (한글·영문·숫자 1~10자)", example = "길동이")
         String nickName,
 
-        @Pattern(regexp = "^010\\d{8}$", message = "{member.phoneNumber.pattern}")
-        @Schema(description = "전화번호 (010XXXXXXXX 형식)", example = "01012345678")
+        @Pattern(regexp = "^$|^010\\d{8}$", message = "{member.phoneNumber.pattern}")
+        @Schema(description = "전화번호 (010XXXXXXXX 형식). 생략·null = 그대로, 빈 문자열 \"\" = 지우기", example = "01012345678")
         String phoneNumber,
 
         @Schema(description = "생년월일", example = "1990-01-01")

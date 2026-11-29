@@ -134,6 +134,20 @@ class RequestLoggingFilterTest {
     }
 
     @Test
+    @DisplayName("검색어(keyword) 쿼리 값은 요청 로그에 남기지 않는다 (약 이름은 건강 정보)")
+    void shouldMaskSearchKeywordInQueryString() throws Exception {
+        MockHttpServletRequest request = baseRequest("GET", "/medication-schedule/search");
+        request.setQueryString("keyword=%ED%83%80%EC%9D%B4%EB%A0%88%EB%86%80&page=0");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        ArgumentCaptor<ApiEvent> captor = ArgumentCaptor.forClass(ApiEvent.class);
+        verify(structuredLogger).api(captor.capture());
+        assertThat(captor.getValue().getParameters().get("queryString")).isEqualTo("keyword=***&page=0");
+    }
+
+    @Test
     @DisplayName("/actuator 요청은 필터링에서 제외된다")
     void shouldNotFilterActuatorRequest() throws Exception {
         MockHttpServletRequest request = baseRequest("GET", "/actuator/health");

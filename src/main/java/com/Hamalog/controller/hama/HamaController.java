@@ -10,9 +10,7 @@ import com.Hamalog.dto.hama.response.CoinHistoryResponse;
 import com.Hamalog.dto.hama.response.HamaAvatarResponse;
 import com.Hamalog.dto.hama.response.HamaPurchaseResponse;
 import com.Hamalog.dto.hama.response.HamaResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.hama.HamaAvatarService;
 import com.Hamalog.service.hama.HamaPurchaseService;
 import com.Hamalog.service.hama.HamaQueryService;
@@ -31,7 +29,6 @@ import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -64,8 +61,8 @@ public class HamaController {
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content)
     })
     @GetMapping
-    public ResponseEntity<HamaResponse> getHama(@AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(hamaQueryService.getHama(getAuthenticatedMemberId(userDetails)));
+    public ResponseEntity<HamaResponse> getHama(@CurrentMemberId Long memberId) {
+        return ResponseEntity.ok(hamaQueryService.getHama(memberId));
     }
 
     @Operation(summary = "출석 (멱등)",
@@ -78,8 +75,8 @@ public class HamaController {
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content)
     })
     @PostMapping("/attendance")
-    public ResponseEntity<AttendanceResponse> attend(@AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(missionRewardService.attend(getAuthenticatedMemberId(userDetails)));
+    public ResponseEntity<AttendanceResponse> attend(@CurrentMemberId Long memberId) {
+        return ResponseEntity.ok(missionRewardService.attend(memberId));
     }
 
     @Operation(summary = "하마씨 화면 봄 표시",
@@ -90,8 +87,8 @@ public class HamaController {
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content)
     })
     @PostMapping("/seen")
-    public ResponseEntity<Void> markSeen(@AuthenticationPrincipal CustomUserDetails userDetails) {
-        hamaWalletService.markSeen(getAuthenticatedMemberId(userDetails));
+    public ResponseEntity<Void> markSeen(@CurrentMemberId Long memberId) {
+        hamaWalletService.markSeen(memberId);
         return ResponseEntity.noContent().build();
     }
 
@@ -110,9 +107,8 @@ public class HamaController {
             @RequestParam(required = false) Long cursor,
             @Parameter(description = "페이지 크기 (기본 30, 최대 100)", example = "30")
             @RequestParam(required = false) Integer size,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(hamaQueryService.getCoinHistory(memberId, cursor, size));
     }
 
@@ -130,9 +126,8 @@ public class HamaController {
     public ResponseEntity<List<AvatarItemResponse>> getItems(
             @Parameter(description = "슬롯 필터 (CLOTHES, ACCESSORY, FACE, BACKGROUND, 생략 시 전체)", example = "CLOTHES")
             @RequestParam(required = false) AvatarSlot slot,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(hamaQueryService.getItems(memberId, slot));
     }
 
@@ -151,9 +146,8 @@ public class HamaController {
     @PutMapping("/avatar")
     public ResponseEntity<HamaAvatarResponse> updateAvatar(
             @Valid @RequestBody HamaAvatarUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(hamaAvatarService.updateAvatar(memberId, request));
     }
 
@@ -178,17 +172,8 @@ public class HamaController {
                     example = "8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b")
             @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody HamaPurchaseRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         return ResponseEntity.ok(hamaPurchaseService.purchase(memberId, idempotencyKey, request));
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

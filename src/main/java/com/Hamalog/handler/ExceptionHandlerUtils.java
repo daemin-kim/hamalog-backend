@@ -1,6 +1,7 @@
 package com.Hamalog.handler;
 
 import com.Hamalog.logging.MDCUtil;
+import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.security.filter.TrustedProxyService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.PrintWriter;
@@ -50,7 +51,8 @@ public class ExceptionHandlerUtils {
         if (request != null) {
             context.put("request_method", request.getMethod());
             context.put("request_path", request.getRequestURI());
-            context.put("request_query", request.getQueryString());
+            // 검색어(keyword) 같은 자유 텍스트는 가린다 (약 이름 = 건강 정보)
+            context.put("request_query", SensitiveDataMasker.maskQueryString(request.getQueryString()));
             context.put("user_agent", sanitizeUserAgent(request.getHeader("User-Agent")));
             context.put("client_ip", resolveClientIpAddress(request));
         }

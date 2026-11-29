@@ -22,7 +22,6 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -70,7 +69,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         FilterChain filterChain
     ) throws ServletException, IOException {
 
-        String token = resolveToken(request);
+        String token = BearerTokens.resolve(request).orElse(null);
         String clientIp = trustedProxyService.resolveClientIp(request).orElse("unknown");
         MDC.put("security.clientIp", clientIp);
         MDC.put("security.userAgent", sanitizeForLogging(request.getHeader("User-Agent"), 50));
@@ -138,14 +137,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     e.getClass().getSimpleName(), e);
             return new Outcome.Unavailable();
         }
-    }
-
-    private String resolveToken(HttpServletRequest request) {
-        String bearerToken = request.getHeader("Authorization");
-        if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
-            return bearerToken.substring(7);
-        }
-        return null;
     }
 
     /** 인증 없이 부르는 로그인·복구 API (탈퇴 유예 회원의 오래된 Authorization 헤더가 붙어 와도 막지 않는다) */

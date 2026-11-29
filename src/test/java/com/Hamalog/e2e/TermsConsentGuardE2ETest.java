@@ -95,7 +95,7 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
         writeMoodDiary().andExpect(status().isCreated());
 
         mockMvc.perform(post("/auth/logout").header("Authorization", bearerToken()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
     }
 
     @org.junit.jupiter.params.ParameterizedTest(name = "[{index}] POST {0}")
@@ -137,6 +137,6 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
     void logoutWorksWithoutConsent() throws Exception {
         loginAsTestMember();
         mockMvc.perform(post("/auth/logout").header("Authorization", bearerToken()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
     }
 }

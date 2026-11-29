@@ -18,6 +18,8 @@ public final class SensitiveDataMasker {
     private static final Pattern EMAIL_PATTERN = Pattern.compile("(^[^@]+)@(.+$)");
     private static final Pattern PHONE_PATTERN = Pattern.compile("^(010|011|016|017|018|019)\\d{7,8}$");
     private static final Pattern NUMERIC_ID_PATTERN = Pattern.compile("\\d{6,}");
+    /** 값이 사용자 입력 원문인 쿼리 파라미터 (약 이름 검색어) */
+    private static final Pattern FREE_TEXT_QUERY_PARAM = Pattern.compile("((?:^|&)keyword=)[^&]*", Pattern.CASE_INSENSITIVE);
     private static final Set<String> SENSITIVE_HEADER_NAMES = Set.of(
             "authorization", "cookie", "set-cookie", "x-api-key", "x-forwarded-for",
             "x-refresh-token", "refresh-token", "x-id-token", "x-request-token"
@@ -119,6 +121,26 @@ public final class SensitiveDataMasker {
             return MASK;
         }
         return idStr.substring(0, idStr.length() - 2) + "**";
+    }
+
+    /**
+     * 사용자가 입력한 자유 텍스트(검색어·약 이름 등 건강 정보) - 원문 대신 글자 수만 (예: {@code ***(4자)})
+     */
+    public static String maskText(String text) {
+        if (text == null) {
+            return MASK;
+        }
+        return MASK + "(" + text.codePointCount(0, text.length()) + "자)";
+    }
+
+    /**
+     * 요청 로그의 쿼리 문자열에서 자유 텍스트 파라미터(검색어 {@code keyword}) 값을 가린다. 나머지(page·date 등)는 그대로.
+     */
+    public static String maskQueryString(String queryString) {
+        if (queryString == null || queryString.isEmpty()) {
+            return queryString;
+        }
+        return FREE_TEXT_QUERY_PARAM.matcher(queryString).replaceAll("$1" + MASK);
     }
 
     private static boolean isSensitiveKey(String key) {

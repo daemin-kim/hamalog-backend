@@ -135,7 +135,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
             mockMvc.perform(delete("/auth/sessions/{sid}", mac.sessionId())
                             .header("Authorization", "Bearer " + phone.accessToken()))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent());
 
             // 그 기기의 다음 요청이 실패한다 (AC-SESS-01) — access token 은 아직 만료 전이다
             profile(mac).andExpect(status().isUnauthorized())
@@ -162,7 +162,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
             mockMvc.perform(delete("/auth/sessions").param("exceptCurrent", "true")
                             .header("Authorization", "Bearer " + current.accessToken()))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent());
 
             for (Device other : List.of(other1, other2)) {
                 profile(other).andExpect(status().isUnauthorized());
@@ -183,7 +183,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
             Device other = loginOn(MAC_CHROME_UA, null);
 
             mockMvc.perform(delete("/auth/sessions").header("Authorization", "Bearer " + current.accessToken()))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent());
 
             profile(current).andExpect(status().isUnauthorized());
             profile(other).andExpect(status().isUnauthorized());
@@ -198,7 +198,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
             Device mac = loginOn(MAC_CHROME_UA, null);
 
             mockMvc.perform(post("/auth/logout").header("Authorization", "Bearer " + phone.accessToken()))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNoContent());
 
             profile(phone).andExpect(status().isUnauthorized());
             refresh(phone.refreshToken()).andExpect(status().isUnauthorized());

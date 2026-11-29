@@ -4,9 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationScheduleGroupResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.medication.MedicationScheduleGroupService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,7 +21,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -51,9 +48,8 @@ public class MedicationScheduleGroupController {
     })
     @GetMapping
     public ResponseEntity<List<MedicationScheduleGroupResponse>> getGroups(
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         List<MedicationScheduleGroupResponse> groups = groupService.getGroups(memberId);
         return ResponseEntity.ok(groups);
     }
@@ -72,9 +68,8 @@ public class MedicationScheduleGroupController {
     public ResponseEntity<MedicationScheduleGroupResponse> getGroup(
             @Parameter(description = "그룹 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("group-id") Long groupId,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         MedicationScheduleGroupResponse group = groupService.getGroup(memberId, groupId);
         return ResponseEntity.ok(group);
     }
@@ -92,9 +87,8 @@ public class MedicationScheduleGroupController {
     @PostMapping
     public ResponseEntity<MedicationScheduleGroupResponse> createGroup(
             @Valid @RequestBody MedicationScheduleGroupCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         log.info("복약 그룹 생성 요청 - memberId: {}, name: {}", memberId, request.name());
 
         MedicationScheduleGroupResponse response = groupService.createGroup(memberId, request);
@@ -118,9 +112,8 @@ public class MedicationScheduleGroupController {
             @Parameter(description = "그룹 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("group-id") Long groupId,
             @Valid @RequestBody MedicationScheduleGroupUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         log.info("복약 그룹 수정 요청 - memberId: {}, groupId: {}", memberId, groupId);
 
         MedicationScheduleGroupResponse response = groupService.updateGroup(memberId, groupId, request);
@@ -139,20 +132,11 @@ public class MedicationScheduleGroupController {
     public ResponseEntity<Void> deleteGroup(
             @Parameter(description = "그룹 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("group-id") Long groupId,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        Long memberId = getAuthenticatedMemberId(userDetails);
         log.info("복약 그룹 삭제 요청 - memberId: {}, groupId: {}", memberId, groupId);
 
         groupService.deleteGroup(memberId, groupId);
         return ResponseEntity.noContent().build();
-    }
-
-    private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null
-                || userDetails.getMember().getMemberId() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        return userDetails.getMember().getMemberId();
     }
 }

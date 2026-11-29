@@ -10,8 +10,12 @@ public record MedicationScheduleUpdateRequest(
         @MaxGraphemes(value = 20, message = "{medicationSchedule.hospitalName.size}") String hospitalName,
         LocalDate prescriptionDate,
         @MaxGraphemes(value = 200, message = "{medicationSchedule.memo.size}") String memo,
-        @NotNull LocalDate startOfAd,
-        @NotNull @Min(1) Integer prescriptionDays,
+        /** 바꿀 때만 오늘(04:00 기준) 앞뒤 1년 안인지 본다 - 넘으면 400 INVALID_START_DATE (서비스 검증) */
+        @NotNull(message = "{medicationSchedule.startOfAd.notNull}") LocalDate startOfAd,
+        @NotNull(message = "{medicationSchedule.prescriptionDays.notNull}")
+        @Min(value = 1, message = "{medicationSchedule.prescriptionDays.range}")
+        @Max(value = 365, message = "{medicationSchedule.prescriptionDays.range}")
+        Integer prescriptionDays,
         @NotNull @Min(1) Integer perDay,
         @NotNull AlarmType alarmType
 ) {}

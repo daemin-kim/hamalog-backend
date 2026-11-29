@@ -14,6 +14,7 @@ import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
 import com.Hamalog.service.auth.LoginSessionService.IssuedSession;
 import com.Hamalog.service.auth.LoginSessionService.RotatedSession;
+import com.Hamalog.service.common.TransactionRunner;
 import com.Hamalog.service.security.LoginAttemptService;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
@@ -34,9 +35,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>모든 로그인 경로(이메일·카카오 앱·Apple·웹 OAuth2)는 로그인 세션(sid)을 만들고,
  * access token 의 sid 클레임과 refresh token 을 그 세션에 묶는다 ({@link LoginSessionService}).
+ *
+ * <p>클래스 기본 트랜잭션(readOnly)을 두지 않는다 — 이메일 로그인({@link #authenticateAndGenerateToken})은 트랜잭션 범위
+ * 없이 돌아야 하기 때문이다 (SUPPORTS·NOT_SUPPORTED 도 범위를 만들어 그 안의 조회가 커넥션을 끝까지 쥔다).
+ * DB 에 쓰는 메서드는 각자 {@code @Transactional} 을 붙인다.
  */
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class AuthenticationService {
@@ -55,6 +59,7 @@ public class AuthenticationService {
     private final SecurityContextUtils securityContextUtils;
     private final AccountRestoreTokenStore accountRestoreTokenStore;
     private final LoginAttemptService loginAttemptService;
+    private final TransactionRunner transactionRunner;
 
     /**
      * 사용자 인증 후 JWT 토큰을 생성합니다. 비밀번호가 틀리면 로그인 실패 기록을 남깁니다.
@@ -63,6 +68,12 @@ public class AuthenticationService {
      * 시도 1회를 원자적으로 예약하므로 동시 요청으로 한도를 넘겨 추측할 수 없다. 잠긴 동안은 비밀번호를 확인하지 않고
      * 429 LOGIN_TEMPORARILY_LOCKED. 없는 이메일도 같은 방식으로 센다.
      *
+     * <p>트랜잭션 없이 돈다 (어노테이션 없음, 클래스 기본값도 없음). 회원 조회는 짧게 끝나 커넥션을 바로 돌려주고
+     * (비밀번호 해시 비교 동안 커넥션을 쥐지 않음), 비밀번호가 틀리면 실패 기록이 자기 트랜잭션으로 바로 커밋된다 —
+     * 로그인은 실패해도 기록은 남는다. 성공하면 세션·토큰 발급만 쓰기 트랜잭션으로 연다.
+     * 예전에는 로그인 트랜잭션이 커넥션을 쥔 채 실패 기록이 REQUIRES_NEW 로 커넥션을 하나 더 잡아,
+     * 틀린 비밀번호 한 번에 풀 커넥션 두 개를 썼다 (풀이 마르면 로그인 전체가 503/500).
+     *
      * @param loginId 로그인 ID (이메일)
      * @param password 비밀번호
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간)
@@ -70,7 +81,6 @@ public class AuthenticationService {
      * @throws AccountDeletionScheduledException 403 — 비밀번호는 맞지만 탈퇴 유예 중 (details 에 restoreToken)
      * @throws com.Hamalog.exception.DetailedCustomException 429 LOGIN_TEMPORARILY_LOCKED (details.retryAfterMinutes)
      */
-    @Transactional(rollbackFor = {Exception.class})
     public LoginResponse authenticateAndGenerateToken(String loginId, String password) {
         long attempt = loginAttemptService.reserveAttempt(loginId);
         Authentication authentication;
@@ -79,7 +89,8 @@ public class AuthenticationService {
                     new UsernamePasswordAuthenticationToken(loginId, password)
             );
         } catch (BadCredentialsException e) {
-            // 따로 커밋된다 (REQUIRES_NEW). 없는 이메일은 기록하지 않는다.
+            // 로그인 트랜잭션이 없으니 실패 기록만 짧게 커밋된다 (커넥션 하나). 없는 이메일은 기록하지 않는다.
+            // (요청 밖에서 바깥 트랜잭션 안에 부르면 거기에 참여한다)
             loginHistoryService.recordLoginFailure(loginId, securityContextUtils.currentLoginClient(), "BAD_CREDENTIALS");
             loginAttemptService.recordFailure(loginId, attempt);
             throw e;
@@ -92,11 +103,13 @@ public class AuthenticationService {
         }
 
         loginAttemptService.recordSuccess(loginId);
-        Member member = memberRepository.findByLoginId(loginId)
-            .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
-
-        // JWT subject 는 인증된 주체 이름(= 저장된 loginId)을 쓴다
-        return issueLoginTokens(member, authentication.getName());
+        // 세션·refresh token 저장은 한 쓰기 트랜잭션으로. JWT subject 는 인증된 주체 이름(= 저장된 loginId)을 쓴다
+        String subject = authentication.getName();
+        return transactionRunner.write(() -> {
+            Member member = memberRepository.findByLoginId(loginId)
+                .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+            return issueLoginTokens(member, subject);
+        });
     }
 
     /**

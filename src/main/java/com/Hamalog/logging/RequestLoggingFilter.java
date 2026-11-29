@@ -72,7 +72,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
 
         Map<String, Object> requestParams = new HashMap<>(4);
         if (request.getQueryString() != null) {
-            requestParams.put("queryString", request.getQueryString());
+            requestParams.put("queryString", SensitiveDataMasker.maskQueryString(request.getQueryString()));
         }
         requestParams.put("headers", SensitiveDataMasker.maskHeaders(collectSafeHeaders(request)));
 

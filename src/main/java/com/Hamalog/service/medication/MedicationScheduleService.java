@@ -1,5 +1,6 @@
 package com.Hamalog.service.medication;
 
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
@@ -8,10 +9,12 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.exception.validation.InvalidInputException;
+import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,12 +29,16 @@ public class MedicationScheduleService {
 
     // 비즈니스 검증 상수
     private static final int MAX_PRESCRIPTION_DAYS = 365;
+    /** 복용 시작일은 오늘(04:00 기준 논리적 날짜) 기준 앞뒤 1년 안 - 처방일수 최대 365일이라 1년보다 먼 과거는 이미 끝난 일정 */
+    private static final int START_DATE_WINDOW_YEARS = 1;
     private static final int MAX_PER_DAY = 10;
     private static final int MIN_PAGE_SIZE = 1;
     private static final int MAX_PAGE_SIZE = 100;
 
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
+    private final com.Hamalog.repository.medication.MedicationRecordRepository medicationRecordRepository;
+    private final com.Hamalog.repository.sideEffect.SideEffectRecordRepository sideEffectRecordRepository;
     private final java.time.Clock clock;
     private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
     private final FileStorageService fileStorageService;
@@ -72,6 +79,20 @@ public class MedicationScheduleService {
                 .orElse(false);
     }
 
+    /**
+     * 스케줄이 이 회원 것인지 (없는 스케줄이면 false). 컨트롤러가 회원 ID(@CurrentMemberId)로 직접 확인할 때 쓴다
+     * (예: '기존 약에서 가져오기' 사진 복사 원본). {@link RequireResourceOwnership} 이 붙지 않아야 한다 (위와 같은 까닭).
+     */
+    @Transactional(readOnly = true)
+    public boolean isOwnedByMember(Long medicationScheduleId, Long memberId) {
+        if (medicationScheduleId == null || memberId == null) {
+            return false;
+        }
+        return medicationScheduleRepository.findById(medicationScheduleId)
+                .map(schedule -> memberId.equals(schedule.getMember().getMemberId()))
+                .orElse(false);
+    }
+
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
             paramName = "medicationScheduleId",
@@ -86,29 +107,26 @@ public class MedicationScheduleService {
                 .orElseThrow(MedicationScheduleNotFoundException::new);
     }
 
-    @Transactional(rollbackFor = {Exception.class})
-    public MedicationSchedule createMedicationSchedule(
-            MedicationScheduleCreateRequest medicationScheduleCreateRequest
-    ) {
-        return createMedicationSchedule(medicationScheduleCreateRequest, null);
-    }
-
     /**
-     * 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
+     * 회원의 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
+     *
+     * @param memberId 스케줄을 가질 회원 (요청이면 인증 주체 — 요청 본문의 옛 memberId 는 쓰지 않는다)
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule createMedicationSchedule(
+            Long memberId,
             MedicationScheduleCreateRequest medicationScheduleCreateRequest,
             String imagePath
     ) {
         // 입력값 검증
         validateMedicationScheduleRequest(medicationScheduleCreateRequest);
 
-        Member member = memberRepository.findById(medicationScheduleCreateRequest.memberId())
+        Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
 
         // 비즈니스 로직 검증
         validateDateRange(medicationScheduleCreateRequest.prescriptionDate(), medicationScheduleCreateRequest.startOfAd());
+        validateStartDateWindow(medicationScheduleCreateRequest.startOfAd());
         validatePrescriptionDays(medicationScheduleCreateRequest.prescriptionDays());
         validatePerDay(medicationScheduleCreateRequest.perDay());
 
@@ -154,6 +172,10 @@ public class MedicationScheduleService {
 
         // 비즈니스 로직 검증
         validateDateRange(medicationSchedule.prescriptionDate(), medicationSchedule.startOfAd());
+        // 시작일을 바꿀 때만 본다 - 1년 넘게 먹어 온 약의 이름·메모만 고칠 때 막지 않게
+        if (!medicationSchedule.startOfAd().equals(existingMedicationSchedule.getStartOfAd())) {
+            validateStartDateWindow(medicationSchedule.startOfAd());
+        }
         validatePrescriptionDays(medicationSchedule.prescriptionDays());
         validatePerDay(medicationSchedule.perDay());
 
@@ -206,8 +228,14 @@ public class MedicationScheduleService {
 
         String imagePath = medicationSchedule.getImagePath();
 
+        Long scheduleId = medicationScheduleId;
         // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
-        scheduleGroupLinkRepository.deleteByScheduleId(medicationSchedule.getMedicationScheduleId());
+        scheduleGroupLinkRepository.deleteByScheduleId(scheduleId);
+        // 복용 기록은 함께 지우고(확인 문구 '이 약의 복용 기록도 함께 지워져요'), 증상 기록은 연결만 끊는다.
+        // 운영 MySQL 은 FK 의 ON DELETE CASCADE / SET NULL 로 같은 결과지만, 로컬·테스트 스키마(Hibernate 생성)에는 없어
+        // 기록이 있는 약을 지우면 medication_time 삭제가 FK 위반 500 이었다 (QA 라운드 3).
+        medicationRecordRepository.deleteByScheduleIds(List.of(scheduleId));
+        sideEffectRecordRepository.unlinkMedicationSchedule(scheduleId);
         medicationScheduleRepository.delete(medicationSchedule);
         // 약 사진(개인 건강 정보)도 지운다. 삭제가 커밋된 뒤에 (롤백되면 사진은 그대로)
         fileStorageService.deleteAfterCommit(imagePath);
@@ -221,10 +249,6 @@ public class MedicationScheduleService {
     private void validateMedicationScheduleRequest(MedicationScheduleCreateRequest request) {
         if (request == null) {
             throw new InvalidInputException(ErrorCode.BAD_REQUEST);
-        }
-
-        if (request.memberId() == null || request.memberId() <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
         }
 
         if (request.name() == null || request.name().trim().isEmpty()) {
@@ -266,7 +290,19 @@ public class MedicationScheduleService {
     }
 
     /**
-     * 처방 일수 검증 - 1일 이상이어야 함
+     * 복용 시작일 검증 - 오늘(04:00 기준 논리적 날짜)부터 앞뒤 1년 안이어야 함 (오타로 2062년·1962년 등 잘못 저장 방지)
+     */
+    private void validateStartDateWindow(LocalDate startOfAd) {
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        if (startOfAd.isBefore(today.minusYears(START_DATE_WINDOW_YEARS))
+                || startOfAd.isAfter(today.plusYears(START_DATE_WINDOW_YEARS))) {
+            log.warn("Start date {} is outside {} year(s) of today {}", startOfAd, START_DATE_WINDOW_YEARS, today);
+            throw new InvalidInputException(ErrorCode.INVALID_START_DATE);
+        }
+    }
+
+    /**
+     * 처방 일수 검증 - 1~365일 (요청 DTO 의 @Min·@Max 와 같은 범위, 검증을 거치지 않은 호출 방어)
      */
     private void validatePrescriptionDays(Integer prescriptionDays) {
         if (prescriptionDays == null || prescriptionDays < 1) {
@@ -314,7 +350,9 @@ public class MedicationScheduleService {
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<MedicationSchedule> searchMedicationSchedules(
             Long memberId, String keyword, org.springframework.data.domain.Pageable pageable) {
-        log.info("복약 스케줄 검색 - memberId: {}, keyword: {}", memberId, keyword);
+        // 검색어(약 이름)는 건강 정보라 원문을 남기지 않는다
+        log.debug("복약 스케줄 검색 - memberId: {}, keyword: {}",
+                SensitiveDataMasker.maskUserId(memberId), SensitiveDataMasker.maskText(keyword));
 
         if (!memberRepository.existsById(memberId)) {
             throw new MemberNotFoundException();

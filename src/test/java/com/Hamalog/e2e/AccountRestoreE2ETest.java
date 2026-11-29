@@ -58,7 +58,7 @@ class AccountRestoreE2ETest extends BaseE2ETest {
     }
 
     private void requestDeletion() throws Exception {
-        mockMvc.perform(delete("/auth/account").header("Authorization", bearerToken())).andExpect(status().isOk());
+        mockMvc.perform(delete("/auth/account").header("Authorization", bearerToken())).andExpect(status().isNoContent());
     }
 
     @Test
@@ -185,7 +185,7 @@ class AccountRestoreE2ETest extends BaseE2ETest {
                 .content("{\"kakaoAccessToken\":\"kakao-token\"}")).andExpect(status().isOk()));
         mockMvc.perform(delete("/auth/account")
                         .header("Authorization", "Bearer " + first.get("access_token").asText()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
 
         String restoreToken = body(mockMvc.perform(post("/oauth2/kakao/token").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"kakaoAccessToken\":\"kakao-token\"}"))

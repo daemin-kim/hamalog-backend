@@ -6,7 +6,7 @@ import com.Hamalog.dto.medication.request.MedicationTimeUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationTimeResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.MedicationTimeService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,7 +23,6 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Medication Time API", description = "복약 알림 시간 관련 CRUD API")
@@ -51,8 +50,7 @@ public class MedicationTimeController {
     )
     public ResponseEntity<List<MedicationTimeResponse>> getMedicationTimes(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("schedule-id") Long scheduleId,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @PathVariable("schedule-id") Long scheduleId
     ) {
         List<MedicationTimeResponse> times = medicationTimeService.getMedicationTimes(scheduleId);
         return ResponseEntity.ok(times);
@@ -78,8 +76,7 @@ public class MedicationTimeController {
     public ResponseEntity<MedicationTimeResponse> createMedicationTime(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("schedule-id") Long scheduleId,
-            @Valid @RequestBody MedicationTimeCreateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @Valid @RequestBody MedicationTimeCreateRequest request
     ) {
         MedicationTimeResponse response = medicationTimeService.createMedicationTime(scheduleId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -103,9 +100,9 @@ public class MedicationTimeController {
             @Parameter(description = "알림 시간 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("time-id") Long timeId,
             @Valid @RequestBody MedicationTimeUpdateRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        validateTimeOwnership(timeId, userDetails);
+        validateTimeOwnership(timeId, memberId);
         MedicationTimeResponse response = medicationTimeService.updateMedicationTime(timeId, request);
         return ResponseEntity.ok(response);
     }
@@ -122,18 +119,14 @@ public class MedicationTimeController {
     public ResponseEntity<Void> deleteMedicationTime(
             @Parameter(description = "알림 시간 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("time-id") Long timeId,
-            @AuthenticationPrincipal CustomUserDetails userDetails
+            @CurrentMemberId Long memberId
     ) {
-        validateTimeOwnership(timeId, userDetails);
+        validateTimeOwnership(timeId, memberId);
         medicationTimeService.deleteMedicationTime(timeId);
         return ResponseEntity.noContent().build();
     }
 
-    private void validateTimeOwnership(Long timeId, CustomUserDetails userDetails) {
-        if (userDetails == null || userDetails.getMember() == null) {
-            throw new CustomException(ErrorCode.UNAUTHORIZED);
-        }
-        Long memberId = userDetails.getMember().getMemberId();
+    private void validateTimeOwnership(Long timeId, Long memberId) {
         if (!medicationTimeService.isOwnedByMember(timeId, memberId)) {
             throw new CustomException(ErrorCode.FORBIDDEN);
         }

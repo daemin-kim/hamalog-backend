@@ -56,9 +56,7 @@ public final class ReportFeedbackRules {
      */
     public enum Template {
         // 복약
-        MEDICATION_ALL_TAKEN("지난 {days}일 동안 예정된 {counted}번을 모두 먹었어요."),
-        MEDICATION_TAKEN("지난 {days}일 동안 예정된 {counted}번 중 {taken}번 먹었어요."),
-        MEDICATION_NOT_TAKEN("지난 {days}일 동안 먹었다고 기록한 약이 아직 없어요."),
+        // 횟수 문장('예정된 N번 중 M번 먹었어요')은 두지 않는다 - 종합 복약 카드에 같은 숫자 줄이 이미 있다 (UX, QA R3R-002)
         MEDICATION_RATE_UP("그 전 {days}일({prevRate}%)보다 먹은 비율이 늘었어요."),
         MEDICATION_RATE_DOWN("그 전 {days}일({prevRate}%)보다 먹은 비율이 줄었어요."),
         MEDICATION_BACKFILL_HINT("아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요."),
@@ -141,7 +139,7 @@ public final class ReportFeedbackRules {
     // ========== 복약 ==========
 
     /**
-     * 복약 문장
+     * 복약 문장 - 변화(그 전 기간 대비 먹은 비율) 또는 소급 기록 안내 중 하나. 횟수는 카드에 숫자 줄로 따로 있다.
      *
      * @param days         기간 일수
      * @param current      이번 기간 회차 집계
@@ -152,20 +150,11 @@ public final class ReportFeedbackRules {
         if (current.counted() == 0) {
             return List.of();
         }
-        Map<String, String> values = values("days", days, "counted", current.counted(), "taken", current.takenTotal());
+        Map<String, String> values = values("days", days);
         List<Feedback> feedback = new ArrayList<>();
 
-        if (current.takenTotal() == 0) {
-            feedback.add(feedback(Template.MEDICATION_NOT_TAKEN, values));
-            if (recentMissed > 0) {
-                feedback.add(feedback(Template.MEDICATION_BACKFILL_HINT, values));
-            }
-            return feedback;
-        }
-        feedback.add(feedback(current.takenTotal() == current.counted()
-                ? Template.MEDICATION_ALL_TAKEN : Template.MEDICATION_TAKEN, values));
-
-        if (previous.counted() > 0) {
+        // 변화 문장은 먹은 회차가 있을 때만 (0번이면 '비율이 줄었어요'는 의미가 없다)
+        if (current.takenTotal() > 0 && previous.counted() > 0) {
             int diff = (int) Math.round(current.rate() - previous.rate());
             if (Math.abs(diff) >= MEDICATION_RATE_CHANGE_THRESHOLD) {
                 // 차이를 '%'로 쓰면 실제로는 %p 라 부정확하다 → 그 전 기간 값을 괄호로 보여준다

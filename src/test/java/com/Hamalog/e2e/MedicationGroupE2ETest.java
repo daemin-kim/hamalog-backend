@@ -30,7 +30,7 @@ class MedicationGroupE2ETest extends BaseE2ETest {
     private long createSchedule(String name) throws Exception {
         String data = String.format("""
             {"memberId": %d, "name": "%s", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-            """, testMember.getMemberId(), name, LocalDate.now());
+            """, testMember.getMemberId(), name, TestClockConfig.NOW.toLocalDate());
         String body = mockMvc.perform(multipart("/medication-schedule")
                         .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
                         .header("Authorization", bearerToken()))

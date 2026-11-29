@@ -61,8 +61,8 @@ class MedicationScheduleCreateRequestTest {
 
     // MemberId validation tests
     @Test
-    @DisplayName("Should fail validation when memberId is null")
-    void validation_WithNullMemberId_ShouldFailValidation() {
+    @DisplayName("memberId 는 생략할 수 있다 (회원은 토큰으로 정함, 옛 앱 호환용 필드)")
+    void validation_WithNullMemberId_ShouldPass() {
         // given
         MedicationScheduleCreateRequest request = createValidRequestBuilder()
                 .memberId(null)
@@ -72,8 +72,7 @@ class MedicationScheduleCreateRequestTest {
         Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
 
         // then
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
-        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("memberId"));
+        assertThat(violations).isEmpty();
     }
 
     // Name validation tests
@@ -194,6 +193,29 @@ class MedicationScheduleCreateRequestTest {
         // then
         assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
         assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("prescriptionDays"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 366, 1000})
+    @DisplayName("처방일수가 1~365 밖이면 한국어 안내 문구로 실패 (앱 입력 한도와 같다)")
+    void validation_PrescriptionDaysOutOfRange_ShouldFailWithKoreanMessage(int days) {
+        MedicationScheduleCreateRequest request = createValidRequestBuilder().prescriptionDays(days).build();
+
+        Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
+
+        assertThat(violations).singleElement().satisfies(v -> {
+            assertThat(v.getPropertyPath().toString()).isEqualTo("prescriptionDays");
+            assertThat(v.getMessage()).isEqualTo("처방일수는 1~365일로 입력해 주세요.");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 365})
+    @DisplayName("처방일수 1·365 는 통과")
+    void validation_PrescriptionDaysAtBounds_ShouldPass(int days) {
+        MedicationScheduleCreateRequest request = createValidRequestBuilder().prescriptionDays(days).build();
+
+        assertThat(validator.validate(request)).isEmpty();
     }
 
     // PerDay validation tests

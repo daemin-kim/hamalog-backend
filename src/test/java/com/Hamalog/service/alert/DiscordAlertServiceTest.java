@@ -160,6 +160,16 @@ class DiscordAlertServiceTest {
         }
 
         @Test
+        @DisplayName("쿼리의 검색어(keyword)는 알림에 원문을 싣지 않는다 (약 이름 = 건강 정보)")
+        void masksSearchKeyword() {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/medication-schedule/search");
+            request.setQueryString("keyword=%ED%83%80%EC%9D%B4%EB%A0%88%EB%86%80&page=0");
+
+            org.assertj.core.api.Assertions.assertThat(AlertRequest.from(request).describe())
+                    .isEqualTo("GET /medication-schedule/search?keyword=***&page=0");
+        }
+
+        @Test
         @DisplayName("요청 정보가 없으면 N/A")
         void noRequest() {
             org.assertj.core.api.Assertions.assertThat(AlertRequest.from(null).describe()).isEqualTo("N/A");

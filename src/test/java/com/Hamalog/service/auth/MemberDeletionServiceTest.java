@@ -69,14 +69,13 @@ class MemberDeletionServiceTest {
         @DisplayName("회원 탈퇴 성공 - 모든 관련 데이터 삭제 및 이벤트 발행")
         void deleteMember_Success() {
             // given
-            String loginId = "test@example.com";
             String token = "valid-jwt-token";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(true);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             verify(authenticationService).blacklistToken(token);
@@ -91,14 +90,13 @@ class MemberDeletionServiceTest {
         @DisplayName("회원 탈퇴 실패 - 존재하지 않는 회원")
         void deleteMember_MemberNotFound_ThrowsException() {
             // given
-            String loginId = "nonexistent@example.com";
             String token = "valid-jwt-token";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(true);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.empty());
+            given(memberRepository.findById(999L)).willReturn(Optional.empty());
 
             // when & then
-            assertThatThrownBy(() -> memberDeletionService.deleteMember(loginId, token))
+            assertThatThrownBy(() -> memberDeletionService.deleteMember(999L, token))
                 .isInstanceOf(CustomException.class)
                 .hasMessage(ErrorCode.MEMBER_NOT_FOUND.getMessage());
 
@@ -110,14 +108,13 @@ class MemberDeletionServiceTest {
         @DisplayName("회원 탈퇴 성공 - null 토큰인 경우 블랙리스트 호출 안함")
         void deleteMember_NullToken_NotBlacklisted() {
             // given
-            String loginId = "test@example.com";
             String token = null;
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(false);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             verify(authenticationService, never()).blacklistToken(anyString());
@@ -130,14 +127,13 @@ class MemberDeletionServiceTest {
         @DisplayName("회원 탈퇴 성공 - 복약 스케줄이 없는 경우")
         void deleteMember_NoMedicationSchedules_Success() {
             // given
-            String loginId = "test@example.com";
             String token = "valid-jwt-token";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(true);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             verify(memberRepository, never()).delete(testMember);
@@ -148,14 +144,13 @@ class MemberDeletionServiceTest {
         @DisplayName("회원 탈퇴 성공 - 모든 관련 데이터가 순서대로 삭제된다")
         void deleteMember_DataDeletedInCorrectOrder() {
             // given
-            String loginId = "test@example.com";
             String token = "valid-jwt-token";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(true);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then - 삭제 순서 검증 대신 예약 상태 확인
             verify(authenticationService).blacklistToken(token);
@@ -172,14 +167,13 @@ class MemberDeletionServiceTest {
         @DisplayName("빈 토큰인 경우 블랙리스트 호출 안함")
         void deleteMember_BlankToken_NotBlacklisted() {
             // given
-            String loginId = "test@example.com";
             String token = "   ";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(false);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             verify(authenticationService, never()).blacklistToken(anyString());
@@ -189,14 +183,13 @@ class MemberDeletionServiceTest {
         @DisplayName("빈 문자열 토큰인 경우 블랙리스트 호출 안함")
         void deleteMember_EmptyToken_NotBlacklisted() {
             // given
-            String loginId = "test@example.com";
             String token = "";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(false);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             verify(authenticationService, never()).blacklistToken(anyString());
@@ -215,10 +208,10 @@ class MemberDeletionServiceTest {
             String token = "valid-jwt-token";
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(true);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             ArgumentCaptor<MemberDeletedEvent> eventCaptor = ArgumentCaptor.forClass(MemberDeletedEvent.class);
@@ -234,14 +227,13 @@ class MemberDeletionServiceTest {
         @DisplayName("토큰이 없어도 탈퇴 이벤트는 발행된다")
         void deleteMember_EventPublishedWithoutToken() {
             // given
-            String loginId = "test@example.com";
             String token = null;
 
             given(authenticationService.isValidTokenFormat(token)).willReturn(false);
-            given(memberRepository.findByLoginId(loginId)).willReturn(Optional.of(testMember));
+            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
 
             // when
-            memberDeletionService.deleteMember(loginId, token);
+            memberDeletionService.deleteMember(1L, token);
 
             // then
             ArgumentCaptor<MemberDeletedEvent> eventCaptor = ArgumentCaptor.forClass(MemberDeletedEvent.class);

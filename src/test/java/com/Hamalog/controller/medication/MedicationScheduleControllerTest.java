@@ -10,12 +10,14 @@ import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleUpdateRequest;
 import com.Hamalog.service.medication.MedicationScheduleService;
+import com.Hamalog.support.TestPrincipals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,8 +32,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -67,31 +67,17 @@ class MedicationScheduleControllerTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(medicationScheduleController)
-                .setCustomArgumentResolvers(new MockUserDetailsArgumentResolver(), new MockPageableArgumentResolver())
+                .setCustomArgumentResolvers(TestPrincipals.resolver(), new MockPageableArgumentResolver())
                 .setHandlerExceptionResolvers(new SimpleExceptionResolver())
                 .build();
         objectMapper = new ObjectMapper();
         objectMapper.findAndRegisterModules(); // Register JavaTimeModule for LocalDateTime
+        TestPrincipals.signIn(1L);
     }
 
-    /**
-     * Custom argument resolver for @AuthenticationPrincipal UserDetails parameters
-     */
-    private static class MockUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
-
-        @Override
-        public boolean supportsParameter(MethodParameter parameter) {
-            return parameter.hasParameterAnnotation(AuthenticationPrincipal.class) &&
-                   UserDetails.class.isAssignableFrom(parameter.getParameterType());
-        }
-
-        @Override
-        public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-                                    NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-            UserDetails mockUserDetails = mock(UserDetails.class);
-            lenient().when(mockUserDetails.getUsername()).thenReturn("testuser");
-            return mockUserDetails;
-        }
+    @AfterEach
+    void signOut() {
+        TestPrincipals.signOut();
     }
 
     /**
@@ -192,6 +178,105 @@ class MedicationScheduleControllerTest {
     }
 
     @Test
+    @DisplayName("새 경로 GET /medication-schedule: 토큰 회원의 목록, active 생략 = 전체")
+    void getMyMedicationSchedules_UsesPrincipal() throws Exception {
+        // given
+        MedicationSchedule schedule = createTestMedicationSchedule(1L);
+        Page<MedicationSchedule> page = new PageImpl<>(List.of(schedule), PageRequest.of(0, 20), 1);
+        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(1L), eq(null), any(Pageable.class)))
+                .thenReturn(page);
+
+        // when & then
+        mockMvc.perform(get("/medication-schedule"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.schedules.length()").value(1))
+                .andExpect(jsonPath("$.schedules[0].medicationScheduleId").value(1L));
+
+        verify(medicationScheduleService).getMedicationSchedulesWithFilter(eq(1L), eq(null), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("새 경로 GET /medication-schedule?active=false: 필터를 넘기고 페이지 크기는 100 으로 줄인다")
+    void getMyMedicationSchedules_FilterAndPageCap() throws Exception {
+        // given
+        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(1L), eq(false), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 100), 0));
+
+        // when & then
+        mockMvc.perform(get("/medication-schedule").param("active", "false").param("size", "500"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<Pageable> captor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(medicationScheduleService).getMedicationSchedulesWithFilter(eq(1L), eq(false), captor.capture());
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().getPageSize()).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("새 경로 GET /medication-schedule/search?keyword=: 토큰 회원의 검색")
+    void searchMyMedicationSchedules_UsesPrincipal() throws Exception {
+        // given
+        MedicationSchedule schedule = createTestMedicationSchedule(3L);
+        when(medicationScheduleService.searchMedicationSchedules(eq(1L), eq("타이레놀"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(schedule), PageRequest.of(0, 20), 1));
+
+        // when & then
+        mockMvc.perform(get("/medication-schedule/search").param("keyword", "타이레놀"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.schedules[0].medicationScheduleId").value(3L));
+    }
+
+    @Test
+    @DisplayName("옛 경로 /search/{member-id}·/filter/{member-id} 도 같은 서비스를 부른다 (별칭)")
+    void legacySearchAndFilterAliases() throws Exception {
+        // given
+        when(medicationScheduleService.searchMedicationSchedules(eq(1L), eq("비타민"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(1L), eq(true), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+        // when & then
+        mockMvc.perform(get("/medication-schedule/search/{member-id}", 1L).param("keyword", "비타민"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/medication-schedule/filter/{member-id}", 1L).param("active", "true"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("등록: data.memberId 를 생략해도 토큰 회원으로 만든다")
+    void createMedicationSchedule_WithoutMemberId_UsesPrincipal() throws Exception {
+        // given
+        MedicationScheduleCreateRequest request = new MedicationScheduleCreateRequest(
+                null, "Test Medication", null, null, null, java.time.LocalDate.of(2026, 11, 29), 7, 2,
+                com.Hamalog.domain.medication.AlarmType.SOUND);
+        MedicationSchedule created = createTestMedicationSchedule(9L);
+        when(medicationScheduleService.createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any()))
+                .thenReturn(created);
+
+        // when & then
+        mockMvc.perform(multipart("/medication-schedule")
+                        .part(createJsonPart("data", objectMapper.writeValueAsString(request))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.medicationScheduleId").value(9L));
+    }
+
+    @Test
+    @DisplayName("등록: data.memberId 가 토큰 회원과 다르면 서비스를 부르지 않는다 (403)")
+    void createMedicationSchedule_OtherMemberId_Rejected() throws Exception {
+        // given
+        MedicationScheduleCreateRequest request = new MedicationScheduleCreateRequest(
+                2L, "Test Medication", null, null, null, java.time.LocalDate.of(2026, 11, 29), 7, 2,
+                com.Hamalog.domain.medication.AlarmType.SOUND);
+
+        // when & then (이 테스트의 예외 리졸버는 CustomException 을 5xx 로 바꾼다 - 실제 403 은 E2E 에서 확인)
+        mockMvc.perform(multipart("/medication-schedule")
+                        .part(createJsonPart("data", objectMapper.writeValueAsString(request))))
+                .andExpect(status().is5xxServerError());
+
+        verifyNoInteractions(medicationScheduleService);
+        verifyNoInteractions(fileStorageService);
+    }
+
+    @Test
     @DisplayName("Should get medication schedule by ID successfully")
     void getMedicationScheduleById_ValidId_ShouldReturnSchedule() throws Exception {
         // given
@@ -217,7 +302,7 @@ class MedicationScheduleControllerTest {
         MedicationScheduleCreateRequest request = createTestCreateRequest();
         MedicationSchedule createdSchedule = createTestMedicationSchedule(1L);
 
-        when(medicationScheduleService.createMedicationSchedule(any(MedicationScheduleCreateRequest.class), any()))
+        when(medicationScheduleService.createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any()))
                 .thenReturn(createdSchedule);
 
         // when & then
@@ -228,7 +313,7 @@ class MedicationScheduleControllerTest {
                 .andExpect(jsonPath("$.medicationScheduleId").value(1L))
                 .andExpect(jsonPath("$.name").value("Test Medication"));
 
-        verify(medicationScheduleService).createMedicationSchedule(any(MedicationScheduleCreateRequest.class), any());
+        verify(medicationScheduleService).createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any());
     }
 
     @Test
@@ -247,7 +332,7 @@ class MedicationScheduleControllerTest {
         MockMultipartFile imageFile = new MockMultipartFile("image", "test.jpg", "image/jpeg", validJpegHeader);
 
         when(fileStorageService.save(any())).thenReturn("stored-image.jpg");
-        when(medicationScheduleService.createMedicationSchedule(any(MedicationScheduleCreateRequest.class), any()))
+        when(medicationScheduleService.createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any()))
                 .thenReturn(createdSchedule);
 
         // when & then
@@ -259,7 +344,7 @@ class MedicationScheduleControllerTest {
 
         // 업로드된 이미지는 저장 후 그 경로로 스케줄이 생성돼야 한다
         verify(fileStorageService).save(any());
-        verify(medicationScheduleService).createMedicationSchedule(any(MedicationScheduleCreateRequest.class), eq("stored-image.jpg"));
+        verify(medicationScheduleService).createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), eq("stored-image.jpg"));
     }
 
     @Test

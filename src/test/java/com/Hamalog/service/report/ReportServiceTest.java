@@ -130,7 +130,7 @@ class ReportServiceTest {
         SideEffectRecord earlyMorning = symptomRecord(31L, member, TODAY.minusDays(1).atTime(3, 59));
         SideEffectRecord morning = symptomRecord(32L, member, TODAY.minusDays(1).atTime(10, 0));
         when(sideEffectSideEffectRecordRepository.findWithRecordByMemberIdAndCreatedAtRange(
-                MEMBER_ID, TODAY.minusDays(6).atTime(4, 0), TODAY.plusDays(1).atTime(4, 0)))
+                MEMBER_ID, TODAY.minusDays(13).atTime(4, 0), TODAY.plusDays(1).atTime(4, 0)))
                 .thenReturn(List.of(
                         symptomItem(earlyMorning, headache, 2),
                         symptomItem(morning, headache, 3),
@@ -165,11 +165,10 @@ class ReportServiceTest {
         // 이전: 혈압약 7회 중 3회 + 비타민 4회(10~7일 전) = 11회 중 3회
         assertThat(medication.previousRate()).isEqualTo(27.3);
         assertThat(medication.recordDays()).isEqualTo(6);
+        assertThat(medication.previousRecordDays()).as("이전 기간 13~11일 전 혈압약 기록").isEqualTo(3);
         assertThat(medication.schedules()).extracting(ScheduleAdherence::name).containsExactly("비타민", "혈압약");
         assertThat(medication.schedules().get(1).rate()).isEqualTo(71.4);
-        assertThat(medication.feedback()).containsExactly(
-                "지난 7일 동안 예정된 11번 중 5번 먹었어요.",
-                "그 전 7일(27.3%)보다 먹은 비율이 늘었어요.");
+        assertThat(medication.feedback()).containsExactly("그 전 7일(27.3%)보다 먹은 비율이 늘었어요.");
 
         // 수면: 이번 기간 3일 (4일 전 420분, 2일 전 420분, 오늘 360분)
         ReportResponse.SleepReport sleep = report.sleep();
@@ -180,6 +179,7 @@ class ReportServiceTest {
         assertThat(sleep.records()).extracting(ReportResponse.SleepDay::date)
                 .containsExactly(TODAY.minusDays(4), TODAY.minusDays(2), TODAY);
         assertThat(sleep.previousAverageDurationMinutes()).isEqualTo(480);
+        assertThat(sleep.previousRecordDays()).isEqualTo(1);
         assertThat(sleep.feedback()).hasSize(1); // 이전 기간 기록 1일 → 변화 문장 없음
 
         // 증상: 그저께 2점, 어제 4점 → 기록 2일 (3일 미만 → 문장 없음)
@@ -195,6 +195,13 @@ class ReportServiceTest {
         assertThat(symptom.rising().from()).isEqualTo(TODAY.minusDays(2));
         assertThat(symptom.mainCategory().category()).isEqualTo(SideEffectCategory.PHYSICAL);
         assertThat(symptom.mainCategory().sectionTitle()).isEqualTo("신체 증상");
+        assertThat(symptom.categories()).singleElement().satisfies(share -> {
+            assertThat(share.category()).isEqualTo(SideEffectCategory.PHYSICAL);
+            assertThat(share.count()).isEqualTo(3);
+            assertThat(share.ratio()).isEqualTo(100.0);
+        });
+        assertThat(symptom.previousRecordDays()).isZero();
+        assertThat(symptom.previousAverageScore()).isNull();
         assertThat(symptom.top().get(0).name()).isEqualTo("두통");
         assertThat(symptom.top().get(0).count()).isEqualTo(2);
         assertThat(symptom.top().get(0).totalScore()).isEqualTo(5);
@@ -203,6 +210,7 @@ class ReportServiceTest {
         // 마음: 무기력 2 · 평온 1 → 이전 최다(슬픔)가 이번 최다에 없음
         ReportResponse.MoodReport mood = report.mood();
         assertThat(mood.recordDays()).isEqualTo(3);
+        assertThat(mood.previousRecordDays()).isEqualTo(3);
         assertThat(mood.distribution()).containsEntry(MoodType.LETHARGIC, 2).containsEntry(MoodType.SAD, 0);
         assertThat(mood.top()).extracting(ReportResponse.MoodRank::moodType)
                 .containsExactly(MoodType.LETHARGIC, MoodType.PEACEFUL);

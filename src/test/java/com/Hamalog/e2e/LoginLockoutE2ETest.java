@@ -91,7 +91,7 @@ class LoginLockoutE2ETest extends BaseE2ETest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPassword\":\"" + TEST_PASSWORD
                                 + "\",\"newPassword\":\"NewPass123!\",\"confirmPassword\":\"NewPass123!\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/member/profile").header("Authorization", "Bearer " + otherDevice.token()))
                 .andExpect(status().isUnauthorized());

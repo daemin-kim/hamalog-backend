@@ -54,7 +54,7 @@ public class AppleNotificationService {
             case AppleNotificationEvent.CONSENT_REVOKED -> signOutEverywhere(member);
             case AppleNotificationEvent.ACCOUNT_DELETE -> {
                 signOutEverywhere(member);
-                memberDeletionService.deleteMember(member.getLoginId(), null);
+                memberDeletionService.deleteMember(member.getMemberId(), null);
                 log.info("[APPLE_NOTIFICATION] Apple 계정 삭제로 탈퇴 예약 - loginId: {}",
                         SensitiveDataMasker.maskEmail(member.getLoginId()));
             }

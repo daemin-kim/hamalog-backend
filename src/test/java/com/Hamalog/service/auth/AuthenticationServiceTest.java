@@ -20,6 +20,8 @@ import com.Hamalog.security.LoginClient;
 import com.Hamalog.security.SecurityContextUtils;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
+import com.Hamalog.service.common.TestTransactions;
+import com.Hamalog.service.common.TransactionRunner;
 import com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -75,6 +78,9 @@ class AuthenticationServiceTest {
 
     @Mock
     private com.Hamalog.service.security.LoginAttemptService loginAttemptService;
+
+    @Spy
+    private TransactionRunner transactionRunner = TestTransactions.runner();
 
     @InjectMocks
     private AuthenticationService authenticationService;

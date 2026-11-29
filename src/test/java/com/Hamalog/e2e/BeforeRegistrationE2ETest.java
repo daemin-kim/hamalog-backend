@@ -21,7 +21,7 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    @DisplayName("12:00 등록 → 08:00 은 BEFORE_REGISTRATION, 20:00 만 기록하면 '오늘 약 기록' 미션 달성, 08:00 을 기록하면 집계에 들어간다")
+    @DisplayName("12:00 등록 → 08:00 은 BEFORE_REGISTRATION(순번·전체에는 포함), 20:00 만 기록하면 '오늘 약 기록' 미션 달성, 08:00 을 기록하면 복용률에 들어간다")
     void registeredAtNoon() throws Exception {
         loginAsTestMember();
         long scheduleId = createScheduleRegisteredNow(TODAY, 7, "항생제");
@@ -36,8 +36,10 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(morningDose.get("status").asText()).isEqualTo("BEFORE_REGISTRATION");
         assertThat(morningDose.get("beforeRegistration").asBoolean()).isTrue();
         assertThat(doseOf(daily, evening).get("beforeRegistration").asBoolean()).isFalse();
-        // 오늘 20:00 + 남은 6일 × 2회 (기록하지 않은 08:00 은 전체 회차에서 빠짐)
-        assertThat(morningDose.get("totalCount").asInt()).isEqualTo(13);
+        // '(n/전체)' 는 기록 여부와 무관 (D22): 7일 × 2회, 등록 전 08:00 도 과정의 1번째 회차 (QA-025·026)
+        assertThat(morningDose.get("totalCount").asInt()).isEqualTo(14);
+        assertThat(morningDose.get("doseIndex").asInt()).isEqualTo(1);
+        assertThat(doseOf(daily, evening).get("doseIndex").asInt()).as("순번이 겹치지 않는다").isEqualTo(2);
 
         // 기록해야 할 오늘 회차는 20:00 하나 → 기록하면 미션 달성 (08:00 은 기록하지 않아도 됨)
         String body = mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, evening, TODAY)
@@ -57,7 +59,7 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(after.at("/slots/0/doses/0/status").asText()).isEqualTo("SKIPPED");
         // 기록해도 '등록 전 회차' 표시는 남는다 - 앱이 기록을 지울 때 MISSED 가 아니라 BEFORE_REGISTRATION 으로 되돌리게
         assertThat(after.at("/slots/0/doses/0/beforeRegistration").asBoolean()).isTrue();
-        assertThat(after.at("/slots/0/doses/0/totalCount").asInt()).isEqualTo(14);
+        assertThat(after.at("/slots/0/doses/0/totalCount").asInt()).as("체크해도 전체 수는 그대로").isEqualTo(14);
 
         // 홈 캘린더·통계도 같은 계산 (오늘: 먹음 1 / 분모 2 = 50%)
         JsonNode calendar = getJson("/home/calendar?from={f}&to={t}", TODAY, TODAY);

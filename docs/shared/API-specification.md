@@ -847,7 +847,7 @@ formData.append('image', imageFile); // 선택
 | `TAKEN_LATE` | 복용 기록, `takenAt` > 예정 + 2시간 | 분모·분자 |
 | `SKIPPED` | "안 먹음" 기록 | 분모 |
 | `MISSED` | 기록 없이 예정 + 2시간 경과 (지난 날짜는 전부) | 분모 |
-| `BEFORE_REGISTRATION` | 기록 없음, 스케줄(또는 그 복용 시각)을 **등록하기 전**에 예정됐던 회차 (UX D44). 놓침이 아닌 중립 - 기록할 수 있고, 기록하면 위 상태(TAKEN·SKIPPED 등)가 된다. 시작일을 과거로 잡은 경우의 지난 회차도 같다 | **제외** (분모·`scheduled`·`totalCount`·놓침·'오늘 약 기록' 미션·홈 캘린더·통계·리포트 모두) |
+| `BEFORE_REGISTRATION` | 기록 없음, 스케줄(또는 그 복용 시각)을 **등록하기 전**에 예정됐던 회차 (UX D44). 놓침이 아닌 중립 - 기록할 수 있고, 기록하면 위 상태(TAKEN·SKIPPED 등)가 된다. 시작일을 과거로 잡은 경우의 지난 회차도 같다 | **제외** (복용률 분모·`scheduled`·놓침·'오늘 약 기록' 미션·홈 캘린더·통계·리포트). 단 `doseIndex`·`totalCount`('(n/전체)', D22 - 기록 여부와 무관)에는 **포함** |
 
 - **등록 전 회차 (D44)**: 등록 시각 = 스케줄 등록 시각과 그 복용 시각이 생긴 시각(나중에 추가·변경한 시각) 중 늦은 쪽. 예) 밤 21:20 에 등록하면 그날 09:00·13:00 은 `BEFORE_REGISTRATION`, 22:00 은 `UPCOMING`. 등록 시각을 모르는 예전 데이터는 적용일(`effectiveFrom`) 규칙만 쓴다.
 - 경계값: 정확히 예정 + 2시간은 아직 `DUE`, 그 시각의 복용은 `TAKEN`. 2시간은 서버 설정값 `hamalog.medication.dose-grace-period` (기본 `2h`).
@@ -913,7 +913,7 @@ formData.append('image', imageFile); // 선택
 | `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
 | `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지). 위 포함 대상 회차의 복용 기록만 센다 (복용을 끝낸 뒤로 미리 기록해 둔 회차 등은 빠짐) → 항상 `takenCount ≤ totalCount` |
 | `doseIndex` | 이 회차의 순번 (1부터, 기록과 무관). `totalCount` 의 회차들을 예정 일시 순(04:00 전 시각은 하루의 마지막)으로 셈. 홈 `(doseIndex/totalCount)` |
-| `totalCount` | 처방 전체 회차 수 = 복약 기간에 **실제로 있는(있을) 회차 수**. 나중에 추가한 시각은 추가한 날부터, 삭제·변경 전 시각은 그 전까지, 복용을 끝냈으면 끝낸 시각 전까지 (예전: 처방 일수 × 현재 시각 수 - 시각을 바꾸면 지난 기록이 `takenCount` 에 남아 `n/전체` 가 맞지 않았음) |
+| `totalCount` | 처방 전체 회차 수 = 복약 기간에 **실제로 있는(있을) 회차 수** (기록 여부와 무관 - 등록 전 회차도 포함, D22). 나중에 추가한 시각은 추가한 날부터, 삭제·변경 전 시각은 그 전까지, 복용을 끝냈으면 끝낸 시각 전까지 (예전: 처방 일수 × 현재 시각 수 - 시각을 바꾸면 지난 기록이 `takenCount` 에 남아 `n/전체` 가 맞지 않았음) |
 | `group` | 약이 속한 복약 그룹 `{groupId, name, color}` (홈 약 줄의 색 점·그룹 이름), 그룹이 없으면 `null`. `color` 는 팔레트 키 소문자. PUT·batch 응답의 회차에도 있다 |
 
 **회차 기록 요청** (`PUT /medication-doses/101/2/2026-11-29`)

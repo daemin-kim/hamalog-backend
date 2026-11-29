@@ -48,11 +48,11 @@ public record DoseResponse(
         @Schema(description = "이 스케줄의 누적 복용 횟수 (회차가 있는 기록만, ≤ totalCount)", example = "12")
         long takenCount,
 
-        @Schema(description = "이 회차의 순번 (1부터 — 홈 '(doseIndex/totalCount)'). 기록하지 않은 등록 전 회차는 다음 회차와 같은 값",
+        @Schema(description = "이 회차의 순번 (1부터 — 홈 '(doseIndex/totalCount)', 기록 여부와 무관 - 등록 전 회차 포함, UX D22)",
                 example = "13")
         int doseIndex,
 
-        @Schema(description = "처방 전체 회차 수 (복약 기간의 실제 회차, 기록하지 않은 등록 전 회차 제외)", example = "28")
+        @Schema(description = "처방 전체 회차 수 (복약 기간의 실제 회차, 기록 여부와 무관 - 등록 전 회차 포함, UX D22)", example = "28")
         int totalCount,
 
         @Schema(description = "약이 속한 복약 그룹 (없으면 null)", nullable = true)

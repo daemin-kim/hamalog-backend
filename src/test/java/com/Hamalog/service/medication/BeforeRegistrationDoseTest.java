@@ -100,7 +100,7 @@ class BeforeRegistrationDoseTest {
     class RegisteredAtNight {
 
         @Test
-        @DisplayName("09:00·13:00 은 BEFORE_REGISTRATION (놓침 아님), 분모·놓침·전체 회차에서 빠진다")
+        @DisplayName("09:00·13:00 은 BEFORE_REGISTRATION (놓침 아님), 분모·놓침에서 빠지고 순번·전체 회차에는 들어간다 (D22)")
         void beforeRegistrationExcluded() {
             DailyDoseResponse response = daily(List.of());
 
@@ -112,13 +112,13 @@ class BeforeRegistrationDoseTest {
             assertThat(response.summary().missed()).isZero();
             assertThat(response.summary().beforeRegistration()).isEqualTo(2);
             assertThat(response.summary().rate()).isEqualTo(0.0);
-            // 오늘 22:00 + 남은 6일 × 3회
-            assertThat(doses(response)).allSatisfy(dose -> assertThat(dose.totalCount()).isEqualTo(19));
-            assertThat(doses(response).get(2).doseIndex()).isEqualTo(1);
+            // '(n/전체)' 는 기록 여부와 무관 (D22): 7일 × 3회, 순번은 09:00·13:00·22:00 = 1·2·3 (QA-025·026)
+            assertThat(doses(response)).allSatisfy(dose -> assertThat(dose.totalCount()).isEqualTo(21));
+            assertThat(doses(response)).extracting(DoseResponse::doseIndex).containsExactly(1, 2, 3);
         }
 
         @Test
-        @DisplayName("등록 전 회차도 기록할 수 있고, 기록하면 평소처럼 센다 (상태·분모·전체 회차·누적 복용)")
+        @DisplayName("등록 전 회차도 기록할 수 있고, 기록하면 평소처럼 센다 (상태·분모·누적 복용, 전체 회차는 그대로)")
         void recordedBeforeRegistrationCounts() {
             MedicationRecord taken = record(501L, schedule, nine, TODAY, true, NOW);
 
@@ -127,7 +127,7 @@ class BeforeRegistrationDoseTest {
             DoseResponse nineDose = doses(response).get(0);
             assertThat(nineDose.status()).isEqualTo(DoseStatus.TAKEN_LATE);
             assertThat(nineDose.takenCount()).isEqualTo(1);
-            assertThat(nineDose.totalCount()).isEqualTo(20);
+            assertThat(nineDose.totalCount()).isEqualTo(21);
             assertThat(nineDose.doseIndex()).isEqualTo(1);
             assertThat(response.summary().scheduled()).isEqualTo(2);
             assertThat(response.summary().taken()).isEqualTo(1);
@@ -150,11 +150,11 @@ class BeforeRegistrationDoseTest {
             assertThat(past.isBeforeRegistration(morning, TODAY.minusDays(3))).isTrue();
             assertThat(past.isBeforeRegistration(morning, TODAY)).isTrue();
             assertThat(past.isBeforeRegistration(morning, TODAY.plusDays(1))).isFalse();
-            // 10일 × 1회 중 등록 후 회차 6개 (내일부터)
-            assertThat(ScheduleDoseProgress.of(past, List.of()).totalCount()).isEqualTo(6);
+            // 전체 회차는 기록·등록 시각과 무관하게 10일 × 1회 (D22), 시각을 찾을 수 없는 기록은 누적 복용에서 무시
+            assertThat(ScheduleDoseProgress.of(past, List.of()).totalCount()).isEqualTo(10);
             assertThat(ScheduleDoseProgress.of(past, List.of(
-                    new ScheduleDoseProgress.RecordedDose(null, TODAY.minusDays(1), true))).totalCount())
-                    .as("시각을 찾을 수 없는 기록은 무시").isEqualTo(6);
+                    new ScheduleDoseProgress.RecordedDose(null, TODAY.minusDays(1), true))).takenCount())
+                    .as("시각을 찾을 수 없는 기록은 무시").isZero();
         }
 
         @Test

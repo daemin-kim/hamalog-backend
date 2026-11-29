@@ -3,6 +3,8 @@ package com.Hamalog.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.Hamalog.HamalogApplication;
+import com.Hamalog.domain.hama.AvatarSlot;
+import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.service.auth.MemberDataPurgeService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -124,15 +126,18 @@ class MySqlMigrationVerificationTest {
             // 시드 + 기동 시 시더(SideEffectMasterDataInitializer, HamaCatalogInitializer)
             assertThat(count(jdbc, "SELECT COUNT(*) FROM side_effect WHERE type = 'SYSTEM'"))
                     .isEqualTo(SystemSideEffect.values().length);
-            assertThat(count(jdbc, "SELECT COUNT(*) FROM avatar_item")).isEqualTo(24);
-            assertThat(count(jdbc, "SELECT COUNT(*) FROM mission_definition")).isEqualTo(3);
+            // 아이템 수는 items.json 에 따라 바뀌므로 슬롯마다 기본 아이템이 하나씩 있는지만 본다
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM avatar_item")).isPositive();
+            assertThat(count(jdbc, "SELECT COUNT(DISTINCT slot) FROM avatar_item WHERE is_default = TRUE"))
+                    .isEqualTo(AvatarSlot.values().length);
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM mission_definition")).isEqualTo(MissionCode.values().length);
 
             int httpPort = ((WebServerApplicationContext) ctx).getWebServer().getPort();
             HttpResponse<String> health = send(httpPort, "GET", "/actuator/health", null, null);
             assertThat(health.statusCode()).isEqualTo(200);
             assertThat(health.body()).contains("\"status\":\"UP\"");
 
-            long memberId = smokeFlow(httpPort);
+            long memberId = smokeFlow(httpPort, ctx.getEnvironment().getRequiredProperty("hamalog.terms.version"));
             assertThat(ctx.getBean(MemberDataPurgeService.class).purge(memberId)).isTrue();
             assertThat(count(jdbc, "SELECT COUNT(*) FROM member WHERE member_id = " + memberId)).isZero();
         }
@@ -186,10 +191,9 @@ class MySqlMigrationVerificationTest {
 
     // ===== 가입 → 로그인 → 기록 몇 개 (prod 필터: 봇 차단·CSRF·레이트 리밋 통과 포함) =====
 
-    private long smokeFlow(int httpPort) throws Exception {
+    private long smokeFlow(int httpPort, String termsVersion) throws Exception {
         String loginId = "verify-" + System.nanoTime() + "@hamalog.test";
         String password = "Hamalog123!";
-        String termsVersion = System.getProperty("verify.terms.version", "v2");
         String signup = """
                 {"loginId":"%s","password":"%s","name":"검증","nickName":"검증하마","phoneNumber":"01012345678",
                  "birth":"1990-01-01",

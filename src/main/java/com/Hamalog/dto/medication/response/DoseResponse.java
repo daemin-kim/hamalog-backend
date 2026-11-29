@@ -35,6 +35,10 @@ public record DoseResponse(
         @Schema(description = "회차 상태 (서버 계산)", example = "TAKEN")
         DoseStatus status,
 
+        @Schema(description = "등록하기 전에 예정됐던 회차인지 (D44, 기록 여부와 무관). "
+                + "true 인데 기록이 없으면 status 는 BEFORE_REGISTRATION — 기록을 지우면 이 상태로 돌아간다", example = "false")
+        boolean beforeRegistration,
+
         @Schema(description = "복약 기록 ID (기록 없으면 null)", example = "503", nullable = true)
         Long recordId,
 
@@ -75,6 +79,7 @@ public record DoseResponse(
                 schedule.hasImage(),
                 dose.plannedAt(),
                 dose.status(),
+                schedule.isBeforeRegistration(dose.time(), dose.date()),
                 record != null ? record.getMedicationRecordId() : null,
                 record != null && dose.status().isTaken() ? record.getRealTakeTime() : null,
                 counts.takenCount(),
@@ -89,7 +94,8 @@ public record DoseResponse(
      * 기록 응답: 지급된 미션 보상을 붙인다
      */
     public DoseResponse withRewards(List<MissionRewardResponse> rewards) {
-        return new DoseResponse(scheduleId, timeId, name, memo, hasImage, plannedAt, status, recordId, takenAt,
+        return new DoseResponse(scheduleId, timeId, name, memo, hasImage, plannedAt, status, beforeRegistration, recordId,
+                takenAt,
                 takenCount, doseIndex, totalCount, group, List.copyOf(rewards));
     }
 }

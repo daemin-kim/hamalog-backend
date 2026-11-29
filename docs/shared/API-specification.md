@@ -795,7 +795,7 @@ formData.append('image', imageFile); // 선택
       "doses": [
         {
           "scheduleId": 102, "timeId": 21, "name": "비타민", "memo": null, "hasImage": false,
-          "plannedAt": "2026-11-29T09:00:00", "status": "MISSED",
+          "plannedAt": "2026-11-29T09:00:00", "status": "MISSED", "beforeRegistration": false,
           "recordId": null, "takenAt": null, "takenCount": 9, "doseIndex": 10, "totalCount": 90,
           "group": { "groupId": 7, "name": "영양제", "color": "green" }
         },
@@ -839,6 +839,7 @@ formData.append('image', imageFile); // 선택
 | `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
 | `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |
 | `plannedAt` | 예정 일시 (04:00 이전 시각은 다음 날짜) |
+| `beforeRegistration` | 등록하기 전에 예정됐던 회차인지 (D44, **기록 여부와 무관**). `true` 이고 기록이 없으면 `status` 는 `BEFORE_REGISTRATION` - 기록을 지우면(취소) 이 상태로 돌아가므로, 앱이 낙관적 갱신할 때 MISSED 대신 이 값을 쓴다 |
 | `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
 | `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지). 위 포함 대상 회차의 복용 기록만 센다 (복용을 끝낸 뒤로 미리 기록해 둔 회차 등은 빠짐) → 항상 `takenCount ≤ totalCount` |
 | `doseIndex` | 이 회차의 순번 (1부터, 기록과 무관). `totalCount` 의 회차들을 예정 일시 순(04:00 전 시각은 하루의 마지막)으로 셈. 홈 `(doseIndex/totalCount)` |

@@ -34,6 +34,8 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(daily.at("/summary/beforeRegistration").asInt()).isEqualTo(1);
         JsonNode morningDose = daily.at("/slots/0/doses/0");
         assertThat(morningDose.get("status").asText()).isEqualTo("BEFORE_REGISTRATION");
+        assertThat(morningDose.get("beforeRegistration").asBoolean()).isTrue();
+        assertThat(doseOf(daily, evening).get("beforeRegistration").asBoolean()).isFalse();
         // 오늘 20:00 + 남은 6일 × 2회 (기록하지 않은 08:00 은 전체 회차에서 빠짐)
         assertThat(morningDose.get("totalCount").asInt()).isEqualTo(13);
 
@@ -53,10 +55,23 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(after.at("/summary/skipped").asInt()).isEqualTo(1);
         assertThat(after.at("/summary/beforeRegistration").asInt()).isZero();
         assertThat(after.at("/slots/0/doses/0/status").asText()).isEqualTo("SKIPPED");
+        // 기록해도 '등록 전 회차' 표시는 남는다 - 앱이 기록을 지울 때 MISSED 가 아니라 BEFORE_REGISTRATION 으로 되돌리게
+        assertThat(after.at("/slots/0/doses/0/beforeRegistration").asBoolean()).isTrue();
         assertThat(after.at("/slots/0/doses/0/totalCount").asInt()).isEqualTo(14);
 
         // 홈 캘린더·통계도 같은 계산 (오늘: 먹음 1 / 분모 2 = 50%)
         JsonNode calendar = getJson("/home/calendar?from={f}&to={t}", TODAY, TODAY);
         assertThat(calendar.at("/days/0/doseRate").asDouble()).isEqualTo(50.0);
+    }
+
+    private static JsonNode doseOf(JsonNode daily, long timeId) {
+        for (JsonNode slot : daily.get("slots")) {
+            for (JsonNode dose : slot.get("doses")) {
+                if (dose.get("timeId").asLong() == timeId) {
+                    return dose;
+                }
+            }
+        }
+        throw new AssertionError("timeId " + timeId + " 회차가 없음");
     }
 }

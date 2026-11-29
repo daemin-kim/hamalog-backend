@@ -86,7 +86,6 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(medication.get("previousRate").isNull()).isTrue();
             assertThat(medication.get("schedules").get(0).get("scheduleId").asLong()).isEqualTo(scheduleId);
             assertThat(texts(medication.get("feedback"))).containsExactly(
-                    "지난 7일 동안 예정된 7번 중 5번 먹었어요.",
                     "아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요.");
 
             // 수면: 평균 440분, 취침 23:00·00:00·23:30 → 23:30, 기상 07:00·07:00·06:30 → 06:50

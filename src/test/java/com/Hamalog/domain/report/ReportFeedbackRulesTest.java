@@ -52,12 +52,9 @@ class ReportFeedbackRulesTest {
         }
 
         @Test
-        @DisplayName("모두 먹음: ALL_TAKEN 한 문장")
-        void allTaken() {
-            List<Feedback> feedback = ReportFeedbackRules.medication(7, tally(14, 0, 0), DoseTally.EMPTY, 0);
-
-            assertThat(templates(feedback)).containsExactly(Template.MEDICATION_ALL_TAKEN);
-            assertThat(texts(feedback)).containsExactly("지난 7일 동안 예정된 14번을 모두 먹었어요.");
+        @DisplayName("횟수 문장은 없다 (카드에 숫자 줄이 있음, QA R3R-002): 모두 먹고 비교할 기간이 없으면 문장 없음")
+        void noCountSentence() {
+            assertThat(ReportFeedbackRules.medication(7, tally(14, 0, 0), DoseTally.EMPTY, 0)).isEmpty();
         }
 
         @Test
@@ -68,10 +65,8 @@ class ReportFeedbackRulesTest {
 
             List<Feedback> feedback = ReportFeedbackRules.medication(7, current, previous, 2);
 
-            assertThat(templates(feedback)).containsExactly(Template.MEDICATION_TAKEN, Template.MEDICATION_RATE_UP);
-            assertThat(texts(feedback)).containsExactly(
-                    "지난 7일 동안 예정된 20번 중 17번 먹었어요.",
-                    "그 전 7일(70%)보다 먹은 비율이 늘었어요.");
+            assertThat(templates(feedback)).containsExactly(Template.MEDICATION_RATE_UP);
+            assertThat(texts(feedback)).containsExactly("그 전 7일(70%)보다 먹은 비율이 늘었어요.");
         }
 
         @Test
@@ -79,9 +74,7 @@ class ReportFeedbackRulesTest {
         void rateDown() {
             List<Feedback> feedback = ReportFeedbackRules.medication(30, tally(6, 2, 2), tally(9, 0, 1), 0);
 
-            assertThat(texts(feedback)).containsExactly(
-                    "지난 30일 동안 예정된 10번 중 6번 먹었어요.",
-                    "그 전 30일(90%)보다 먹은 비율이 줄었어요.");
+            assertThat(texts(feedback)).containsExactly("그 전 30일(90%)보다 먹은 비율이 줄었어요.");
         }
 
         @Test
@@ -91,10 +84,9 @@ class ReportFeedbackRulesTest {
             DoseTally previous = tally(85, 0, 15); // 85.0 → 차이 5
 
             assertThat(templates(ReportFeedbackRules.medication(7, current, previous, 1)))
-                    .containsExactly(Template.MEDICATION_TAKEN, Template.MEDICATION_BACKFILL_HINT);
-            assertThat(templates(ReportFeedbackRules.medication(7, current, previous, 0)))
-                    .containsExactly(Template.MEDICATION_TAKEN);
-            assertThat(texts(ReportFeedbackRules.medication(7, current, DoseTally.EMPTY, 1)).get(1))
+                    .containsExactly(Template.MEDICATION_BACKFILL_HINT);
+            assertThat(ReportFeedbackRules.medication(7, current, previous, 0)).isEmpty();
+            assertThat(texts(ReportFeedbackRules.medication(7, current, DoseTally.EMPTY, 1)).get(0))
                     .isEqualTo("아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요.");
         }
 
@@ -108,20 +100,16 @@ class ReportFeedbackRulesTest {
                     .contains(Template.MEDICATION_RATE_UP);
             // 60.0 - 50.6 = 9.4 → 9
             DoseTally fiftyPointSix = tally(506, 0, 494);
-            assertThat(templates(ReportFeedbackRules.medication(7, sixtyPercent, fiftyPointSix, 0)))
-                    .containsExactly(Template.MEDICATION_TAKEN);
+            assertThat(ReportFeedbackRules.medication(7, sixtyPercent, fiftyPointSix, 0)).isEmpty();
         }
 
         @Test
-        @DisplayName("먹음 0: NOT_TAKEN (비율 변화는 말하지 않고, 소급 가능하면 BACKFILL_HINT)")
+        @DisplayName("먹음 0: 비율 변화는 말하지 않고, 소급 가능하면 BACKFILL_HINT 만")
         void notTaken() {
             List<Feedback> feedback = ReportFeedbackRules.medication(7, tally(0, 3, 4), tally(10, 0, 0), 4);
 
-            assertThat(templates(feedback))
-                    .containsExactly(Template.MEDICATION_NOT_TAKEN, Template.MEDICATION_BACKFILL_HINT);
-            assertThat(texts(feedback).get(0)).isEqualTo("지난 7일 동안 먹었다고 기록한 약이 아직 없어요.");
-            assertThat(templates(ReportFeedbackRules.medication(7, tally(0, 3, 0), DoseTally.EMPTY, 0)))
-                    .containsExactly(Template.MEDICATION_NOT_TAKEN);
+            assertThat(templates(feedback)).containsExactly(Template.MEDICATION_BACKFILL_HINT);
+            assertThat(ReportFeedbackRules.medication(7, tally(0, 3, 0), DoseTally.EMPTY, 0)).isEmpty();
         }
     }
 

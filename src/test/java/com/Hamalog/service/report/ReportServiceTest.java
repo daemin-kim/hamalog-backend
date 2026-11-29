@@ -168,9 +168,7 @@ class ReportServiceTest {
         assertThat(medication.previousRecordDays()).as("이전 기간 13~11일 전 혈압약 기록").isEqualTo(3);
         assertThat(medication.schedules()).extracting(ScheduleAdherence::name).containsExactly("비타민", "혈압약");
         assertThat(medication.schedules().get(1).rate()).isEqualTo(71.4);
-        assertThat(medication.feedback()).containsExactly(
-                "지난 7일 동안 예정된 11번 중 5번 먹었어요.",
-                "그 전 7일(27.3%)보다 먹은 비율이 늘었어요.");
+        assertThat(medication.feedback()).containsExactly("그 전 7일(27.3%)보다 먹은 비율이 늘었어요.");
 
         // 수면: 이번 기간 3일 (4일 전 420분, 2일 전 420분, 오늘 360분)
         ReportResponse.SleepReport sleep = report.sleep();

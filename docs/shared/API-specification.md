@@ -1393,6 +1393,7 @@ formData.append('image', imageFile); // 선택
   "mood": {
     "recordDays": 4,
     "hasEnoughData": true,
+    "leaders": ["PEACEFUL", "LETHARGIC"], "evenlyDistributed": false,
     "distribution": { "HAPPY": 0, "EXCITED": 0, "PEACEFUL": 2, "ANXIOUS": 0, "LETHARGIC": 2, "ANGRY": 0, "SAD": 0 },
     "top": [
       { "moodType": "PEACEFUL", "days": 2, "lastDate": "2026-11-29" },
@@ -1451,7 +1452,7 @@ formData.append('image', imageFile); // 선택
 | `peak` | 하루 점수가 가장 높은 날 (같으면 최근) — "최고 점수" 라벨 |
 | `rising` | `peak` 까지 하루 점수가 날마다 높아진 구간 (전날 점수 > 0, 2일 이상). 없으면 `null` |
 | `mainCategory` | 가장 많이 기록된 증상 그룹 ("주로 ○○ 증상이 있어요"). 기록 횟수 → 점수 합 → 그룹 순서. 직접 입력 증상은 제외 |
-| `top` | 점수 합이 높은 증상 최대 5개 (점수 합 → 횟수 → 최근 기록 → 이름 순). `count` = 기록한 횟수 |
+| `top` | 자주 기록한 증상 최대 5개 (횟수 → 점수 합 → 최근 기록 → 이름 순). `count` = 기록한 횟수 |
 | `daily` | **기간의 모든 날짜** (기록 없는 날 `score: 0`, `items: []`). `items` 는 그날 증상(같은 증상은 가장 높은 심각도 하나, 심각도 높은 순) — 점 탭 말풍선용 |
 
 **마음 (`mood`)**
@@ -1459,7 +1460,9 @@ formData.append('image', imageFile); // 선택
 | **필드** | **설명** |
 | --- | --- |
 | `distribution` | 기분 7가지 모두의 일수 |
-| `top` | 주요 감정 최대 3개 (일수 많은 순 → 같으면 최근 기록 우선) |
+| `top` | 주요 기분 최대 3개 (일수 많은 순 → 같으면 최근 기록 우선) |
+| `leaders` | 1위 기분 (동률이면 모두, 최근 기록 순) — 종합 카드 얼굴 표시용 |
+| `evenlyDistributed` | 1위가 1일뿐이거나 4개 이상 동률이면 true — 이름 대신 '여러 기분이 고르게' 표시 (문장과 같은 판정) |
 | `daily` | 기록한 날의 기분 (날짜 오름차순) — 요일 그리드용, 빈 날은 회색 점 |
 
 **하마씨의 리포트 문장 규칙 (D15 규칙 기반, 서버 `ReportFeedbackRules`, 문구 정본 = ux/writing.md 4-11)**

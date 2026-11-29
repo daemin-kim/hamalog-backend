@@ -12,13 +12,15 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.notification.NotificationSettingsRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 알림 설정 서비스
+ *
+ * 알림 발송은 앱의 기기 로컬 알림이 맡고, 서버는 회원의 여러 기기가 같은 설정을 쓰도록 값만 저장한다.
+ *
+ * @see NotificationSettings
  */
 @Service
 @RequiredArgsConstructor
@@ -32,72 +34,58 @@ public class NotificationSettingsService {
 
     /**
      * 알림 설정 조회
-     * 설정이 없으면 기본값으로 생성하여 반환
+     * 설정이 없으면 기본값으로 만들어 저장한 뒤 반환한다 (저장이 있어 쓰기 트랜잭션).
+     *
+     * @throws CustomException 회원이 없는 경우 (MEMBER_NOT_FOUND)
      */
-    @Cacheable(value = "notificationSettings", key = "#memberId")
+    @Transactional(rollbackFor = {Exception.class})
     public NotificationSettingsResponse getSettings(Long memberId) {
-        NotificationSettings settings = notificationSettingsRepository.findByMember_MemberId(memberId)
-                .orElseGet(() -> createDefaultSettings(memberId));
-
-        return NotificationSettingsResponse.from(settings);
+        return NotificationSettingsResponse.from(findOrCreateSettings(memberId));
     }
 
     /**
-     * 기본 알림 설정 생성
+     * 알림 설정 부분 수정 — 요청에서 null 인 항목은 그대로 둔다.
+     *
+     * @throws CustomException 회원이 없는 경우 (MEMBER_NOT_FOUND)
      */
     @Transactional(rollbackFor = {Exception.class})
-    public NotificationSettings createDefaultSettings(Long memberId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
-
-        NotificationSettings settings = new NotificationSettings(member);
-        return notificationSettingsRepository.save(settings);
-    }
-
-    /**
-     * 알림 설정 수정
-     */
-    @Transactional(rollbackFor = {Exception.class})
-    @CacheEvict(value = "notificationSettings", key = "#memberId")
     public NotificationSettingsResponse updateSettings(Long memberId, NotificationSettingsUpdateRequest request) {
         // 1. 설정 조회 또는 생성
-        NotificationSettings settings = notificationSettingsRepository.findByMember_MemberId(memberId)
-                .orElseGet(() -> createDefaultSettings(memberId));
+        NotificationSettings settings = findOrCreateSettings(memberId);
 
         // 2. 설정 업데이트
         settings.updateSettings(
-                request.pushEnabled(),
+                request.doseAlarmEnabled(),
                 request.medicationReminderEnabled(),
-                request.medicationReminderMinutesBefore(),
+                request.showMedicationName(),
                 request.diaryReminderEnabled(),
                 request.diaryReminderTime(),
-                request.quietHoursEnabled(),
-                request.quietHoursStart(),
-                request.quietHoursEnd()
+                request.symptomReminderEnabled(),
+                request.symptomReminderTime(),
+                request.sleepReminderEnabled(),
+                request.sleepReminderTime()
         );
 
-        // 3. 저장 및 응답 반환
+        // 3. 저장
         NotificationSettings saved = notificationSettingsRepository.save(settings);
         log.info("알림 설정 업데이트 완료: memberId={}", memberId);
 
-        // 4. 도메인 이벤트 발행
-        Member member = settings.getMember();
-        NotificationSettingsUpdated event = new NotificationSettingsUpdated(
-                saved.getNotificationSettingsId(),
-                memberId,
-                member.getLoginId(),
-                saved.isPushEnabled(),
-                saved.isMedicationReminderEnabled(),
-                saved.getMedicationReminderMinutesBefore(),
-                saved.isDiaryReminderEnabled(),
-                saved.getDiaryReminderTime(),
-                saved.isQuietHoursEnabled(),
-                saved.getQuietHoursStart(),
-                saved.getQuietHoursEnd()
-        );
-        domainEventPublisher.publish(event);
+        // 4. 도메인 이벤트 발행 (이벤트 저장소·감사 로그)
+        Member member = saved.getMember();
+        domainEventPublisher.publish(new NotificationSettingsUpdated(saved, memberId, member.getLoginId()));
         log.debug("Published NotificationSettingsUpdated event for memberId: {}", memberId);
 
         return NotificationSettingsResponse.from(saved);
+    }
+
+    private NotificationSettings findOrCreateSettings(Long memberId) {
+        return notificationSettingsRepository.findByMember_MemberId(memberId)
+                .orElseGet(() -> createDefaultSettings(memberId));
+    }
+
+    private NotificationSettings createDefaultSettings(Long memberId) {
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+        return notificationSettingsRepository.save(new NotificationSettings(member));
     }
 }

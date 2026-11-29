@@ -146,7 +146,7 @@ class MemberPurgeE2ETest extends BaseE2ETest {
         perform(put("/notification/settings")
                 .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"pushEnabled\": true}"), 200);
+                .content("{\"doseAlarmEnabled\": false, \"sleepReminderEnabled\": true}"), 200);
 
         // 데이터가 실제로 모든 테이블에 있다
         for (String table : new String[] {"refresh_tokens", "login_history", "member_consent", "notification_settings",

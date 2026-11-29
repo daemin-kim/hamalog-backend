@@ -83,7 +83,7 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
         mockMvc.perform(put("/notification/settings")
                         .header("Authorization", bearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"pushEnabled\": true}"))
+                        .content("{\"diaryReminderEnabled\": true}"))
                 .andExpect(status().isOk());
 
         // 약관 동의 → 커밋 직후부터 저장된다

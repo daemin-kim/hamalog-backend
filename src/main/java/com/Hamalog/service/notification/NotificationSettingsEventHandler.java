@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -16,35 +15,14 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 알림 설정 이벤트 핸들러
- * 캐시 무효화(동기)와 감사·비즈니스 로깅(비동기)을 분리하여 처리
+ * 설정 변경을 감사·비즈니스 로그로 남긴다 (비동기). 알림 예약은 앱이 기기에서 하므로 서버 후속 작업은 없다.
  */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class NotificationSettingsEventHandler {
 
-    private final RedisTemplate<String, Object> redisTemplate;
     private final StructuredLogger structuredLogger;
-
-    /**
-     * 알림 설정 변경 시 캐시 무효화 (동기 처리)
-     */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handleCacheInvalidation(NotificationSettingsUpdated event) {
-        log.debug("Invalidating caches for NotificationSettingsUpdated: memberId={}", event.getMemberId());
-
-        try {
-            // 알림 설정 캐시 무효화
-            String settingsKey = "notification_settings:" + event.getMemberId();
-            redisTemplate.delete(settingsKey);
-
-            log.debug("Invalidated notification settings cache for memberId: {}", event.getMemberId());
-
-        } catch (Exception e) {
-            log.error("Failed to invalidate caches for NotificationSettingsUpdated: memberId={}",
-                    event.getMemberId(), e);
-        }
-    }
 
     /**
      * 알림 설정 변경 시 감사·비즈니스 로깅 (비동기)
@@ -61,20 +39,25 @@ public class NotificationSettingsEventHandler {
                     .operation("NOTIFICATION_SETTINGS_UPDATED")
                     .entityType("NotificationSettings")
                     .entityId(event.getNotificationSettingsId().toString())
-                    .details("Push: " + event.getPushEnabled() +
+                    .details("DoseAlarm: " + event.getDoseAlarmEnabled() +
                             ", MedicationReminder: " + event.getMedicationReminderEnabled() +
-                            ", DiaryReminder: " + event.getDiaryReminderEnabled())
+                            ", DiaryReminder: " + event.getDiaryReminderEnabled() +
+                            ", SymptomReminder: " + event.getSymptomReminderEnabled() +
+                            ", SleepReminder: " + event.getSleepReminderEnabled())
                     .build();
             structuredLogger.audit(auditEvent);
 
             // 비즈니스 이벤트 로깅
             Map<String, Object> metadata = new HashMap<>();
-            metadata.put("pushEnabled", event.getPushEnabled().toString());
-            metadata.put("medicationReminderEnabled", event.getMedicationReminderEnabled().toString());
-            metadata.put("diaryReminderEnabled", event.getDiaryReminderEnabled().toString());
-            if (event.getDiaryReminderTime() != null) {
-                metadata.put("diaryReminderTime", event.getDiaryReminderTime().toString());
-            }
+            metadata.put("doseAlarmEnabled", String.valueOf(event.getDoseAlarmEnabled()));
+            metadata.put("medicationReminderEnabled", String.valueOf(event.getMedicationReminderEnabled()));
+            metadata.put("showMedicationName", String.valueOf(event.getShowMedicationName()));
+            metadata.put("diaryReminderEnabled", String.valueOf(event.getDiaryReminderEnabled()));
+            metadata.put("diaryReminderTime", String.valueOf(event.getDiaryReminderTime()));
+            metadata.put("symptomReminderEnabled", String.valueOf(event.getSymptomReminderEnabled()));
+            metadata.put("symptomReminderTime", String.valueOf(event.getSymptomReminderTime()));
+            metadata.put("sleepReminderEnabled", String.valueOf(event.getSleepReminderEnabled()));
+            metadata.put("sleepReminderTime", String.valueOf(event.getSleepReminderTime()));
 
             BusinessEvent businessEvent = BusinessEvent.builder()
                     .eventType("NOTIFICATION_SETTINGS_UPDATED")

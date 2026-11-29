@@ -36,7 +36,8 @@ public class NotificationController {
     // ============= 알림 설정 API =============
 
     @Operation(summary = "알림 설정 조회",
-            description = "현재 사용자의 알림 설정을 조회합니다. 설정이 없으면 기본값으로 생성됩니다.")
+            description = "현재 사용자의 알림 설정을 조회합니다. 설정이 없으면 기본값(복용 시간 알림·리마인드 켬, 약 이름 숨김, "
+                    + "일기 21:00·증상 20:00·수면 09:00 알림 끔)으로 생성됩니다. 앱은 이 값으로 기기 로컬 알림을 예약합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "조회 성공",
                     content = @Content(mediaType = "application/json",
@@ -53,13 +54,16 @@ public class NotificationController {
     }
 
     @Operation(summary = "알림 설정 수정",
-            description = "알림 설정을 수정합니다. 수정하지 않을 필드는 null로 전송합니다.")
+            description = "알림 설정을 수정합니다. 수정하지 않을 필드는 생략(null)합니다. 시각은 HH:mm. "
+                    + "알림을 꺼도 시각은 유지됩니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "수정 성공",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = NotificationSettingsResponse.class))),
-            @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content),
-            @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content)
+            @ApiResponse(responseCode = "400", description = "잘못된 요청 (시각 형식 오류 등)", content = @Content),
+            @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
+            @ApiResponse(responseCode = "409", description = "다른 기기에서 동시에 수정됨 (OPTIMISTIC_LOCK_FAILED) — 다시 조회 후 재시도",
+                    content = @Content)
     })
     @PutMapping("/settings")
     public ResponseEntity<NotificationSettingsResponse> updateNotificationSettings(

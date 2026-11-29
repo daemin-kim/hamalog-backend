@@ -18,7 +18,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -49,10 +48,13 @@ public class LoginHistoryService {
     }
 
     /**
-     * 로그인 실패 기록 (비밀번호 틀림). 로그인 트랜잭션이 롤백돼도 남도록 따로 커밋한다.
-     * 없는 이메일이면 남기지 않는다 (회원이 없어 볼 사람이 없다).
+     * 로그인 실패 기록 (비밀번호 틀림). 없는 이메일이면 남기지 않는다 (회원이 없어 볼 사람이 없다).
+     *
+     * <p>로그인 트랜잭션 밖에서 부른다 ({@link AuthenticationService#authenticateAndGenerateToken} 은 트랜잭션 없이 돈다) —
+     * 그러면 이 메서드가 짧은 트랜잭션을 열고 바로 커밋하므로 로그인이 실패해도 기록이 남고, 커넥션도 하나만 쓴다.
+     * (예전 REQUIRES_NEW 는 로그인 트랜잭션이 쥔 커넥션 위에 하나를 더 잡았다.) 바깥 트랜잭션 안에서 부르면 거기에 참여한다.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = {Exception.class})
+    @Transactional(rollbackFor = {Exception.class})
     public void recordLoginFailure(String loginId, LoginClient client, String failureReason) {
         Member member = memberRepository.findByLoginId(loginId).orElse(null);
         if (member == null) {

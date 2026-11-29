@@ -80,12 +80,12 @@ public class MedicationScheduleGroupService {
         }
 
         MedicationGroupColor color = request.color() != null ? request.color() : pickUnusedColor(memberId);
-        MedicationScheduleGroup group = groupRepository.save(MedicationScheduleGroup.builder()
+        MedicationScheduleGroup group = saveCheckingName(() -> groupRepository.saveAndFlush(MedicationScheduleGroup.builder()
                 .member(member)
                 .name(request.name())
                 .description(request.description())
                 .color(color)
-                .build());
+                .build()));
 
         if (request.scheduleIds() != null) {
             replaceSchedules(memberId, group, request.scheduleIds());
@@ -111,6 +111,7 @@ public class MedicationScheduleGroupService {
         }
 
         group.update(newName, newDescription, newColor);
+        saveCheckingName(() -> groupRepository.saveAndFlush(group));
         if (request.scheduleIds() != null) {
             replaceSchedules(memberId, group, request.scheduleIds());
             groupRepository.flush();
@@ -171,6 +172,21 @@ public class MedicationScheduleGroupService {
     }
 
     // ========== 내부 ==========
+
+    /**
+     * 그룹 저장 - 같은 이름을 거의 동시에 만들거나 바꾸면 위의 이름 확인을 둘 다 통과하므로,
+     * 회원별 이름 유니크 제약(V23) 위반도 409 DUPLICATE_GROUP_NAME 으로 응답한다 (예전에는 같은 이름이 둘 생겼다).
+     */
+    private MedicationScheduleGroup saveCheckingName(java.util.function.Supplier<MedicationScheduleGroup> save) {
+        try {
+            return save.get();
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            if (com.Hamalog.exception.DataIntegrityViolations.isUniqueViolation(e)) {
+                throw new CustomException(ErrorCode.DUPLICATE_GROUP_NAME);
+            }
+            throw e;
+        }
+    }
 
     /** 그룹의 약 구성을 scheduleIds 로 바꾼다 (빠진 약은 그룹에서 빼고, 다른 그룹 약은 옮겨 온다) */
     private void replaceSchedules(Long memberId, MedicationScheduleGroup group, List<Long> scheduleIds) {

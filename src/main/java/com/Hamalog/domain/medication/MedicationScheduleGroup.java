@@ -12,7 +12,11 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "medication_schedule_group")
+@Table(name = "medication_schedule_group",
+        // V23: 회원별 이름 유니크 (동시 생성·이름 변경 경합도 409 DUPLICATE_GROUP_NAME), 목록(최근 만든 순) 인덱스
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_medication_schedule_group_member_name", columnNames = {"member_id", "name"}),
+        indexes = @Index(name = "idx_medication_schedule_group_member_created", columnList = "member_id, created_at"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MedicationScheduleGroup {

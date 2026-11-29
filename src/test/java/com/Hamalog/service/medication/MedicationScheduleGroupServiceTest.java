@@ -122,7 +122,7 @@ class MedicationScheduleGroupServiceTest {
             when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
             when(groupRepository.findByMember_MemberIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(
                     group(10L, me, "a", MedicationGroupColor.RED), group(11L, me, "b", MedicationGroupColor.ORANGE)));
-            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(groupRepository.saveAndFlush(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
 
             MedicationScheduleGroupResponse result =
                     groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest("영양제", null, null));
@@ -139,6 +139,20 @@ class MedicationScheduleGroupServiceTest {
             assertThatThrownBy(() -> groupService.createGroup(1L,
                     new MedicationScheduleGroupCreateRequest("영양제", null, MedicationGroupColor.BLUE)))
                     .extracting("errorCode").isEqualTo(ErrorCode.DUPLICATE_GROUP_NAME);
+        }
+
+        @Test
+        @DisplayName("이름 확인을 동시에 통과해도 유니크 제약 위반이면 409 DUPLICATE_GROUP_NAME (유니크 아닌 오류는 그대로)")
+        void concurrentDuplicateName() {
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
+            when(groupRepository.existsByMember_MemberIdAndName(1L, "영양제")).thenReturn(false);
+            when(groupRepository.saveAndFlush(any(MedicationScheduleGroup.class))).thenThrow(
+                    new org.springframework.dao.DataIntegrityViolationException("dup",
+                            new java.sql.SQLIntegrityConstraintViolationException("Duplicate entry", "23000", 1062)));
+
+            assertThatThrownBy(() -> groupService.createGroup(1L,
+                    new MedicationScheduleGroupCreateRequest("영양제", null, MedicationGroupColor.BLUE)))
+                    .extracting("errorCode").isEqualTo(ErrorCode.DUPLICATE_GROUP_NAME);
             verify(groupRepository, never()).save(any());
         }
 
@@ -146,7 +160,7 @@ class MedicationScheduleGroupServiceTest {
         @DisplayName("scheduleIds 를 주면 그 약들을 넣는다 (다른 그룹에 있던 약은 옮긴다)")
         void createWithSchedules() {
             when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
-            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenAnswer(inv -> {
+            when(groupRepository.saveAndFlush(any(MedicationScheduleGroup.class))).thenAnswer(inv -> {
                 MedicationScheduleGroup saved = inv.getArgument(0);
                 ReflectionTestUtils.setField(saved, "medicationScheduleGroupId", 20L);
                 return saved;
@@ -163,7 +177,7 @@ class MedicationScheduleGroupServiceTest {
         @DisplayName("남의 약을 넣으려 하면 403 FORBIDDEN")
         void createWithOthersSchedule() {
             when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
-            when(groupRepository.save(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(groupRepository.saveAndFlush(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
             when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(201L, other)));
 
             assertThatThrownBy(() -> groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest(

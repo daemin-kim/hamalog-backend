@@ -994,6 +994,8 @@ formData.append('image', imageFile); // 선택
 ```
 
 - `name` 필수 1~20자 (같은 이름 `409 DUPLICATE_GROUP_NAME`), `description` 선택 0~**100자** (UX 확정 한도, 예전 255자).
+  같은 이름은 대소문자·악센트를 무시하고 비교하며(`Vitamin` = `vitamin`), 서로 다른 이모지는 다른 이름입니다.
+  같은 이름으로 동시에 만들거나 바꿔도 하나만 성공하고 나머지는 `409 DUPLICATE_GROUP_NAME` 입니다 (DB 유니크 제약).
 - `color` 생략 시 아직 안 쓴(가장 적게 쓴) 색을 위 순서대로 자동 배정 (등록 화면의 인라인 "+ 새 그룹").
 - `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`.
 

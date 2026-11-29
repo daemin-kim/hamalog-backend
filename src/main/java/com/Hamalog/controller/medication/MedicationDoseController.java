@@ -64,7 +64,8 @@ public class MedicationDoseController {
     @Operation(summary = "복용 회차 기록 (upsert)",
             description = "회차를 TAKEN 또는 SKIPPED 로 기록합니다. 같은 회차에 다시 보내면 덮어쓰며 기록은 1건만 남습니다. "
                     + "TAKEN 에 takenAt 을 생략하면 현재 시각으로 기록합니다. "
-                    + "기록 가능한 날짜는 복약 기간 안에서 오늘부터 7일 전까지이며, 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다.")
+                    + "기록 가능한 날짜는 복약 기간 안에서 오늘부터 7일 전까지이며, 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. "
+                    + "오늘 예정 회차가 모두 기록(TAKEN·SKIPPED)되면 '오늘 약 기록' 미션 코인을 지급하고 rewards 에 담습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "기록 성공",
                     content = @Content(mediaType = "application/json",
@@ -74,6 +75,8 @@ public class MedicationDoseController {
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
             @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄", content = @Content),
             @ApiResponse(responseCode = "404", description = "스케줄 없음, 스케줄 소속이 아닌 복용 시각, 그 회차 전에 삭제된 복용 시각",
+                    content = @Content),
+            @ApiResponse(responseCode = "409", description = "기록이 없던 같은 회차를 정확히 동시에 처음 기록 (RESOURCE_CONFLICT)",
                     content = @Content)
     })
     @PutMapping("/{schedule-id}/{time-id}/{date}")
@@ -119,7 +122,7 @@ public class MedicationDoseController {
     @Operation(summary = "복용 회차 일괄 기록 (전체 복약 완료)",
             description = "같은 날짜의 여러 회차를 TAKEN 으로 기록하고 그날의 회차 목록을 반환합니다. "
                     + "takenAt 이 PLANNED 면 각 회차의 예정 시각(아직 오지 않은 회차는 현재 시각), 생략하면 현재 시각으로 기록합니다. "
-                    + "하나라도 실패하면 전체가 취소됩니다.")
+                    + "하나라도 실패하면 전체가 취소됩니다. 지급된 미션 보상은 rewards 에 담습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "기록 성공",
                     content = @Content(mediaType = "application/json",

@@ -78,4 +78,9 @@ public final class ApiVersion {
      * 알림 설정 API 경로
      */
     public static final String NOTIFICATION = "/notification";
+
+    /**
+     * 하마씨 꾸미기 · 코인 · 미션 API 경로
+     */
+    public static final String HAMA = "/hama";
 }

@@ -3,9 +3,12 @@ package com.Hamalog.dto.diary.response;
 import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodDiary;
 import com.Hamalog.domain.diary.MoodType;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "마음 일기 응답 데이터")
 public record MoodDiaryResponse(
@@ -40,7 +43,12 @@ public record MoodDiaryResponse(
         String freeContent,
 
         @Schema(description = "생성 일시", example = "2025-12-01T20:30:00")
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @Schema(description = "이번 작성으로 지급된 미션 보상 (POST 생성 응답에만 포함, 없으면 빈 배열). "
+                + "조회·수정 응답에는 없음", nullable = true)
+        List<MissionRewardResponse> rewards
 ) {
     public static MoodDiaryResponse from(MoodDiary moodDiary) {
         return new MoodDiaryResponse(
@@ -54,7 +62,16 @@ public record MoodDiaryResponse(
                 moodDiary.getTemplateAnswer3(),
                 moodDiary.getTemplateAnswer4(),
                 moodDiary.getFreeContent(),
-                moodDiary.getCreatedAt()
+                moodDiary.getCreatedAt(),
+                null
         );
+    }
+
+    /**
+     * 생성 응답: 지급된 미션 보상을 붙인다
+     */
+    public MoodDiaryResponse withRewards(List<MissionRewardResponse> rewards) {
+        return new MoodDiaryResponse(moodDiaryId, memberId, diaryDate, moodType, diaryType, templateAnswer1,
+                templateAnswer2, templateAnswer3, templateAnswer4, freeContent, createdAt, List.copyOf(rewards));
     }
 }

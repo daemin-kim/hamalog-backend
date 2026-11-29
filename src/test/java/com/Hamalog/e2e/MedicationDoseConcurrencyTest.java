@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.domain.medication.DoseStatus;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
+import com.Hamalog.repository.hama.MemberWalletRepository;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.service.medication.MedicationDoseCommandService;
 import java.time.LocalDate;
@@ -45,6 +46,9 @@ class MedicationDoseConcurrencyTest extends BaseE2ETest {
 
     @Autowired
     private MedicationRecordRepository medicationRecordRepository;
+
+    @Autowired
+    private MemberWalletRepository memberWalletRepository;
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -98,5 +102,7 @@ class MedicationDoseConcurrencyTest extends BaseE2ETest {
         // 08:00 회차를 12:00 에 먹음 → TAKEN_LATE
         assertThat(outcomes).extracting("status").containsOnly(DoseStatus.SKIPPED, DoseStatus.TAKEN_LATE);
         assertThat(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(memberId, TODAY, TODAY)).hasSize(1);
+        // 오늘 회차 1개를 처음 기록할 때 '오늘 약 기록' 10코인 1번만 (동시 덮어쓰기로 재지급 없음)
+        assertThat(memberWalletRepository.findById(memberId).orElseThrow().getBalance()).isEqualTo(10);
     }
 }

@@ -7,6 +7,7 @@ import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
+import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.dto.medication.request.DoseBatchRequest;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
@@ -18,6 +19,7 @@ import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
 import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
+import com.Hamalog.service.hama.MissionRewardService;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -27,6 +29,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,6 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
  * 회차 = (스케줄, 복용 시각, 논리적 날짜). 같은 회차에 여러 번 기록해도 복약 기록은 1건이다.
  * 기록 가능한 날짜는 복약 기간 안에서 오늘(논리적 날짜)부터 7일 전까지다.
  * 예정 시각이 아직 오지 않은 오늘 회차도 미리 기록할 수 있다.
+ *
+ * 오늘 회차를 기록해 오늘 예정 회차가 모두 기록되면 '오늘 약 기록' 미션 코인을 같은 트랜잭션에서 지급하고
+ * 응답 rewards 에 담는다 (기록 취소는 코인을 회수하지 않는다). 코인 확인이 다른 요청의 커밋을 보도록 쓰기는
+ * READ_COMMITTED 로 연다 ({@link MissionRewardService}).
  */
 @Service
 @Transactional(readOnly = true)
@@ -55,6 +62,7 @@ public class MedicationDoseCommandService {
     private final MedicationDoseQueryService medicationDoseQueryService;
     private final DosePolicy dosePolicy;
     private final DomainEventPublisher domainEventPublisher;
+    private final MissionRewardService missionRewardService;
     private final Clock clock;
 
     /**
@@ -65,7 +73,7 @@ public class MedicationDoseCommandService {
      * @throws MedicationTimeNotFoundException     스케줄 소속이 아니거나 그 회차 전에 삭제된 복용 시각 (404)
      * @throws InvalidInputException               기록할 수 없는 날짜 (400 INVALID_DOSE_DATE), 미래 복용 시각 (400)
      */
-    @Transactional(rollbackFor = {Exception.class})
+    @Transactional(rollbackFor = {Exception.class}, isolation = Isolation.READ_COMMITTED)
     public DoseResponse recordDose(
             Long memberId,
             Long scheduleId,
@@ -83,9 +91,11 @@ public class MedicationDoseCommandService {
         log.info("복용 회차 기록 - memberId: {}, scheduleId: {}, timeId: {}, date: {}, status: {}",
                 memberId, scheduleId, timeId, date, request.status());
 
+        List<MissionRewardResponse> rewards = missionRewardService.rewardDoseRecorded(memberId, date);
+
         MedicationDose dose = MedicationDose.of(target.schedule(), target.time(), date, record, dosePolicy, now);
         long takenCount = medicationDoseReader.countTakenBySchedule(List.of(scheduleId)).getOrDefault(scheduleId, 0L);
-        return DoseResponse.from(dose, takenCount);
+        return DoseResponse.from(dose, takenCount).withRewards(rewards);
     }
 
     /**
@@ -107,9 +117,9 @@ public class MedicationDoseCommandService {
     /**
      * 여러 회차를 한 번에 복용으로 기록 (하나라도 실패하면 전체 롤백)
      *
-     * @return 기록 후 그날의 회차 목록
+     * @return 기록 후 그날의 회차 목록 (+ 지급된 미션 보상)
      */
-    @Transactional(rollbackFor = {Exception.class})
+    @Transactional(rollbackFor = {Exception.class}, isolation = Isolation.READ_COMMITTED)
     public DailyDoseResponse recordDosesBatch(Long memberId, DoseBatchRequest request) {
         LocalDateTime now = LocalDateTime.now(clock);
 
@@ -129,7 +139,8 @@ public class MedicationDoseCommandService {
         log.info("복용 회차 일괄 기록 - memberId: {}, date: {}, count: {}, takenAt: {}",
                 memberId, request.date(), request.doses().size(), request.usePlannedTime() ? "PLANNED" : "NOW");
 
-        return medicationDoseQueryService.getDailyDoses(memberId, request.date());
+        List<MissionRewardResponse> rewards = missionRewardService.rewardDoseRecorded(memberId, request.date());
+        return medicationDoseQueryService.getDailyDoses(memberId, request.date()).withRewards(rewards);
     }
 
     // ========== Private Methods ==========

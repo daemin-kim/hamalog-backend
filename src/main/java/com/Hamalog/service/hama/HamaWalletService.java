@@ -1,0 +1,111 @@
+package com.Hamalog.service.hama;
+
+import com.Hamalog.domain.hama.CoinLedger;
+import com.Hamalog.domain.hama.CoinLedgerType;
+import com.Hamalog.domain.hama.MemberWallet;
+import com.Hamalog.repository.hama.CoinLedgerRepository;
+import com.Hamalog.repository.hama.MemberWalletRepository;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 코인 지갑 서비스 (잠금 · 적립 · 차감 · 내역)
+ *
+ * 동시성 규칙: 코인을 바꾸는 요청은 {@link #lockWallet} 으로 회원 지갑 행을 {@code SELECT … FOR UPDATE} 로 잠근 뒤,
+ * 그다음에 달성 여부·보유 여부·멱등 키를 확인한다. 이 확인들이 다른 트랜잭션의 커밋 결과를 보도록
+ * 호출하는 쓰기 트랜잭션은 READ_COMMITTED 로 연다 (MySQL 기본 REPEATABLE READ 는 잠금 전 스냅샷을 본다).
+ *
+ * @see MissionRewardService
+ * @see HamaPurchaseService
+ */
+@Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
+@Slf4j
+public class HamaWalletService {
+
+    private final MemberWalletRepository memberWalletRepository;
+    private final CoinLedgerRepository coinLedgerRepository;
+    private final Clock clock;
+
+    /**
+     * 회원 지갑을 잠근다 (없으면 잔액 0 으로 만든 뒤 잠근다). 트랜잭션이 끝날 때까지 같은 회원의 코인 요청은 기다린다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public MemberWallet lockWallet(Long memberId) {
+        if (!memberWalletRepository.existsById(memberId)) {
+            memberWalletRepository.insertIfAbsent(memberId, LocalDateTime.now(clock));
+        }
+        return memberWalletRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new IllegalStateException("코인 지갑을 만들지 못했습니다. memberId=" + memberId));
+    }
+
+    /**
+     * 미션 적립 (잠근 지갑에만)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CoinLedger creditMission(
+            MemberWallet wallet, int coins, String title, Long completionId, String idempotencyKey,
+            LocalDateTime now) {
+        int balanceAfter = wallet.credit(coins, now);
+        CoinLedger ledger = coinLedgerRepository.save(CoinLedger.mission(
+                wallet.getMemberId(), coins, title, completionId, idempotencyKey, balanceAfter, now));
+        log.info("코인 적립 - memberId: {}, coins: {}, balance: {}, key: {}",
+                wallet.getMemberId(), coins, balanceAfter, idempotencyKey);
+        return ledger;
+    }
+
+    /**
+     * 구매 차감 (잠근 지갑에만, 잔액 검증은 호출 측에서 먼저)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CoinLedger debitPurchase(
+            MemberWallet wallet, int price, String title, Long purchaseId, String idempotencyKey,
+            LocalDateTime now) {
+        int balanceAfter = wallet.debit(price, now);
+        CoinLedger ledger = coinLedgerRepository.save(CoinLedger.purchase(
+                wallet.getMemberId(), price, title, purchaseId, idempotencyKey, balanceAfter, now));
+        log.info("코인 사용 - memberId: {}, price: {}, balance: {}, key: {}",
+                wallet.getMemberId(), price, balanceAfter, idempotencyKey);
+        return ledger;
+    }
+
+    /**
+     * 현재 잔액 (지갑이 없으면 0)
+     */
+    public int getBalance(Long memberId) {
+        return memberWalletRepository.findById(memberId).map(MemberWallet::getBalance).orElse(0);
+    }
+
+    /**
+     * 하마씨 화면을 마지막으로 본 뒤 지급된 미션 보상이 있는지 (홈 아이콘 점 배지)
+     */
+    public boolean hasUnseenReward(MemberWallet wallet) {
+        if (wallet == null) {
+            return false;
+        }
+        if (wallet.getLastSeenLedgerId() == null) {
+            return coinLedgerRepository.existsByMemberIdAndType(wallet.getMemberId(), CoinLedgerType.MISSION);
+        }
+        return coinLedgerRepository.existsByMemberIdAndTypeAndCoinLedgerIdGreaterThan(
+                wallet.getMemberId(), CoinLedgerType.MISSION, wallet.getLastSeenLedgerId());
+    }
+
+    /**
+     * 하마씨 화면을 봤다고 기록 (점 배지 끄기)
+     */
+    @Transactional(rollbackFor = {Exception.class}, isolation = Isolation.READ_COMMITTED)
+    public void markSeen(Long memberId) {
+        MemberWallet wallet = lockWallet(memberId);
+        Long latestLedgerId = coinLedgerRepository.findTopByMemberIdOrderByCoinLedgerIdDesc(memberId)
+                .map(CoinLedger::getCoinLedgerId)
+                .orElse(null);
+        wallet.markSeen(latestLedgerId);
+    }
+}

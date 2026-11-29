@@ -2,6 +2,7 @@ package com.Hamalog.handler;
 
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.hama.InsufficientCoinsException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
@@ -267,6 +268,26 @@ public class GlobalExceptionHandler {
 
     // ==================== 범용 CustomException 처리 ====================
 
+    /**
+     * 코인 부족 - 부족한 코인(shortfall)을 details 에 담아 409
+     */
+    @ExceptionHandler(InsufficientCoinsException.class)
+    public ResponseEntity<ErrorResponse> handleInsufficientCoins(
+            InsufficientCoinsException ex, HttpServletRequest request) {
+        ErrorResponse error = ErrorResponse.of(
+                HttpStatus.CONFLICT,
+                ex.getErrorCode().getCode(),
+                ex.getErrorCode().getMessage(),
+                request.getRequestURI(),
+                null,
+                ex.details()
+        );
+
+        log.info("[BUSINESS_ERROR] Insufficient coins - path={} shortfall={}", request.getRequestURI(), ex.getShortfall());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
     @ExceptionHandler(CustomException.class)
     public ResponseEntity<ErrorResponse> handleCustomException(CustomException ex, HttpServletRequest request) {
         HttpStatus status = determineHttpStatus(ex.getErrorCode());
@@ -392,6 +413,9 @@ public class GlobalExceptionHandler {
             // 수면 기록 (G13)
             case SLEEP_RECORD_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case SLEEP_RECORD_ALREADY_EXISTS -> HttpStatus.CONFLICT;
+            // 하마씨 꾸미기 · 코인 (H)
+            case AVATAR_ITEM_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case ITEM_NOT_OWNED, INSUFFICIENT_COINS -> HttpStatus.CONFLICT;
             case MEMBER_NOT_FOUND, MEDICATION_SCHEDULE_NOT_FOUND, MEDICATION_RECORD_NOT_FOUND,
                  MEDICATION_TIME_NOT_FOUND, SIDE_EFFECT_NOT_FOUND, FILE_NOT_FOUND,
                  MOOD_DIARY_NOT_FOUND -> HttpStatus.NOT_FOUND;

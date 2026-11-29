@@ -51,6 +51,10 @@ class MemberDeletionSchedulerServiceTest {
     @Mock
     private com.Hamalog.repository.sleep.SleepRecordRepository sleepRecordRepository;
 
+    // 하마씨 데이터 정리용 (H)
+    @Mock
+    private com.Hamalog.service.hama.HamaMemberDataService hamaMemberDataService;
+
     @InjectMocks
     private MemberDeletionSchedulerService memberDeletionSchedulerService;
 
@@ -97,6 +101,7 @@ class MemberDeletionSchedulerServiceTest {
             inOrder.verify(sideEffectRepository).deleteByMemberId(1L);
             inOrder.verify(memberRepository).delete(member);
             verify(sleepRecordRepository).deleteByMemberId(1L);
+            verify(hamaMemberDataService).deleteAllByMemberId(1L);
             verify(moodDiaryRepository).deleteByMember_MemberId(1L);
             verify(medicationScheduleRepository).findAllByMember_MemberId(1L);
             verify(medicationScheduleRepository).deleteByMemberId(1L);

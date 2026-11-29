@@ -111,12 +111,23 @@ class SleepRecordTest {
                 LocalDateTime.of(2026, 11, 28, 23, 0), LocalDateTime.of(2026, 11, 29, 6, 0), true);
 
         // when
-        record.update(LocalDateTime.of(2026, 11, 29, 22, 0), LocalDateTime.of(2026, 11, 30, 2, 0), null);
+        record.update(LocalDateTime.of(2026, 11, 30, 2, 0), LocalDateTime.of(2026, 11, 30, 6, 0), null);
 
         // then
         assertThat(record.getRecordDate()).isEqualTo(LocalDate.of(2026, 11, 30));
         assertThat(record.getDurationMinutes()).isEqualTo(240);
         assertThat(record.getEvaluation()).isEqualTo(SleepEvaluation.SHORT);
         assertThat(record.getRefreshed()).isNull();
+    }
+
+    @Test
+    @DisplayName("D39: 04:00 전에 일어나면 기록 날짜는 전날 (앱의 하루 = 04:00 ~ 다음날 03:59)")
+    void recordDateUsesLogicalDay() {
+        org.assertj.core.api.Assertions.assertThat(
+                SleepRecord.recordDateOf(java.time.LocalDateTime.of(2026, 11, 29, 3, 59)))
+                .isEqualTo(java.time.LocalDate.of(2026, 11, 28));
+        org.assertj.core.api.Assertions.assertThat(
+                SleepRecord.recordDateOf(java.time.LocalDateTime.of(2026, 11, 29, 4, 0)))
+                .isEqualTo(java.time.LocalDate.of(2026, 11, 29));
     }
 }

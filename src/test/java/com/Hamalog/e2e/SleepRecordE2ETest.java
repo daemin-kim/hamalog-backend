@@ -75,7 +75,7 @@ class SleepRecordE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.sleepRecordId").value(id));
 
             // 기간 조회 (다른 날 하나 더)
-            create("2026-11-26T22:00", "2026-11-27T02:30");
+            create("2026-11-27T02:00", "2026-11-27T06:30"); // 04:00 이후 기상 → 11-27 (D39)
             mockMvc.perform(get("/sleep-record")
                             .param("from", "2026-11-23").param("to", "2026-11-29")
                             .header("Authorization", bearerToken()))

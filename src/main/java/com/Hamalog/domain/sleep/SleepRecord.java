@@ -127,10 +127,10 @@ public class SleepRecord {
     }
 
     /**
-     * 기록 날짜 = 기상 시각이 속한 날
+     * 기록 날짜 = 기상 시각의 논리적 날짜 (D39: 앱의 하루는 04:00 ~ 다음날 03:59, 04:00 전에 일어나면 전날)
      */
     public static LocalDate recordDateOf(LocalDateTime wakeAt) {
-        return wakeAt.toLocalDate();
+        return com.Hamalog.domain.medication.DosePolicy.logicalDateOf(wakeAt);
     }
 
     private static LocalDateTime truncate(LocalDateTime dateTime) {

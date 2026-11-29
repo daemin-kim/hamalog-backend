@@ -41,6 +41,13 @@ public class MedicationTime {
     @Column(name = "effective_from")
     private LocalDate effectiveFrom;
 
+    /**
+     * 이 복용 시각이 생긴 시각 (D44 등록 전 회차 판정). V25 전에 만든 시각은 null - 그때는 스케줄 등록 시각과
+     * 적용일(effectiveFrom)만으로 판정한다.
+     */
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
     public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime) {
         this.medicationSchedule = medicationSchedule;
         this.takeTime = takeTime;
@@ -49,6 +56,12 @@ public class MedicationTime {
     public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime, LocalDate effectiveFrom) {
         this(medicationSchedule, takeTime);
         this.effectiveFrom = effectiveFrom;
+    }
+
+    public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime, LocalDate effectiveFrom,
+                          LocalDateTime createdAt) {
+        this(medicationSchedule, takeTime, effectiveFrom);
+        this.createdAt = createdAt;
     }
 
     /** 논리적 날짜에 이 복용 시각이 적용되는지 */

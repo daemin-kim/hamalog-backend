@@ -20,8 +20,8 @@ import com.Hamalog.domain.medication.MedicationGroupColor;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.dto.medication.projection.RecordedDoseProjection;
 import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
-import com.Hamalog.dto.medication.projection.TakenDoseProjection;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import com.Hamalog.dto.medication.response.DoseGroupResponse;
 import com.Hamalog.dto.medication.response.DoseResponse;
@@ -100,14 +100,14 @@ class MedicationDoseQueryServiceTest {
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
                     .thenReturn(List.of(record(503L, bloodPressure, bpMorning, TODAY, true, TODAY.atTime(11, 10))));
             // 복용 완료 기록 12건 (시작일~오늘 × 3시각) + 복약 시작 전 날짜 기록 1건(회차가 없어 세지 않음)
-            List<TakenDoseProjection> taken = new java.util.ArrayList<>();
+            List<RecordedDoseProjection> taken = new java.util.ArrayList<>();
             for (int day = 0; day <= 3; day++) {
                 for (long timeId : new long[] {11L, 12L, 13L}) {
-                    taken.add(new TakenDoseProjection(101L, timeId, TODAY.minusDays(day)));
+                    taken.add(new RecordedDoseProjection(101L, timeId, TODAY.minusDays(day), true));
                 }
             }
-            taken.add(new TakenDoseProjection(101L, 11L, TODAY.minusDays(4)));
-            when(medicationRecordRepository.findTakenDosesByScheduleIds(anyCollection())).thenReturn(taken);
+            taken.add(new RecordedDoseProjection(101L, 11L, TODAY.minusDays(4), true));
+            when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(taken);
 
             // when
             DailyDoseResponse response = serviceAt(TODAY.atTime(12, 0)).getDailyDoses(MEMBER_ID, TODAY);
@@ -153,7 +153,7 @@ class MedicationDoseQueryServiceTest {
                     .thenReturn(List.of(bloodPressure, vitamin));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
                     .thenReturn(List.of());
-            when(medicationRecordRepository.findTakenDosesByScheduleIds(anyCollection())).thenReturn(List.of());
+            when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of());
             when(medicationScheduleGroupService.findGroupsBySchedules(anyCollection())).thenReturn(Map.of(
                     102L, new ScheduleGroupProjection(102L, 7L, "영양제", MedicationGroupColor.GREEN)));
 
@@ -220,7 +220,7 @@ class MedicationDoseQueryServiceTest {
                     .thenReturn(List.of(bloodPressure));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(eq(MEMBER_ID), any(), any()))
                     .thenReturn(List.of(record(700L, bloodPressure, bpEvening, yesterday, true, yesterday.atTime(19, 5))));
-            when(medicationRecordRepository.findTakenDosesByScheduleIds(anyCollection())).thenReturn(List.of());
+            when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of());
 
             // when
             MedicationDoseQueryService service = serviceAt(TODAY.atTime(16, 0));

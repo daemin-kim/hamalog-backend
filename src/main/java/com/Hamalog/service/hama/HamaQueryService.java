@@ -139,6 +139,8 @@ public class HamaQueryService {
     }
 
     private boolean hasDosesToday(Long memberId, LocalDate today, LocalDateTime now) {
-        return !medicationDoseReader.readDoses(memberId, today, today, now).isEmpty();
+        // 기록하지 않은 등록 전 회차(D44)만 있으면 '오늘 약 기록' 미션 대상이 아니다
+        return medicationDoseReader.readDoses(memberId, today, today, now).stream()
+                .anyMatch(dose -> !dose.isBeforeRegistration());
     }
 }

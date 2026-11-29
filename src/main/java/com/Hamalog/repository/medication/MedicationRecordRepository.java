@@ -1,7 +1,7 @@
 package com.Hamalog.repository.medication;
 
 import com.Hamalog.domain.medication.MedicationRecord;
-import com.Hamalog.dto.medication.projection.TakenDoseProjection;
+import com.Hamalog.dto.medication.projection.RecordedDoseProjection;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -53,13 +53,13 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
             @Param("toDate") LocalDate toDate
     );
 
-    // 스케줄들의 복용 완료 기록 회차 (누적 복용 횟수: 회차 규칙에 맞는 것만 서비스에서 센다)
-    @Query("SELECT new com.Hamalog.dto.medication.projection.TakenDoseProjection(" +
-           "mr.medicationSchedule.medicationScheduleId, mr.medicationTime.medicationTimeId, mr.scheduledDate) " +
+    // 스케줄들의 회차 기록 (전체 회차·누적 복용 횟수: 회차 규칙에 맞는 것만 ScheduleDoseProgress 가 센다)
+    @Query("SELECT new com.Hamalog.dto.medication.projection.RecordedDoseProjection(" +
+           "mr.medicationSchedule.medicationScheduleId, mr.medicationTime.medicationTimeId, mr.scheduledDate, " +
+           "mr.isTakeMedication) " +
            "FROM MedicationRecord mr " +
-           "WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds " +
-           "AND mr.isTakeMedication = true AND mr.scheduledDate IS NOT NULL")
-    List<TakenDoseProjection> findTakenDosesByScheduleIds(@Param("scheduleIds") Collection<Long> scheduleIds);
+           "WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds AND mr.scheduledDate IS NOT NULL")
+    List<RecordedDoseProjection> findRecordedDosesByScheduleIds(@Param("scheduleIds") Collection<Long> scheduleIds);
 
     // Efficient batch delete for member deletion (by schedule IDs)
     @Modifying

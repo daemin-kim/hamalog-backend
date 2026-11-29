@@ -67,6 +67,12 @@ public abstract class BaseE2ETest {
     @Autowired
     protected MemberConsentService memberConsentServiceForTest;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate registrationJdbc;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager registrationEntityManager;
+
     // 테스트용 회원 정보 (기본값)
     protected static final String TEST_PASSWORD = "Test1234!";
     protected static final String TEST_NAME = "테스트유저";
@@ -154,6 +160,28 @@ public abstract class BaseE2ETest {
 
         this.accessToken = response.token();
         return response;
+    }
+
+    /**
+     * 스케줄과 그 복용 시각을 지정한 시각에 등록한 것으로 바꾼다 (D44: 등록 전 회차는 BEFORE_REGISTRATION).
+     * 시각들은 등록 때부터 있던 것으로 보고 적용일(effective_from)을 비운다 (복용 시작일부터).
+     * 지난 날짜부터 시작한 스케줄로 놓침·이행률을 보는 테스트가 "처음부터 앱에 등록해 둔" 상황을 만들 때 쓴다.
+     * 트랜잭션 안이면 영속성 컨텍스트를 비워 다시 읽게 한다.
+     */
+    protected void registerScheduleAt(long scheduleId, java.time.LocalDateTime registeredAt) {
+        boolean inTransaction = org.springframework.transaction.support.TransactionSynchronizationManager
+                .isActualTransactionActive();
+        if (inTransaction) {
+            registrationEntityManager.flush();
+        }
+        registrationJdbc.update("UPDATE medication_schedule SET created_at = ? WHERE medication_schedule_id = ?",
+                registeredAt, scheduleId);
+        // 등록 때부터 있던 시각 = 복용 시작일부터 적용 (effective_from NULL)
+        registrationJdbc.update("UPDATE medication_time SET created_at = ?, effective_from = NULL "
+                + "WHERE medication_schedule_id = ?", registeredAt, scheduleId);
+        if (inTransaction) {
+            registrationEntityManager.clear();
+        }
     }
 
     /**

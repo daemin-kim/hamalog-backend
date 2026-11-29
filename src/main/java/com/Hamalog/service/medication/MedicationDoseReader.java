@@ -5,7 +5,8 @@ import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
-import com.Hamalog.dto.medication.projection.TakenDoseProjection;
+import com.Hamalog.domain.medication.ScheduleDoseProgress;
+import com.Hamalog.dto.medication.projection.RecordedDoseProjection;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import java.time.LocalDate;
@@ -113,28 +114,28 @@ public class MedicationDoseReader {
     }
 
     /**
-     * 스케줄별 누적 복용 횟수 (복용한 기록이 없는 스케줄은 키 없음).
+     * 스케줄별 진행 (누적 복용 횟수·전체 회차·순번, 쿼리 1번).
      *
-     * <p>전체 회차 수·회차 목록과 같은 규칙({@link MedicationSchedule#hasDose})의 회차에 붙은 복용 기록만 센다 -
-     * 미리 기록한 뒤 복용을 끝냈거나 시각을 지운 회차, 기간을 줄여 밖으로 밀려난 회차의 기록은 빠진다.
+     * <p>회차 목록과 같은 규칙({@link MedicationSchedule#hasDose})의 회차만 센다 - 미리 기록한 뒤 복용을 끝냈거나 시각을 지운 회차,
+     * 기간을 줄여 밖으로 밀려난 회차의 기록은 빠진다. 기록하지 않은 등록 전 회차(D44)도 전체 회차에서 빠진다.
      *
      * @param schedules 복용 시각까지 불러온 스케줄
      */
-    public Map<Long, Long> countTakenBySchedule(Collection<MedicationSchedule> schedules) {
+    public Map<Long, ScheduleDoseProgress> progressBySchedule(Collection<MedicationSchedule> schedules) {
         if (schedules.isEmpty()) {
             return Map.of();
         }
         Map<Long, MedicationSchedule> byId = new HashMap<>();
         schedules.forEach(schedule -> byId.put(schedule.getMedicationScheduleId(), schedule));
-        Map<Long, Long> counts = new HashMap<>();
-        for (TakenDoseProjection taken : medicationRecordRepository.findTakenDosesByScheduleIds(byId.keySet())) {
-            MedicationSchedule schedule = byId.get(taken.scheduleId());
-            MedicationTime time = schedule.findMedicationTimeById(taken.timeId());
-            if (time != null && schedule.hasDose(time, taken.scheduledDate())) {
-                counts.merge(taken.scheduleId(), 1L, Long::sum);
-            }
+        Map<Long, List<ScheduleDoseProgress.RecordedDose>> recordsBySchedule = new HashMap<>();
+        for (RecordedDoseProjection row : medicationRecordRepository.findRecordedDosesByScheduleIds(byId.keySet())) {
+            recordsBySchedule.computeIfAbsent(row.scheduleId(), id -> new ArrayList<>())
+                    .add(new ScheduleDoseProgress.RecordedDose(row.timeId(), row.scheduledDate(), Boolean.TRUE.equals(row.taken())));
         }
-        return counts;
+        Map<Long, ScheduleDoseProgress> progress = new HashMap<>();
+        byId.forEach((id, schedule) ->
+                progress.put(id, ScheduleDoseProgress.of(schedule, recordsBySchedule.getOrDefault(id, List.of()))));
+        return progress;
     }
 
     private static LocalDate latest(LocalDate a, LocalDate b) {

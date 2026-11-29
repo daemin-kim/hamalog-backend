@@ -127,6 +127,8 @@ public class MedicationScheduleService {
         if (imagePath != null) {
             medicationSchedule.updateImagePath(imagePath);
         }
+        // 등록 시각 (D44: 이 시각 전에 예정된 회차는 기록이 없으면 BEFORE_REGISTRATION) - 회차 계산과 같은 Clock
+        medicationSchedule.registerAt(java.time.LocalDateTime.now(clock));
 
         return medicationScheduleRepository.save(medicationSchedule);
     }

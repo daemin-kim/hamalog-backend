@@ -46,6 +46,10 @@ class MedicationScheduleServiceTest {
     @Mock
     private FileStorageService fileStorageService;
 
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(
+            java.time.Instant.parse("2026-11-29T03:00:00Z"), java.time.ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private MedicationScheduleService medicationScheduleService;
 

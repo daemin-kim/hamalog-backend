@@ -359,15 +359,17 @@ class MedicationRecordRepositoryTest {
         assertThat(medicationRecordRepository.findDoseRecordForUpdate(
                 morningTime.getMedicationTimeId(), date))
                 .get().extracting(MedicationRecord::getMedicationRecordId).isEqualTo(dose.getMedicationRecordId());
-        // 복용 완료 + 회차 날짜가 있는 기록만 (안 먹음·날짜 모르는 과거 기록 제외)
-        assertThat(medicationRecordRepository.findTakenDosesByScheduleIds(List.of(
+        // 회차 날짜가 있는 기록 (먹음·안 먹음), 날짜 모르는 과거 기록 제외
+        assertThat(medicationRecordRepository.findRecordedDosesByScheduleIds(List.of(
                 testSchedule.getMedicationScheduleId(), anotherSchedule.getMedicationScheduleId())))
-                .extracting("scheduleId", "timeId", "scheduledDate")
+                .extracting("scheduleId", "timeId", "scheduledDate", "taken")
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(testSchedule.getMedicationScheduleId(),
-                                morningTime.getMedicationTimeId(), date),
+                                morningTime.getMedicationTimeId(), date, true),
                         org.assertj.core.groups.Tuple.tuple(testSchedule.getMedicationScheduleId(),
-                                eveningTime.getMedicationTimeId(), date));
+                                eveningTime.getMedicationTimeId(), date, true),
+                        org.assertj.core.groups.Tuple.tuple(testSchedule.getMedicationScheduleId(),
+                                morningTime.getMedicationTimeId(), date.minusDays(1), false));
     }
 
     private Member createTestMember(String loginId) {

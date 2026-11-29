@@ -149,49 +149,45 @@ public class MedicationSchedule {
     }
 
     /**
-     * 처방 전체 회차 수 (홈 '(n/전체)'). 복약 기간에 실제로 있는(있을) 회차 수 ({@link #hasDose}):
-     * 나중에 추가한 시각은 추가한 날부터, 삭제·변경 전 시각은 그 전까지, 복용을 끝냈으면 끝낸 시각 전까지 센다.
-     * 누적 복용 횟수(takenCount)도 같은 규칙의 회차만 세므로 takenCount ≤ totalCount 이다.
+     * 그 복용 시각의 회차가 '등록된' 시각 = 스케줄 등록 시각과 복용 시각이 생긴 시각 중 늦은 쪽 (모르면 null, D44)
      */
-    public int getTotalDoseCount() {
-        int total = 0;
-        for (MedicationTime time : this.medicationTimes) {
-            for (LocalDate date = this.startOfAd; !date.isAfter(getEndDate()); date = date.plusDays(1)) {
-                if (hasDose(time, date)) {
-                    total++;
-                }
-            }
+    public LocalDateTime registeredAt(MedicationTime time) {
+        LocalDateTime timeCreatedAt = time.getCreatedAt();
+        if (this.createdAt == null) {
+            return timeCreatedAt;
         }
-        return total;
+        return timeCreatedAt != null && timeCreatedAt.isAfter(this.createdAt) ? timeCreatedAt : this.createdAt;
     }
 
     /**
-     * 이 스케줄에서 몇 번째 회차인지 (1부터, 기록과 무관). {@link #getTotalDoseCount} 와 같은 회차들을 예정 일시 순으로
-     * (04:00 이전 시각은 그 날의 마지막) 센다. 같은 예정 일시는 복용 시각 ID 순.
+     * 등록하기 전에 예정됐던 회차인지 (D44 - 기록이 없으면 BEFORE_REGISTRATION, 전체 회차·이행률에서 빠짐)
      */
-    public int doseIndexOf(LocalDate logicalDate, MedicationTime time) {
-        LocalDateTime target = DosePolicy.plannedAt(logicalDate, time.getTakeTime());
-        int before = 0;
-        for (MedicationTime other : this.medicationTimes) {
-            for (LocalDate date = this.startOfAd; !date.isAfter(getEndDate()); date = date.plusDays(1)) {
-                LocalDateTime plannedAt = DosePolicy.plannedAt(date, other.getTakeTime());
-                boolean earlier = plannedAt.isBefore(target)
-                        || (plannedAt.equals(target) && other != time && isEarlierId(other, time));
-                if (earlier && hasDose(other, date)) {
-                    before++;
-                }
-            }
-        }
-        return before + 1;
+    public boolean isBeforeRegistration(MedicationTime time, LocalDate logicalDate) {
+        LocalDateTime registeredAt = registeredAt(time);
+        return registeredAt != null && DosePolicy.plannedAt(logicalDate, time.getTakeTime()).isBefore(registeredAt);
     }
 
-    private static boolean isEarlierId(MedicationTime a, MedicationTime b) {
-        Long idA = a.getMedicationTimeId();
-        Long idB = b.getMedicationTimeId();
-        if (idA == null || idB == null) {
-            return idB == null && idA != null;
+    /**
+     * 처방 전체 회차 수 (홈 '(n/전체)', 기록을 모를 때). 기록을 반영한 값은 {@link ScheduleDoseProgress}.
+     */
+    public int getTotalDoseCount() {
+        return ScheduleDoseProgress.of(this, List.of()).totalCount();
+    }
+
+    /**
+     * 몇 번째 회차인지 (기록을 모를 때). 기록을 반영한 값은 {@link ScheduleDoseProgress#indexOf}.
+     */
+    public int doseIndexOf(LocalDate logicalDate, MedicationTime time) {
+        return ScheduleDoseProgress.of(this, List.of()).indexOf(logicalDate, time);
+    }
+
+    /**
+     * 등록 시각을 남긴다 (서비스가 주입된 Clock 으로 부른다, 이미 있으면 그대로). 없으면 저장할 때 현재 시각.
+     */
+    public void registerAt(LocalDateTime registeredAt) {
+        if (this.createdAt == null) {
+            this.createdAt = registeredAt;
         }
-        return idA < idB;
     }
 
     /**

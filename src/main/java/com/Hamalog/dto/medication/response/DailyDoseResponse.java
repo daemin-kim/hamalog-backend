@@ -3,6 +3,7 @@ package com.Hamalog.dto.medication.response;
 import com.Hamalog.domain.medication.DoseSlot;
 import com.Hamalog.domain.medication.DoseTally;
 import com.Hamalog.domain.medication.MedicationDose;
+import com.Hamalog.domain.medication.ScheduleDoseProgress;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -32,7 +33,7 @@ public record DailyDoseResponse(
 ) {
     @Schema(description = "하루 회차 요약")
     public record DoseSummary(
-            @Schema(description = "그날 전체 회차 수 (UPCOMING·DUE 포함)", example = "6")
+            @Schema(description = "그날 전체 회차 수 (UPCOMING·DUE 포함, 기록하지 않은 BEFORE_REGISTRATION 제외)", example = "6")
             int scheduled,
 
             @Schema(description = "복용 회차 수 (TAKEN + TAKEN_LATE)", example = "4")
@@ -45,10 +46,16 @@ public record DailyDoseResponse(
             int missed,
 
             @Schema(description = "이행률 (%) = taken / (taken + skipped + missed), 분모 0 이면 0.0", example = "80.0")
-            double rate
+            double rate,
+
+            @Schema(description = "기록하지 않은 등록 전 회차 수 (BEFORE_REGISTRATION, 위 모든 수에서 빠짐 - D44)", example = "2")
+            int beforeRegistration
     ) {
-        public static DoseSummary from(DoseTally tally) {
-            return new DoseSummary(tally.scheduled(), tally.takenTotal(), tally.skipped(), tally.missed(), tally.rate());
+        public static DoseSummary of(List<MedicationDose> doses) {
+            DoseTally tally = DoseTally.of(doses);
+            int beforeRegistration = (int) doses.stream().filter(MedicationDose::isBeforeRegistration).count();
+            return new DoseSummary(tally.scheduled(), tally.takenTotal(), tally.skipped(), tally.missed(), tally.rate(),
+                    beforeRegistration);
         }
     }
 
@@ -66,18 +73,12 @@ public record DailyDoseResponse(
     /**
      * 하루 회차 목록으로 응답 생성
      *
-     * @param date        논리적 날짜
-     * @param doses       그날 회차 (화면 정렬 순)
-     * @param takenCounts 스케줄 ID → 누적 복용 횟수
+     * @param date     논리적 날짜
+     * @param doses    그날 회차 (화면 정렬 순)
+     * @param progress 스케줄 ID → 진행 (누적 복용·전체 회차·순번)
+     * @param groups   스케줄 ID → 복약 그룹 (그룹 없는 약은 없음)
      */
-    public static DailyDoseResponse of(LocalDate date, List<MedicationDose> doses, Map<Long, Long> takenCounts) {
-        return of(date, doses, takenCounts, Map.of());
-    }
-
-    /**
-     * @param groups 스케줄 ID → 복약 그룹 (그룹 없는 약은 없음)
-     */
-    public static DailyDoseResponse of(LocalDate date, List<MedicationDose> doses, Map<Long, Long> takenCounts,
+    public static DailyDoseResponse of(LocalDate date, List<MedicationDose> doses, Map<Long, ScheduleDoseProgress> progress,
                                        Map<Long, ScheduleGroupProjection> groups) {
         List<SlotDoses> slots = Arrays.stream(DoseSlot.values())
                 .map(slot -> new SlotDoses(slot, doses.stream()
@@ -85,11 +86,11 @@ public record DailyDoseResponse(
                         .sorted(MedicationDose.DISPLAY_ORDER)
                         .map(dose -> DoseResponse.from(
                                 dose,
-                                takenCounts.getOrDefault(dose.schedule().getMedicationScheduleId(), 0L),
+                                progress.get(dose.schedule().getMedicationScheduleId()),
                                 groups.get(dose.schedule().getMedicationScheduleId())))
                         .toList()))
                 .toList();
-        return new DailyDoseResponse(date, DoseSummary.from(DoseTally.of(doses)), slots, null);
+        return new DailyDoseResponse(date, DoseSummary.of(doses), slots, null);
     }
 
     /**

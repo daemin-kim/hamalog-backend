@@ -7,8 +7,9 @@ import java.util.Collection;
  *
  * 이행률 = (TAKEN + TAKEN_LATE) / (TAKEN + TAKEN_LATE + SKIPPED + MISSED) × 100 (소수 첫째 자리).
  * UPCOMING·DUE 회차는 분모에서 제외하므로 이행률은 100% 를 넘을 수 없다.
+ * 기록하지 않은 등록 전 회차(BEFORE_REGISTRATION, D44)는 전체 회차 수에서도 빠진다.
  *
- * @param scheduled 전체 회차 수 (UPCOMING·DUE 포함)
+ * @param scheduled 전체 회차 수 (UPCOMING·DUE 포함, BEFORE_REGISTRATION 제외)
  * @param taken     TAKEN 회차 수
  * @param takenLate TAKEN_LATE 회차 수
  * @param skipped   SKIPPED 회차 수
@@ -23,18 +24,22 @@ public record DoseTally(int scheduled, int taken, int takenLate, int skipped, in
         int takenLate = 0;
         int skipped = 0;
         int missed = 0;
+        int scheduled = 0;
         for (MedicationDose dose : doses) {
+            if (dose.status().isScheduled()) {
+                scheduled++;
+            }
             switch (dose.status()) {
                 case TAKEN -> taken++;
                 case TAKEN_LATE -> takenLate++;
                 case SKIPPED -> skipped++;
                 case MISSED -> missed++;
                 default -> {
-                    // UPCOMING, DUE 는 전체 회차 수에만 포함
+                    // UPCOMING, DUE 는 전체 회차 수에만 포함, BEFORE_REGISTRATION 은 어디에도 넣지 않음
                 }
             }
         }
-        return new DoseTally(doses.size(), taken, takenLate, skipped, missed);
+        return new DoseTally(scheduled, taken, takenLate, skipped, missed);
     }
 
     /**

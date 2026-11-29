@@ -5,6 +5,7 @@ import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
+import com.Hamalog.domain.medication.ScheduleDoseProgress;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.dto.medication.request.DoseBatchRequest;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
@@ -34,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 복용 회차 기록 서비스 (회차 기준 upsert)
  *
  * 회차 = (스케줄, 복용 시각, 논리적 날짜). 같은 회차에 여러 번 기록해도 복약 기록은 1건이다.
- * 기록 가능한 날짜는 복약 기간 안에서 오늘(논리적 날짜)부터 7일 전까지다.
+ * 기록 가능한 날짜는 복약 기간 안에서 오늘(논리적 날짜)을 포함한 7일, 즉 오늘−6일 ~ 오늘이다 (UX D8).
  * 예정 시각이 아직 오지 않은 오늘 회차도 미리 기록할 수 있다.
  *
  * 오늘 회차를 기록해 오늘 예정 회차가 모두 기록되면 '오늘 약 기록' 미션 코인을 같은 트랜잭션에서 지급하고
@@ -47,8 +48,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class MedicationDoseCommandService {
 
-    /** 과거 회차 소급 기록 가능 일수 */
-    static final int MAX_BACKFILL_DAYS = 7;
+    /** 과거 회차 소급 기록 가능 일수 - 오늘 포함 7일 = 오늘 − 6일까지 (UX D8, 예전에는 오늘 − 7일까지라 하루 더 열려 있었다) */
+    static final int MAX_BACKFILL_DAYS = 6;
 
     private static final Comparator<DoseBatchRequest.DoseKey> DOSE_KEY_ORDER = Comparator
             .comparing(DoseBatchRequest.DoseKey::scheduleId)
@@ -92,9 +93,8 @@ public class MedicationDoseCommandService {
         List<MissionRewardResponse> rewards = missionRewardService.rewardDoseRecorded(memberId, date);
 
         MedicationDose dose = MedicationDose.of(target.schedule(), target.time(), date, record, dosePolicy, now);
-        long takenCount = medicationDoseReader.countTakenBySchedule(List.of(target.schedule()))
-                .getOrDefault(scheduleId, 0L);
-        return DoseResponse.from(dose, takenCount, medicationScheduleGroupService.findGroupOfSchedule(scheduleId))
+        ScheduleDoseProgress progress = medicationDoseReader.progressBySchedule(List.of(target.schedule())).get(scheduleId);
+        return DoseResponse.from(dose, progress, medicationScheduleGroupService.findGroupOfSchedule(scheduleId))
                 .withRewards(rewards);
     }
 
@@ -179,7 +179,7 @@ public class MedicationDoseCommandService {
     }
 
     /**
-     * 기록 가능한 날짜: 오늘(논리적 날짜) - 7일 ≤ date ≤ 오늘, 그리고 복약 기간 안
+     * 기록 가능한 날짜: 오늘(논리적 날짜) - 6일 ≤ date ≤ 오늘 (오늘 포함 7일), 그리고 복약 기간 안
      */
     private void validateDoseDate(MedicationSchedule schedule, LocalDate date, LocalDateTime now) {
         LocalDate today = DosePolicy.logicalDateOf(now);

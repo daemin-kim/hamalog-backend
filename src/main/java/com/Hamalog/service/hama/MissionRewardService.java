@@ -94,10 +94,13 @@ public class MissionRewardService {
     }
 
     /**
-     * 오늘 예정된 회차가 1개 이상이고 모두 기록됐는지 (먹었어요·안 먹었어요 모두 기록으로 침, G-1)
+     * 오늘 예정된 회차가 1개 이상이고 모두 기록됐는지 (먹었어요·안 먹었어요 모두 기록으로 침, G-1).
+     * 기록하지 않은 등록 전 회차(BEFORE_REGISTRATION, D44)는 기록해야 할 회차가 아니다.
      */
     boolean allDosesRecorded(Long memberId, LocalDate today, LocalDateTime now) {
-        List<MedicationDose> doses = medicationDoseReader.readDoses(memberId, today, today, now);
+        List<MedicationDose> doses = medicationDoseReader.readDoses(memberId, today, today, now).stream()
+                .filter(dose -> !dose.isBeforeRegistration())
+                .toList();
         return !doses.isEmpty() && doses.stream().allMatch(dose -> dose.record() != null);
     }
 

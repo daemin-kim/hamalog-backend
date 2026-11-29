@@ -761,7 +761,9 @@ formData.append('image', imageFile); // 선택
 | `TAKEN_LATE` | 복용 기록, `takenAt` > 예정 + 2시간 | 분모·분자 |
 | `SKIPPED` | "안 먹음" 기록 | 분모 |
 | `MISSED` | 기록 없이 예정 + 2시간 경과 (지난 날짜는 전부) | 분모 |
+| `BEFORE_REGISTRATION` | 기록 없음, 스케줄(또는 그 복용 시각)을 **등록하기 전**에 예정됐던 회차 (UX D44). 놓침이 아닌 중립 - 기록할 수 있고, 기록하면 위 상태(TAKEN·SKIPPED 등)가 된다. 시작일을 과거로 잡은 경우의 지난 회차도 같다 | **제외** (분모·`scheduled`·`totalCount`·놓침·'오늘 약 기록' 미션·홈 캘린더·통계·리포트 모두) |
 
+- **등록 전 회차 (D44)**: 등록 시각 = 스케줄 등록 시각과 그 복용 시각이 생긴 시각(나중에 추가·변경한 시각) 중 늦은 쪽. 예) 밤 21:20 에 등록하면 그날 09:00·13:00 은 `BEFORE_REGISTRATION`, 22:00 은 `UPCOMING`. 등록 시각을 모르는 예전 데이터는 적용일(`effectiveFrom`) 규칙만 쓴다.
 - 경계값: 정확히 예정 + 2시간은 아직 `DUE`, 그 시각의 복용은 `TAKEN`. 2시간은 서버 설정값 `hamalog.medication.dose-grace-period` (기본 `2h`).
 - 이행률 `rate` = (TAKEN + TAKEN_LATE) / (TAKEN + TAKEN_LATE + SKIPPED + MISSED) × 100, 소수 첫째 자리, 분모 0 이면 `0.0`.
 
@@ -770,7 +772,7 @@ formData.append('image', imageFile); // 선택
 ```json
 {
   "date": "2026-11-29",
-  "summary": { "scheduled": 4, "taken": 1, "skipped": 0, "missed": 1, "rate": 50.0 },
+  "summary": { "scheduled": 4, "taken": 1, "skipped": 0, "missed": 1, "rate": 50.0, "beforeRegistration": 0 },
   "slots": [
     {
       "slot": "MORNING",
@@ -815,7 +817,8 @@ formData.append('image', imageFile); // 선택
 
 | **필드** | **설명** |
 | --- | --- |
-| `summary.scheduled` | 그날 전체 회차 수 (UPCOMING·DUE 포함, "1/4" 표시용) |
+| `summary.scheduled` | 그날 전체 회차 수 (UPCOMING·DUE 포함, 기록하지 않은 `BEFORE_REGISTRATION` 제외, "1/4" 표시용) |
+| `summary.beforeRegistration` | 기록하지 않은 등록 전 회차 수 (D44, 다른 summary 수에 들어가지 않음). 회차 자체는 `slots` 에 그대로 있어 기록할 수 있다 |
 | `summary.taken` | TAKEN + TAKEN_LATE |
 | `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
 | `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |
@@ -835,7 +838,7 @@ formData.append('image', imageFile); // 선택
 - `status`: `TAKEN` 또는 `SKIPPED` (그 외 값은 400).
 - `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
 - 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
-- 기록 가능 날짜: 복약 기간 안에서 **오늘 ~ 7일 전**, 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·8일 이상 전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
+- 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
 - 다른 회원의 스케줄은 403, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
 - 같은 회차에 요청이 거의 동시에 와도(두 기기·연타) 차례로 덮어쓰며 409 로 실패하지 않습니다. 기록이 없던 회차를 정확히 동시에 처음 기록한 경우에만 한쪽이 409 `RESOURCE_CONFLICT` 입니다.
 - 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개 + **`rewards`** (이번 기록으로 지급된 미션 보상, 없으면 `[]`). 하마씨 미션 규칙은 아래 **하마씨 API** 참고.
@@ -1657,7 +1660,7 @@ formData.append('image', imageFile); // 선택
 | **미션 코드** | **이름** | **코인** | **달성 조건 · 판정 시점** | **미완료 시 이동 (`target`)** |
 | --- | --- | --- | --- | --- |
 | `ATTENDANCE` | 출석 | 5 | `POST /hama/attendance` 그날 첫 호출 | `null` (자동 달성) |
-| `DOSE_ALL_RECORDED` | 오늘 약 기록 | 10 | 오늘 예정된 회차가 **모두 기록**됨 — 먹었어요(`TAKEN`)·안 먹었어요(`SKIPPED`) 모두 기록으로 침. `PUT /medication-doses/…` · `POST /medication-doses/batch` 에서 판정. 오늘 예정이 0 이면 미션이 목록에서 빠짐 | `HOME_DOSES` |
+| `DOSE_ALL_RECORDED` | 오늘 약 기록 | 10 | 오늘 예정된 회차가 **모두 기록**됨 — 먹었어요(`TAKEN`)·안 먹었어요(`SKIPPED`) 모두 기록으로 침. 기록하지 않은 등록 전 회차(`BEFORE_REGISTRATION`)는 기록할 회차로 치지 않음. `PUT /medication-doses/…` · `POST /medication-doses/batch` 에서 판정. 오늘 예정이 0 이면 미션이 목록에서 빠짐 | `HOME_DOSES` |
 | `MOOD_RECORDED` | 기분 기록 | 5 | 오늘 날짜 마음 일기 생성 (`MOOD_ONLY` 포함). `POST /mood-diary` 에서 판정 | `MOOD_DIARY` |
 
 - **자동 지급**: 조건을 채운 기록 요청이 저장될 때 같은 트랜잭션에서 지급하고, 그 응답의 `rewards` 에 담습니다 (없으면 `[]`). 앱은 이걸로 축하 토스트를 띄웁니다.
@@ -1994,7 +1997,7 @@ formData.append('image', imageFile); // 선택
 | `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
 | `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
 | `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
-| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘부터 7일 전까지만 기록할 수 있습니다. | 400 |
+| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다. (오늘−6일 이전·미래·기간 밖·복용을 끝낸 뒤·시각 적용 전 회차) | 400 |
 | `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
 
 **증상 관련**

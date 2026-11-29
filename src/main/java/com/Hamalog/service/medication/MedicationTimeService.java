@@ -70,7 +70,9 @@ public class MedicationTimeService {
         MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
 
-        MedicationTime time = new MedicationTime(schedule, request.takeTime(), resolveEffectiveFrom(schedule));
+        // 생긴 시각 (D44: 이 시각 전에 예정된 회차는 기록이 없으면 BEFORE_REGISTRATION)
+        MedicationTime time = new MedicationTime(
+                schedule, request.takeTime(), resolveEffectiveFrom(schedule), LocalDateTime.now(clock));
         MedicationTime savedTime = medicationTimeRepository.save(time);
 
         log.info("복약 알림 시간 생성 완료 - timeId: {}", savedTime.getMedicationTimeId());

@@ -3,6 +3,7 @@ package com.Hamalog.service.medication;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationSchedule;
+import com.Hamalog.domain.medication.ScheduleDoseProgress;
 import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import java.time.Clock;
@@ -47,10 +48,10 @@ public class MedicationDoseQueryService {
         Map<Long, MedicationSchedule> schedules = new LinkedHashMap<>();
         doses.forEach(dose -> schedules.putIfAbsent(dose.schedule().getMedicationScheduleId(), dose.schedule()));
         Set<Long> scheduleIds = schedules.keySet();
-        Map<Long, Long> takenCounts = medicationDoseReader.countTakenBySchedule(schedules.values());
+        Map<Long, ScheduleDoseProgress> progress = medicationDoseReader.progressBySchedule(schedules.values());
         // 홈 약 줄의 그룹 색 점·이름 (스케줄 ID 로 한 번에)
         Map<Long, ScheduleGroupProjection> groups = medicationScheduleGroupService.findGroupsBySchedules(scheduleIds);
 
-        return DailyDoseResponse.of(targetDate, doses, takenCounts, groups);
+        return DailyDoseResponse.of(targetDate, doses, progress, groups);
     }
 }

@@ -14,7 +14,7 @@ public record MoodDiaryUpdateRequest(
         MoodType moodType,
 
         @NotNull(message = "{moodDiary.diaryType.notNull}")
-        @Schema(description = "일기 형식 (TEMPLATE: 템플릿 형식, FREE_FORM: 자유 형식)",
+        @Schema(description = "일기 형식 (TEMPLATE: 템플릿 형식, FREE_FORM: 자유 형식, MOOD_ONLY: 기분만 기록)",
                 example = "TEMPLATE", requiredMode = Schema.RequiredMode.REQUIRED)
         DiaryType diaryType,
 

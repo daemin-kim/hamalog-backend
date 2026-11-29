@@ -112,12 +112,12 @@ class MedicationScheduleCreateRequestTest {
         assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("name"));
     }
 
-    // HospitalName validation tests
+    // HospitalName validation tests — 병원명은 선택값 (영양제·자가 복용 약)
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t", "\n"})
-    @DisplayName("Should fail validation when hospitalName is null, empty, or blank")
-    void validation_WithInvalidHospitalName_ShouldFailValidation(String hospitalName) {
+    @DisplayName("hospitalName 은 비어 있어도 통과한다")
+    void validation_WithEmptyHospitalName_ShouldPass(String hospitalName) {
         // given
         MedicationScheduleCreateRequest request = createValidRequestBuilder()
                 .hospitalName(hospitalName)
@@ -127,14 +127,13 @@ class MedicationScheduleCreateRequestTest {
         Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
 
         // then
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
-        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("hospitalName"));
+        assertThat(violations).noneMatch(v -> v.getPropertyPath().toString().equals("hospitalName"));
     }
 
     // PrescriptionDate validation tests
     @Test
-    @DisplayName("Should fail validation when prescriptionDate is null")
-    void validation_WithNullPrescriptionDate_ShouldFailValidation() {
+    @DisplayName("prescriptionDate 는 선택값이라 null 이어도 통과한다")
+    void validation_WithNullPrescriptionDate_ShouldPass() {
         // given
         MedicationScheduleCreateRequest request = createValidRequestBuilder()
                 .prescriptionDate(null)
@@ -144,8 +143,7 @@ class MedicationScheduleCreateRequestTest {
         Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
 
         // then
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(1);
-        assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().equals("prescriptionDate"));
+        assertThat(violations).noneMatch(v -> v.getPropertyPath().toString().equals("prescriptionDate"));
     }
 
     // StartOfAd validation tests

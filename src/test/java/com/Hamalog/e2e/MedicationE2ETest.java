@@ -83,6 +83,52 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
+        @DisplayName("이미지를 함께 등록하면 바로 조회된다 (등록 시 이미지 미저장 회귀 방지)")
+        void createWithImageStoresImage() throws Exception {
+            loginAsTestMember();
+            String data = String.format("""
+                {"memberId": %d, "name": "비타민D", "startOfAd": "%s",
+                 "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
+                """, testMember.getMemberId(), LocalDate.now());
+            MockMultipartFile dataPart = new MockMultipartFile(
+                "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
+            // 최소 PNG (1x1)
+            byte[] png = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            MockMultipartFile imagePart = new MockMultipartFile("image", "pill.png", "image/png", png);
+
+            String body = mockMvc.perform(multipart("/medication-schedule")
+                    .file(dataPart).file(imagePart)
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long scheduleId = objectMapper.readTree(body).get("medicationScheduleId").asLong();
+
+            mockMvc.perform(get("/medication-schedule/{id}/image", scheduleId)
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("병원명·처방일 없이도 등록된다 (영양제 등)")
+        void createWithoutHospitalAndPrescriptionDate() throws Exception {
+            loginAsTestMember();
+            String data = String.format("""
+                {"memberId": %d, "name": "오메가3", "startOfAd": "%s",
+                 "prescriptionDays": 90, "perDay": 1, "alarmType": "VIBE"}
+                """, testMember.getMemberId(), LocalDate.now());
+            MockMultipartFile dataPart = new MockMultipartFile(
+                "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
+
+            mockMvc.perform(multipart("/medication-schedule")
+                    .file(dataPart)
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.hospitalName").isEmpty())
+                .andExpect(jsonPath("$.prescriptionDate").isEmpty());
+        }
+
+        @Test
         @DisplayName("다른 회원의 스케줄 상세 조회는 403")
         void otherMemberIsForbidden() throws Exception {
             loginAsTestMember();

@@ -36,10 +36,10 @@ public class MedicationSchedule {
     @Column(length = 20, nullable = false)
     private String name;
 
-    @Column(name = "hospital_name", length = 20, nullable = false)
+    @Column(name = "hospital_name", length = 20)
     private String hospitalName;
 
-    @Column(name = "prescription_date", nullable = false)
+    @Column(name = "prescription_date")
     private LocalDate prescriptionDate;
 
     @Column(columnDefinition = "TEXT")

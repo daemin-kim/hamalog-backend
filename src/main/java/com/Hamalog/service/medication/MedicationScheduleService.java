@@ -92,6 +92,17 @@ public class MedicationScheduleService {
     public MedicationSchedule createMedicationSchedule(
             MedicationScheduleCreateRequest medicationScheduleCreateRequest
     ) {
+        return createMedicationSchedule(medicationScheduleCreateRequest, null);
+    }
+
+    /**
+     * 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public MedicationSchedule createMedicationSchedule(
+            MedicationScheduleCreateRequest medicationScheduleCreateRequest,
+            String imagePath
+    ) {
         // 입력값 검증
         validateMedicationScheduleRequest(medicationScheduleCreateRequest);
 
@@ -114,6 +125,10 @@ public class MedicationScheduleService {
                 medicationScheduleCreateRequest.perDay(),
                 medicationScheduleCreateRequest.alarmType()
         );
+
+        if (imagePath != null) {
+            medicationSchedule.updateImagePath(imagePath);
+        }
 
         MedicationSchedule savedSchedule = medicationScheduleRepository.save(medicationSchedule);
         
@@ -247,7 +262,8 @@ public class MedicationScheduleService {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
 
-        if (request.prescriptionDate() == null || request.startOfAd() == null) {
+        // 병원명·처방일은 선택값 (영양제·자가 복용 약 등록 허용). 복용 시작일만 필수.
+        if (request.startOfAd() == null) {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
     }
@@ -264,7 +280,8 @@ public class MedicationScheduleService {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
 
-        if (request.prescriptionDate() == null || request.startOfAd() == null) {
+        // 병원명·처방일은 선택값 (영양제·자가 복용 약 등록 허용). 복용 시작일만 필수.
+        if (request.startOfAd() == null) {
             throw new InvalidInputException(ErrorCode.MISSING_REQUIRED_FIELD);
         }
     }
@@ -273,7 +290,7 @@ public class MedicationScheduleService {
      * 날짜 범위 검증 - 시작일은 처방일 이후여야 함
      */
     private void validateDateRange(LocalDate prescriptionDate, LocalDate startOfAd) {
-        if (startOfAd.isBefore(prescriptionDate)) {
+        if (prescriptionDate != null && startOfAd.isBefore(prescriptionDate)) {
             log.warn("Invalid date range: startOfAd {} is before prescriptionDate {}", startOfAd, prescriptionDate);
             throw new InvalidInputException(ErrorCode.INVALID_DATE_RANGE);
         }

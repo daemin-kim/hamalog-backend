@@ -105,6 +105,28 @@ public class MoodDiary {
                 .build();
     }
 
+    public static MoodDiary createMoodOnlyType(Member member, LocalDate diaryDate, MoodType moodType) {
+        return MoodDiary.builder()
+                .member(member)
+                .diaryDate(diaryDate)
+                .moodType(moodType)
+                .diaryType(DiaryType.MOOD_ONLY)
+                .build();
+    }
+
+    /**
+     * 기분만 남기는 간단 일기로 수정 (본문 삭제)
+     */
+    public void updateAsMoodOnlyType(MoodType moodType) {
+        this.moodType = moodType;
+        this.diaryType = DiaryType.MOOD_ONLY;
+        this.freeContent = null;
+        this.templateAnswer1 = null;
+        this.templateAnswer2 = null;
+        this.templateAnswer3 = null;
+        this.templateAnswer4 = null;
+    }
+
     /**
      * 템플릿 형식으로 일기 내용 수정
      */

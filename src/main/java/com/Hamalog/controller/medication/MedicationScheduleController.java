@@ -126,8 +126,18 @@ public class MedicationScheduleController {
             MultipartFile image,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        MedicationSchedule createdMedicationSchedule = medicationScheduleService.createMedicationSchedule(medicationScheduleCreateRequest);
-        return ResponseEntity.status(HttpStatus.CREATED).body(MedicationScheduleResponse.from(createdMedicationSchedule));
+        // 이전에는 image 파트를 받기만 하고 저장하지 않아 등록 직후 사진이 없었다.
+        String imagePath = (image != null && !image.isEmpty()) ? fileStorageService.save(image) : null;
+        try {
+            MedicationSchedule createdMedicationSchedule =
+                    medicationScheduleService.createMedicationSchedule(medicationScheduleCreateRequest, imagePath);
+            return ResponseEntity.status(HttpStatus.CREATED).body(MedicationScheduleResponse.from(createdMedicationSchedule));
+        } catch (RuntimeException e) {
+            if (imagePath != null) {
+                fileStorageService.delete(imagePath); // 스케줄 생성 실패 시 고아 파일 정리
+            }
+            throw e;
+        }
     }
 
     @Operation(summary = "복약 스케줄 수정",

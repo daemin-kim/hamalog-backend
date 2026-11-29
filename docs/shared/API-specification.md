@@ -209,6 +209,10 @@
 
 **등록 요청 (multipart/form-data)**
 
+> - `data` 파트는 `Content-Type: application/json` 으로 보내야 합니다 (없으면 415).
+> - `image` 파트(선택, 최대 5MB)는 등록과 함께 저장되며 `/medication-schedule/{id}/image` 로 바로 조회됩니다.
+> - `hospitalName`, `prescriptionDate` 는 **선택값**입니다 (영양제·자가 복용 약). 처방일이 있으면 `startOfAd` 는 그 이후여야 합니다.
+
 ```jsx
 const formData = new FormData();
 formData.append('data', JSON.stringify({
@@ -493,6 +497,19 @@ formData.append('image', imageFile); // 선택
   "freeContent": "오늘은 전반적으로 평온한 하루였다..."
 }
 ```
+
+**기분만 기록 (오늘은 간단히)**
+
+```json
+{
+  "memberId": 1,
+  "diaryDate": "2026-11-29",
+  "moodType": "PEACEFUL",
+  "diaryType": "MOOD_ONLY"
+}
+```
+
+`diaryType`: `TEMPLATE`(질문 4개 모두 필수) · `FREE_FORM`(`freeContent` 필수) · `MOOD_ONLY`(본문 없음, 보내도 무시).
 
 **기분 타입 (MoodType):**
 

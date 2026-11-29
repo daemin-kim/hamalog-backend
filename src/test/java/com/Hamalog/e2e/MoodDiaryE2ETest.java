@@ -105,6 +105,28 @@ class MoodDiaryE2ETest extends BaseE2ETest {
     }
 
     @Nested
+    @DisplayName("시나리오 4: 기분만 기록 (오늘은 간단히)")
+    class MoodOnly {
+
+        @Test
+        @DisplayName("본문 없이 기분만으로 일기를 저장한다")
+        void createMoodOnlyDiary() throws Exception {
+            loginAsTestMember();
+            String json = String.format("""
+                {"memberId": %d, "diaryDate": "%s", "moodType": "SAD", "diaryType": "MOOD_ONLY"}
+                """, testMember.getMemberId(), LocalDate.now());
+
+            mockMvc.perform(post("/mood-diary")
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.diaryType").value("MOOD_ONLY"))
+                .andExpect(jsonPath("$.moodType").value("SAD"));
+        }
+    }
+
+    @Nested
     @DisplayName("시나리오 2: 인증 필요")
     class AuthRequired {
 

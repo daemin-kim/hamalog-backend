@@ -167,6 +167,8 @@ public class MoodDiaryService {
                     request.templateAnswer3(),
                     request.templateAnswer4()
             );
+        } else if (request.diaryType() == DiaryType.MOOD_ONLY) {
+            moodDiary.updateAsMoodOnlyType(request.moodType());
         } else {
             moodDiary.updateAsFreeFormType(
                     request.moodType(),
@@ -187,7 +189,7 @@ public class MoodDiaryService {
             if (!request.isValidFreeFormType()) {
                 throw new InvalidDiaryTypeException();
             }
-        } else {
+        } else if (request.diaryType() != DiaryType.MOOD_ONLY) {
             throw new InvalidDiaryTypeException();
         }
     }
@@ -201,7 +203,7 @@ public class MoodDiaryService {
             if (!request.isValidFreeFormType()) {
                 throw new InvalidDiaryTypeException();
             }
-        } else {
+        } else if (request.diaryType() != DiaryType.MOOD_ONLY) {
             throw new InvalidDiaryTypeException();
         }
     }
@@ -217,6 +219,8 @@ public class MoodDiaryService {
                     request.templateAnswer3(),
                     request.templateAnswer4()
             );
+        } else if (request.diaryType() == DiaryType.MOOD_ONLY) {
+            return MoodDiary.createMoodOnlyType(member, request.diaryDate(), request.moodType());
         } else {
             return MoodDiary.createFreeFormType(
                     member,

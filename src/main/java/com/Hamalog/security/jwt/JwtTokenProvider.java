@@ -183,6 +183,24 @@ public class JwtTokenProvider {
         return false;
     }
 
+    /**
+     * 서명·만료·발급자만 확인하고 회원 ID 를 꺼낸다 (블랙리스트·세션 종료는 보지 않음).
+     * 레이트 리밋을 회원 단위로 셀 때 쓴다 — 인증 자체는 {@link #validateToken} 으로 한다.
+     *
+     * @return 서명이 맞는 토큰의 memberId, 아니면 empty
+     */
+    public java.util.Optional<Long> peekMemberId(String token) {
+        if (!StringUtils.hasText(token)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            Object memberId = parseClaims(token).get("memberId");
+            return memberId instanceof Number number ? java.util.Optional.of(number.longValue()) : java.util.Optional.empty();
+        } catch (JwtException | IllegalArgumentException | IllegalStateException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
     public String getLoginIdFromToken(String token) {
         return parseClaims(token).getSubject();
     }

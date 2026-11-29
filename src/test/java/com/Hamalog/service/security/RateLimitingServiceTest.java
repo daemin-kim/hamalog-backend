@@ -1,212 +1,190 @@
 package com.Hamalog.service.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-import java.util.concurrent.TimeUnit;
+import com.Hamalog.config.RateLimitProperties;
+import com.Hamalog.security.LoginIds;
+import com.Hamalog.service.security.RateLimitingService.Decision;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.Mockito;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.data.redis.serializer.RedisSerializer;
 
-/**
- * RateLimitingService 테스트
- */
-@ExtendWith(MockitoExtension.class)
-@DisplayName("RateLimitingService 테스트")
+@DisplayName("RateLimitingService 테스트 (원자적 슬라이딩 윈도, 회원·IP+loginId 키)")
 class RateLimitingServiceTest {
 
-    @Mock
-    private RedisTemplate<String, Object> redisTemplate;
-
-    @Mock
-    private ZSetOperations<String, Object> zSetOperations;
-
-    private RateLimitingService rateLimitingService;
+    @SuppressWarnings("unchecked")
+    private final RedisTemplate<String, Object> redisTemplate = mock(RedisTemplate.class);
+    private final AtomicLong now = new AtomicLong(1_700_000_000_000L);
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private RateLimitingService service;
 
     @BeforeEach
     void setUp() {
-        lenient().when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
-        rateLimitingService = new RateLimitingService(redisTemplate);
+        service = new RateLimitingService(redisTemplate, new RateLimitProperties(), meterRegistry, now::get);
     }
 
-    @Test
-    @DisplayName("인증 요청 속도 제한 - 정상 처리")
-    void tryConsumeAuthRequest_Success() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(0L);
-        given(zSetOperations.add(anyString(), anyString(), anyDouble())).willReturn(true);
-
-        // When
-        boolean result = rateLimitingService.tryConsumeAuthRequest(key);
-
-        // Then
-        assertThat(result).isTrue();
-        verify(zSetOperations, times(2)).removeRangeByScore(anyString(), eq(0.0), anyDouble());
-        verify(zSetOperations, times(2)).add(anyString(), anyString(), anyDouble());
-        verify(redisTemplate, times(2)).expire(anyString(), anyLong(), eq(TimeUnit.MILLISECONDS));
+    @SuppressWarnings("unchecked")
+    private void scriptReturns(List<?>... results) {
+        var stub = when(redisTemplate.execute(any(RedisScript.class), any(RedisSerializer.class),
+                any(RedisSerializer.class), anyList(), any(Object[].class)));
+        for (List<?> result : results) {
+            stub = stub.thenReturn(result);
+        }
     }
 
-    @Test
-    @DisplayName("인증 요청 속도 제한 - 분당 제한 초과")
-    void tryConsumeAuthRequest_ExceedsMinuteLimit() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(5L);
-
-        // When
-        boolean result = rateLimitingService.tryConsumeAuthRequest(key);
-
-        // Then
-        assertThat(result).isFalse();
-        verify(zSetOperations).removeRangeByScore(anyString(), eq(0.0), anyDouble());
+    @SuppressWarnings("unchecked")
+    private ArgumentCaptor<List<String>> keysCaptor() {
+        return ArgumentCaptor.forClass(List.class);
     }
 
-    @Test
-    @DisplayName("API 요청 속도 제한 - 정상 처리")
-    void tryConsumeApiRequest_Success() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(30L);
-        given(zSetOperations.add(anyString(), anyString(), anyDouble())).willReturn(true);
+    @Nested
+    @DisplayName("인증 API")
+    class Auth {
 
-        // When
-        boolean result = rateLimitingService.tryConsumeApiRequest(key);
+        @Test
+        @DisplayName("loginId 가 있으면 IP+loginId 버킷(분 5·시간 20)과 IP 버킷(분 30·시간 300)을 한 번에 확인·기록한다")
+        @SuppressWarnings("unchecked")
+        void ipAndLoginIdBuckets() {
+            scriptReturns(List.of(1L, 4L, 0L));
 
-        // Then
-        assertThat(result).isTrue();
-        verify(zSetOperations, times(2)).removeRangeByScore(anyString(), eq(0.0), anyDouble());
-        verify(zSetOperations, times(2)).add(anyString(), anyString(), anyDouble());
-        verify(redisTemplate, times(2)).expire(anyString(), anyLong(), eq(TimeUnit.MILLISECONDS));
+            Decision decision = service.consumeAuth("203.0.113.7", "User@Example.com");
+
+            assertThat(decision.allowed()).isTrue();
+            assertThat(decision.limitPerMinute()).isEqualTo(5);
+            assertThat(decision.limitPerHour()).isEqualTo(20);
+            assertThat(decision.remainingThisMinute()).isEqualTo(4);
+            ArgumentCaptor<List<String>> keys = keysCaptor();
+            ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+            verify(redisTemplate).execute(any(RedisScript.class), any(RedisSerializer.class), any(RedisSerializer.class),
+                    keys.capture(), args.capture());
+            String idHash = LoginIds.canonicalHash("user@example.com").substring(0, 16);
+            assertThat(keys.getValue()).containsExactly(
+                    "rate_limit:auth:ip:203.0.113.7:id:" + idHash + ":m",
+                    "rate_limit:auth:ip:203.0.113.7:id:" + idHash + ":h",
+                    "rate_limit:auth-ip:203.0.113.7:m",
+                    "rate_limit:auth-ip:203.0.113.7:h");
+            Object[] argv = args.getAllValues().stream()
+                    .flatMap(value -> value instanceof Object[] array ? java.util.Arrays.stream(array)
+                            : java.util.stream.Stream.of((Object) value))
+                    .toArray();
+            assertThat(argv).hasSize(6);
+            assertThat(argv[0]).isEqualTo(String.valueOf(now.get()));
+            assertThat(argv).endsWith("5", "20", "30", "300");
+            // 키에 이메일 원문이 들어가지 않는다
+            assertThat(String.join(",", keys.getValue())).doesNotContain("example.com");
+        }
+
+        @Test
+        @DisplayName("같은 밀리초의 요청도 ZSET 멤버가 매번 달라 따로 센다")
+        @SuppressWarnings("unchecked")
+        void uniqueMemberPerRequest() {
+            scriptReturns(List.of(1L, 4L, 0L), List.of(1L, 3L, 0L));
+            ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+
+            service.consumeAuth("1.1.1.1", null);
+            service.consumeAuth("1.1.1.1", null);
+
+            verify(redisTemplate, times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                    any(RedisSerializer.class), anyList(), args.capture());
+            List<Object> all = args.getAllValues().stream()
+                    .flatMap(value -> value instanceof Object[] array ? java.util.Arrays.stream(array)
+                            : java.util.stream.Stream.of((Object) value))
+                    .toList();
+            // 인자 배열 두 번: [now, member, 30, 300] × 2 — 멤버(두 번째)가 서로 다르다
+            assertThat(all).hasSize(8);
+            assertThat(all.get(1)).isNotEqualTo(all.get(5));
+        }
+
+        @Test
+        @DisplayName("loginId 가 없으면(카카오·Apple·로그아웃·탈퇴 취소) IP 버킷만, 초과면 Retry-After 초를 올림")
+        @SuppressWarnings("unchecked")
+        void ipOnlyAndBlocked() {
+            scriptReturns(List.of(0L, 0L, 1_500L));
+
+            Decision decision = service.consumeAuth("1.1.1.1", "  ");
+
+            assertThat(decision.allowed()).isFalse();
+            assertThat(decision.retryAfterSeconds()).isEqualTo(2);
+            assertThat(decision.limitPerMinute()).isEqualTo(30);
+            ArgumentCaptor<List<String>> keys = keysCaptor();
+            verify(redisTemplate).execute(any(RedisScript.class), any(RedisSerializer.class), any(RedisSerializer.class),
+                    keys.capture(), any(Object[].class));
+            assertThat(keys.getValue()).containsExactly("rate_limit:auth-ip:1.1.1.1:m", "rate_limit:auth-ip:1.1.1.1:h");
+            assertThat(meterRegistry.get("rate_limit.requests").tag("outcome", "blocked").counter().count())
+                    .isEqualTo(1.0);
+        }
     }
 
-    @Test
-    @DisplayName("API 요청 속도 제한 - 분당 제한 초과")
-    void tryConsumeApiRequest_ExceedsMinuteLimit() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(60L);
+    @Nested
+    @DisplayName("건강 기록 API")
+    class Api {
 
-        // When
-        boolean result = rateLimitingService.tryConsumeApiRequest(key);
+        @Test
+        @DisplayName("토큰의 회원 ID 로 센다 (공유 IP 의 다른 사용자와 한도를 나누지 않는다), 없으면 IP")
+        @SuppressWarnings("unchecked")
+        void memberKeyOrIp() {
+            scriptReturns(List.of(1L, 59L, 0L), List.of(1L, 59L, 0L));
+            ArgumentCaptor<List<String>> keys = keysCaptor();
 
-        // Then
-        assertThat(result).isFalse();
-        verify(zSetOperations).removeRangeByScore(anyString(), eq(0.0), anyDouble());
+            service.consumeApi(42L, "100.64.0.1");
+            service.consumeApi(null, "100.64.0.1");
+
+            verify(redisTemplate, times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                    any(RedisSerializer.class), keys.capture(), any(Object[].class));
+            assertThat(keys.getAllValues().get(0)).containsExactly("rate_limit:api:member:42:m", "rate_limit:api:member:42:h");
+            assertThat(keys.getAllValues().get(1)).containsExactly("rate_limit:api:ip:100.64.0.1:m", "rate_limit:api:ip:100.64.0.1:h");
+        }
     }
 
-    @Test
-    @DisplayName("남은 요청 수 확인 - 인증 엔드포인트")
-    void getRemainingRequests_AuthEndpoint() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(3L);
+    @Nested
+    @DisplayName("Redis 장애")
+    class Degraded {
 
-        // When
-        long remaining = rateLimitingService.getRemainingRequests(key, true);
+        @Test
+        @DisplayName("오류면 정해진 시간 동안 Redis 없이 통과(fail-open)하고, 시간이 지나면 다시 센다")
+        @SuppressWarnings("unchecked")
+        void failOpenThenRecover() {
+            when(redisTemplate.execute(any(RedisScript.class), any(RedisSerializer.class), any(RedisSerializer.class),
+                    anyList(), any(Object[].class)))
+                    .thenThrow(new RedisConnectionFailureException("down"))
+                    .thenReturn(List.of(1L, 4L, 0L));
 
-        // Then
-        assertThat(remaining).isEqualTo(2L); // 5 - 3 = 2
-    }
+            assertThat(service.consumeApi(1L, "1.1.1.1").allowed()).isTrue();
+            assertThat(service.isDegraded()).isTrue();
+            assertThat(service.consumeApi(1L, "1.1.1.1").allowed()).isTrue();
+            verify(redisTemplate, times(1)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                    any(RedisSerializer.class), anyList(), any(Object[].class));
 
-    @Test
-    @DisplayName("남은 요청 수 확인 - API 엔드포인트")
-    void getRemainingRequests_ApiEndpoint() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(45L);
+            now.addAndGet(301_000);
+            assertThat(service.isDegraded()).isFalse();
+            assertThat(service.consumeApi(1L, "1.1.1.1").remainingThisMinute()).isEqualTo(4);
+        }
 
-        // When
-        long remaining = rateLimitingService.getRemainingRequests(key, false);
+        @Test
+        @DisplayName("스크립트 결과가 비정상이면 fail-open")
+        @SuppressWarnings("unchecked")
+        void malformedResult() {
+            scriptReturns(List.of(1L));
 
-        // Then
-        assertThat(remaining).isEqualTo(15L); // 60 - 45 = 15
-    }
-
-    @Test
-    @DisplayName("속도 제한 정보 확인")
-    void getRateLimitInfo_Success() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.count(anyString(), anyDouble(), anyDouble())).willReturn(2L);
-
-        // When
-        RateLimitingService.RateLimitInfo info = rateLimitingService.getRateLimitInfo(key, true);
-
-        // Then
-        assertThat(info.maxRequestsPerMinute()).isEqualTo(5);
-        assertThat(info.maxRequestsPerHour()).isEqualTo(20);
-        assertThat(info.remainingRequestsThisMinute()).isEqualTo(3L);
-    }
-
-    @Test
-    @DisplayName("IP 키 생성")
-    void createIpKey() {
-        // When
-        String key = RateLimitingService.createIpKey("192.168.1.1");
-
-        // Then
-        assertThat(key).isEqualTo("ip:192.168.1.1");
-    }
-
-    @Test
-    @DisplayName("사용자 키 생성")
-    void createUserKey() {
-        // When
-        String key = RateLimitingService.createUserKey("user123");
-
-        // Then
-        assertThat(key).isEqualTo("user:user123");
-    }
-
-    @Test
-    @DisplayName("Redis 오류 시 fail-open 모드 진입")
-    void tryConsumeAuthRequest_RedisError_EntersFailOpen() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.removeRangeByScore(anyString(), anyDouble(), anyDouble()))
-            .willThrow(new RuntimeException("Redis connection error"));
-
-        // When
-        boolean firstAttempt = rateLimitingService.tryConsumeAuthRequest(key);
-        boolean secondAttempt = rateLimitingService.tryConsumeAuthRequest(key);
-
-        // Then
-        assertThat(firstAttempt).isTrue();
-        assertThat(secondAttempt).isTrue();
-        assertThat(rateLimitingService.isDegraded()).isTrue();
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-    }
-
-    @Test
-    @DisplayName("Fail-open 모드에서는 Redis 호출 없이 허용")
-    void tryConsumeAuthRequest_DegradedMode_AllowsRequests() {
-        // Given
-        String key = "test-key";
-        given(zSetOperations.removeRangeByScore(anyString(), anyDouble(), anyDouble()))
-            .willThrow(new RuntimeException("Redis connection error"));
-        rateLimitingService.tryConsumeAuthRequest(key); // enter degraded
-
-        // Reset interactions
-        Mockito.clearInvocations(zSetOperations, redisTemplate);
-
-        // When
-        boolean allowed = rateLimitingService.tryConsumeAuthRequest(key);
-
-        // Then
-        assertThat(allowed).isTrue();
-        assertThat(rateLimitingService.isDegraded()).isTrue();
-        verify(zSetOperations, never()).removeRangeByScore(anyString(), anyDouble(), anyDouble());
+            assertThat(service.consumeAuth("1.1.1.1", "a@b.com").allowed()).isTrue();
+            assertThat(service.isDegraded()).isTrue();
+            verify(redisTemplate, never()).opsForZSet();
+        }
     }
 }

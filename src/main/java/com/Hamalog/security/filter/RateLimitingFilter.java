@@ -3,7 +3,11 @@ package com.Hamalog.security.filter;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.RequestPaths;
 import com.Hamalog.security.SecurityErrorResponseWriter;
+import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.security.RateLimitingService;
+import com.Hamalog.service.security.RateLimitingService.Decision;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,15 +19,22 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * 인증·건강 기록 API 레이트 리밋.
  *
- * <p>경로는 디스패처와 같은 디코딩·정규화 경로({@link RequestPaths})로 비교한다. 예전에는 원문 URI 로 비교해
- * {@code /auth/%6Cogin} 이 인증 레이트 리밋을 빠져나가면서 로그인 핸들러로 갔다.
- * 인코딩된 구분자 등 뜻이 모호한 경로는 여기서 400 INVALID_REQUEST_PATH 로 끝낸다.
+ * <ul>
+ *   <li>경로는 디스패처와 같은 디코딩·정규화 경로({@link RequestPaths})로 비교한다. 예전에는 원문 URI 로 비교해
+ *       {@code /auth/%6Cogin} 이 인증 레이트 리밋을 빠져나가면서 로그인 핸들러로 갔다.
+ *       인코딩된 구분자 등 뜻이 모호한 경로는 여기서 400 INVALID_REQUEST_PATH 로 끝낸다.</li>
+ *   <li>키: 인증 API 는 IP + 본문의 loginId (+ IP 전체), 건강 기록 API 는 access token 의 회원 ID
+ *       (서명이 맞는 토큰이 없으면 IP). 통신사 CGNAT 처럼 여러 사용자가 한 IP 를 쓸 때 서로의 한도를 쓰지 않는다.</li>
+ *   <li>초과하면 429 TOO_MANY_REQUESTS + Retry-After(초).</li>
+ * </ul>
  */
 @Slf4j
 @Component
@@ -31,8 +42,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @ConditionalOnProperty(name = "spring.data.redis.host")
 public class RateLimitingFilter extends OncePerRequestFilter {
 
+    /** 로그인 ID 를 읽으려고 미리 볼 본문 크기 (로그인·가입 JSON 은 1KB 안쪽) */
+    private static final int MAX_PEEK_BYTES = 16 * 1024;
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final RateLimitingService rateLimitingService;
     private final TrustedProxyService trustedProxyService;
+    private final JwtTokenProvider jwtTokenProvider;
 
     private static final Set<String> AUTH_ENDPOINTS = Set.of(
         "/auth/login",
@@ -44,6 +60,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "/oauth2/apple/token"
     );
 
+    /** 본문에 loginId 가 있는 인증 API (IP + loginId 버킷을 쓴다) */
+    private static final Set<String> LOGIN_ID_ENDPOINTS = Set.of("/auth/login", "/auth/signup", "/auth/check-email");
+
     private static final Set<String> PROTECTED_ENDPOINTS = Set.of(
         "/medication-record",
         "/medication-doses",
@@ -52,10 +71,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     );
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, 
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        
-
         Optional<String> lookupPath = RequestPaths.lookupPath(request);
         if (lookupPath.isEmpty()) {
             log.warn("[SECURITY] 모호한 요청 경로 거절 - method: {}", request.getMethod());
@@ -63,91 +80,91 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                     ErrorCode.INVALID_REQUEST_PATH.getCode(), ErrorCode.INVALID_REQUEST_PATH.getMessage());
             return;
         }
-        String requestURI = lookupPath.get();
-        String clientIp = getClientIpAddress(request);
-
-        boolean isAuthEndpoint = AUTH_ENDPOINTS.contains(requestURI);
+        String path = lookupPath.get();
+        boolean isAuthEndpoint = AUTH_ENDPOINTS.contains(path);
         boolean isProtectedEndpoint = PROTECTED_ENDPOINTS.stream()
-            .anyMatch(requestURI::startsWith);
-        
+                .anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
         if (!isAuthEndpoint && !isProtectedEndpoint) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String rateLimitKey = RateLimitingService.createIpKey(clientIp);
-        
-        boolean allowed;
+        String clientIp = trustedProxyService.resolveClientIp(request).orElse("unknown");
+        HttpServletRequest forwarded = request;
+        Decision decision;
         if (isAuthEndpoint) {
-            allowed = rateLimitingService.tryConsumeAuthRequest(rateLimitKey);
+            String loginId = null;
+            if (LOGIN_ID_ENDPOINTS.contains(path) && "POST".equalsIgnoreCase(request.getMethod())) {
+                PeekableBodyRequest peekable = PeekableBodyRequest.wrap(request, MAX_PEEK_BYTES);
+                forwarded = peekable;
+                loginId = readLoginId(peekable);
+            }
+            decision = rateLimitingService.consumeAuth(clientIp, loginId);
         } else {
-            allowed = rateLimitingService.tryConsumeApiRequest(rateLimitKey);
+            Long memberId = bearerToken(request).flatMap(jwtTokenProvider::peekMemberId).orElse(null);
+            decision = rateLimitingService.consumeApi(memberId, clientIp);
         }
-        
-        if (!allowed) {
-            handleRateLimitExceeded(request, response, clientIp, requestURI, isAuthEndpoint);
+
+        if (!decision.allowed()) {
+            log.warn("Rate limit exceeded - URI: {}, auth endpoint: {}", path, isAuthEndpoint);
+            response.setHeader("Retry-After", String.valueOf(decision.retryAfterSeconds()));
+            // 다른 에러와 같은 표준 형식 {code, message, path, violations, timestamp, traceId}
+            SecurityErrorResponseWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS,
+                    "TOO_MANY_REQUESTS",
+                    isAuthEndpoint
+                            ? "인증 요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
+                            : "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.");
             return;
         }
-        
-        addRateLimitHeaders(response, rateLimitKey, isAuthEndpoint);
-        
-        filterChain.doFilter(request, response);
+
+        addRateLimitHeaders(response, decision);
+        filterChain.doFilter(forwarded, response);
     }
 
-    private void handleRateLimitExceeded(HttpServletRequest request, HttpServletResponse response, String clientIp,
-                                       String requestURI, boolean isAuthEndpoint) throws IOException {
-
-        log.warn("Rate limit exceeded - IP: {}, URI: {}, Auth endpoint: {}",
-                clientIp, requestURI, isAuthEndpoint);
-
-        // 다른 에러와 같은 표준 형식 {code, message, path, violations, timestamp, traceId}
-        SecurityErrorResponseWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS,
-                "TOO_MANY_REQUESTS",
-                isAuthEndpoint
-                        ? "인증 요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
-                        : "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.");
+    private static void addRateLimitHeaders(HttpServletResponse response, Decision decision) {
+        response.setHeader("X-RateLimit-Limit-Minute", String.valueOf(decision.limitPerMinute()));
+        response.setHeader("X-RateLimit-Limit-Hour", String.valueOf(decision.limitPerHour()));
+        if (decision.remainingThisMinute() >= 0) {
+            response.setHeader("X-RateLimit-Remaining", String.valueOf(decision.remainingThisMinute()));
+        }
     }
 
-    private void addRateLimitHeaders(HttpServletResponse response, String rateLimitKey, 
-                                   boolean isAuthEndpoint) {
+    /** JSON 본문의 loginId (없거나 해석할 수 없으면 null → IP 버킷만) */
+    private static String readLoginId(PeekableBodyRequest request) {
+        String contentType = request.getContentType();
+        byte[] body = request.completeBody();
+        if (body == null || body.length == 0 || contentType == null
+                || !contentType.toLowerCase(java.util.Locale.ROOT).contains(MediaType.APPLICATION_JSON_VALUE)) {
+            return null;
+        }
         try {
-            RateLimitingService.RateLimitInfo rateLimitInfo = 
-                rateLimitingService.getRateLimitInfo(rateLimitKey, isAuthEndpoint);
-            
-            response.setHeader("X-RateLimit-Limit-Minute", 
-                String.valueOf(rateLimitInfo.maxRequestsPerMinute()));
-            response.setHeader("X-RateLimit-Limit-Hour", 
-                String.valueOf(rateLimitInfo.maxRequestsPerHour()));
-            response.setHeader("X-RateLimit-Remaining", 
-                String.valueOf(rateLimitInfo.remainingRequestsThisMinute()));
-            
-        } catch (Exception e) {
-            log.warn("Failed to add rate limit headers", e);
+            JsonNode loginId = JSON.readTree(body).get("loginId");
+            return loginId != null && loginId.isTextual() && StringUtils.hasText(loginId.asText()) ? loginId.asText() : null;
+        } catch (IOException e) {
+            return null;
         }
     }
 
-    private String getClientIpAddress(HttpServletRequest request) {
-        String remoteAddr = request.getRemoteAddr();
-        if (!trustedProxyService.isTrustedProxy(remoteAddr)) {
-            return remoteAddr;
+    private static Optional<String> bearerToken(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (StringUtils.hasText(header) && header.startsWith("Bearer ")) {
+            return Optional.of(header.substring(7));
         }
-
-        return trustedProxyService.extractClientIp(request.getHeader("X-Forwarded-For"))
-                .orElse(remoteAddr);
+        return Optional.empty();
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         // 정적 리소스·헬스체크만 건너뛴다. 모호한 경로는 건너뛰지 않고 doFilterInternal 에서 거절한다
-        String requestURI = RequestPaths.lookupPath(request).orElse(null);
-        if (requestURI == null) {
+        String path = RequestPaths.lookupPath(request).orElse(null);
+        if (path == null) {
             return false;
         }
-        return requestURI.startsWith("/static/") ||
-               requestURI.startsWith("/css/") || 
-               requestURI.startsWith("/js/") || 
-               requestURI.startsWith("/images/") ||
-               requestURI.startsWith("/favicon.ico") ||
-               requestURI.startsWith("/actuator/health");
+        return path.startsWith("/static/")
+                || path.startsWith("/css/")
+                || path.startsWith("/js/")
+                || path.startsWith("/images/")
+                || path.startsWith("/favicon.ico")
+                || path.startsWith("/actuator/health");
     }
 }

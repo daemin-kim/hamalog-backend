@@ -1,475 +1,227 @@
 package com.Hamalog.security.filter;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.security.RateLimitingService;
+import com.Hamalog.service.security.RateLimitingService.Decision;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
-@ExtendWith(MockitoExtension.class)
-@DisplayName("Rate Limiting Filter Tests")
+@DisplayName("RateLimitingFilter 테스트")
 class RateLimitingFilterTest {
 
-    @Mock
-    private RateLimitingService rateLimitingService;
+    private static final Decision ALLOWED = new Decision(true, 5, 20, 4, 0);
+    private static final Decision BLOCKED = new Decision(false, 5, 20, 0, 42);
 
-    @Mock
-    private TrustedProxyService trustedProxyService;
+    private final RateLimitingService rateLimitingService = mock(RateLimitingService.class);
+    private final TrustedProxyService trustedProxyService = mock(TrustedProxyService.class);
+    private final JwtTokenProvider jwtTokenProvider = mock(JwtTokenProvider.class);
+    private final RateLimitingFilter filter = new RateLimitingFilter(rateLimitingService, trustedProxyService, jwtTokenProvider);
 
-    @Mock
-    private HttpServletRequest request;
-
-    @Mock
-    private HttpServletResponse response;
-
-    @Mock
-    private FilterChain filterChain;
-
-    @Mock
-    private PrintWriter printWriter;
-
-    @InjectMocks
-    private RateLimitingFilter rateLimitingFilter;
-
-    private StringWriter responseWriter;
+    private final AtomicReference<ServletRequest> forwarded = new AtomicReference<>();
+    private final FilterChain chain = (request, response) -> {
+        forwarded.set(request);
+        // 컨트롤러처럼 본문을 끝까지 읽는다
+        request.getInputStream().readAllBytes();
+    };
+    private MockHttpServletResponse response;
 
     @BeforeEach
     void setUp() {
-        responseWriter = new StringWriter();
-        lenient().when(trustedProxyService.isTrustedProxy(anyString())).thenReturn(false);
-        lenient().when(request.getRemoteAddr()).thenReturn("192.168.0.10");
+        response = new MockHttpServletResponse();
+        when(trustedProxyService.resolveClientIp(any(HttpServletRequest.class))).thenReturn(Optional.of("203.0.113.7"));
     }
 
-    @Test
-    @DisplayName("인증 엔드포인트 요청 허용 시 필터 통과")
-    void doFilterInternal_AuthEndpointAllowed_PassesFilter() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(10, 100, 5);
-        when(rateLimitingService.getRateLimitInfo(anyString(), eq(true))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
-        verify(response).setHeader("X-RateLimit-Limit-Minute", "10");
-        verify(response).setHeader("X-RateLimit-Limit-Hour", "100");
-        verify(response).setHeader("X-RateLimit-Remaining", "5");
-        verify(filterChain).doFilter(request, response);
+    private static MockHttpServletRequest request(String method, String rawUri) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, rawUri);
+        request.setRequestURI(rawUri);
+        return request;
     }
 
-    @Test
-    @DisplayName("인증 엔드포인트 요청 제한 초과 시 TOO_MANY_REQUESTS 응답")
-    void doFilterInternal_AuthEndpointExceeded_ReturnsTooManyRequests() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(response.getWriter()).thenReturn(printWriter);
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(response).setContentType(MediaType.APPLICATION_JSON_VALUE);
-        verify(response).setCharacterEncoding("UTF-8");
-        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"code\":\"TOO_MANY_REQUESTS\""));
-        verify(filterChain, never()).doFilter(request, response);
+    private static MockHttpServletRequest jsonPost(String uri, String json) {
+        MockHttpServletRequest request = request("POST", uri);
+        request.setContentType("application/json");
+        request.setContent(json.getBytes(StandardCharsets.UTF_8));
+        return request;
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"/auth/check-email", "/oauth2/kakao/token", "/oauth2/apple/token"})
-    @DisplayName("로그인 계열 엔드포인트는 /auth/login 과 같은 인증 한도로 제한된다")
-    void doFilterInternal_LoginLikeEndpoints_UseAuthLimit(String uri) throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn(uri);
-        when(response.getWriter()).thenReturn(printWriter);
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
+    @Nested
+    @DisplayName("인증 API: IP + loginId")
+    class AuthEndpoints {
 
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
+        @Test
+        @DisplayName("본문의 loginId 를 키로 쓰고, 컨트롤러는 본문을 그대로 다시 읽는다")
+        void usesLoginIdFromBody() throws Exception {
+            when(rateLimitingService.consumeAuth("203.0.113.7", "user@example.com")).thenReturn(ALLOWED);
+            MockHttpServletRequest request = jsonPost("/auth/login",
+                    "{\"loginId\":\"user@example.com\",\"password\":\"Secret1!\"}");
 
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
-        verify(rateLimitingService, never()).tryConsumeApiRequest(anyString());
-        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(filterChain, never()).doFilter(request, response);
+            filter.doFilterInternal(request, response, chain);
+
+            verify(rateLimitingService).consumeAuth("203.0.113.7", "user@example.com");
+            assertThat(new String(forwarded.get().getInputStream().readAllBytes(), StandardCharsets.UTF_8))
+                    .isEqualTo("{\"loginId\":\"user@example.com\",\"password\":\"Secret1!\"}");
+            assertThat(response.getHeader("X-RateLimit-Limit-Minute")).isEqualTo("5");
+            assertThat(response.getHeader("X-RateLimit-Limit-Hour")).isEqualTo("20");
+            assertThat(response.getHeader("X-RateLimit-Remaining")).isEqualTo("4");
+        }
+
+        @Test
+        @DisplayName("16KB 보다 큰 본문은 loginId 를 읽지 않고(IP 버킷만) 본문 전체를 그대로 넘긴다")
+        void largeBodyIsPassedThrough() throws Exception {
+            when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
+            String big = "{\"loginId\":\"a@b.com\",\"pad\":\"" + "x".repeat(20_000) + "\"}";
+            AtomicReference<String> read = new AtomicReference<>();
+
+            filter.doFilterInternal(jsonPost("/auth/signup", big), response,
+                    (request, servletResponse) -> read.set(new String(request.getInputStream().readAllBytes(),
+                            StandardCharsets.UTF_8)));
+
+            verify(rateLimitingService).consumeAuth(eq("203.0.113.7"), isNull());
+            assertThat(read.get()).isEqualTo(big);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"not json", "{\"loginId\": 123}", "[]"})
+        @DisplayName("loginId 가 없거나 JSON 이 아니면 IP 버킷만")
+        void noLoginId(String body) throws Exception {
+            when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
+
+            filter.doFilterInternal(jsonPost("/auth/check-email", body), response, chain);
+
+            verify(rateLimitingService).consumeAuth(eq("203.0.113.7"), isNull());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/oauth2/kakao/token", "/oauth2/apple/token", "/auth/logout", "/auth/account/restore"})
+        @DisplayName("loginId 가 없는 인증 API 는 본문을 읽지 않고 IP 버킷만")
+        void loginIdlessEndpoints(String uri) throws Exception {
+            when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
+            MockHttpServletRequest request = jsonPost(uri, "{\"loginId\":\"ignored@b.com\"}");
+
+            filter.doFilterInternal(request, response, chain);
+
+            verify(rateLimitingService).consumeAuth(eq("203.0.113.7"), isNull());
+            assertThat(forwarded.get()).isSameAs(request);
+        }
+
+        @Test
+        @DisplayName("초과하면 429 TOO_MANY_REQUESTS + Retry-After, 체인을 멈춘다")
+        void blocked() throws Exception {
+            when(rateLimitingService.consumeAuth(anyString(), any())).thenReturn(BLOCKED);
+
+            filter.doFilterInternal(jsonPost("/auth/login", "{\"loginId\":\"a@b.com\"}"), response, chain);
+
+            assertThat(response.getStatus()).isEqualTo(429);
+            assertThat(response.getHeader("Retry-After")).isEqualTo("42");
+            assertThat(response.getContentAsString()).contains("\"code\":\"TOO_MANY_REQUESTS\"");
+            assertThat(forwarded.get()).isNull();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/auth/%6Cogin", "/auth/%6cogin", "/%61uth/login", "/auth/login;x=1"})
+        @DisplayName("인코딩한 인증 경로도 인증 한도로 제한된다 (예전엔 /auth/%6Cogin 이 레이트 리밋을 빠져나갔다)")
+        void encodedAuthPath(String rawUri) throws Exception {
+            when(rateLimitingService.consumeAuth(anyString(), any())).thenReturn(BLOCKED);
+
+            filter.doFilterInternal(jsonPost(rawUri, "{\"loginId\":\"a@b.com\"}"), response, chain);
+
+            verify(rateLimitingService).consumeAuth("203.0.113.7", "a@b.com");
+            assertThat(response.getStatus()).isEqualTo(429);
+        }
     }
 
-    @Test
-    @DisplayName("보호된 엔드포인트 요청 허용 시 필터 통과")
-    void doFilterInternal_ProtectedEndpointAllowed_PassesFilter() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/medication-record/123");
-        when(rateLimitingService.tryConsumeApiRequest(anyString())).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(60, 1000, 45);
-        when(rateLimitingService.getRateLimitInfo(anyString(), eq(false))).thenReturn(rateLimitInfo);
+    @Nested
+    @DisplayName("건강 기록 API: 회원 ID")
+    class ProtectedEndpoints {
 
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
+        @Test
+        @DisplayName("서명이 맞는 토큰이면 회원 ID 로 센다 (CGNAT 의 다른 사용자와 한도를 나누지 않는다)")
+        void memberKey() throws Exception {
+            when(jwtTokenProvider.peekMemberId("good-token")).thenReturn(Optional.of(42L));
+            when(rateLimitingService.consumeApi(42L, "203.0.113.7")).thenReturn(new Decision(true, 60, 1000, 59, 0));
+            MockHttpServletRequest request = request("GET", "/medication-record/7");
+            request.addHeader("Authorization", "Bearer good-token");
 
-        // then
-        verify(rateLimitingService).tryConsumeApiRequest(anyString());
-        verify(response).setHeader("X-RateLimit-Limit-Minute", "60");
-        verify(response).setHeader("X-RateLimit-Limit-Hour", "1000");
-        verify(response).setHeader("X-RateLimit-Remaining", "45");
-        verify(filterChain).doFilter(request, response);
+            filter.doFilterInternal(request, response, chain);
+
+            verify(rateLimitingService).consumeApi(42L, "203.0.113.7");
+            assertThat(forwarded.get()).isSameAs(request);
+        }
+
+        @Test
+        @DisplayName("토큰이 없거나 서명이 틀리면 IP 로 센다, 초과면 429")
+        void ipKey() throws Exception {
+            when(jwtTokenProvider.peekMemberId("forged")).thenReturn(Optional.empty());
+            when(rateLimitingService.consumeApi(null, "203.0.113.7")).thenReturn(new Decision(false, 60, 1000, 0, 3));
+            MockHttpServletRequest request = request("POST", "/side-effect/record");
+            request.addHeader("Authorization", "Bearer forged");
+
+            filter.doFilterInternal(request, response, chain);
+
+            assertThat(response.getStatus()).isEqualTo(429);
+            assertThat(response.getHeader("Retry-After")).isEqualTo("3");
+        }
+
+        @Test
+        @DisplayName("세그먼트 단위로 비교한다: /medication-recordx 는 대상이 아니다")
+        void segmentMatch() throws Exception {
+            filter.doFilterInternal(request("GET", "/medication-recordx"), response, chain);
+            filter.doFilterInternal(request("GET", "/public/info"), response, chain);
+
+            verifyNoInteractions(rateLimitingService);
+        }
     }
 
-    @Test
-    @DisplayName("보호된 엔드포인트 요청 제한 초과 시 TOO_MANY_REQUESTS 응답")
-    void doFilterInternal_ProtectedEndpointExceeded_ReturnsTooManyRequests() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/medication-schedule/create");
-        when(response.getWriter()).thenReturn(printWriter);
-        when(rateLimitingService.tryConsumeApiRequest(anyString())).thenReturn(false);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(response).setContentType(MediaType.APPLICATION_JSON_VALUE);
-        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"code\":\"TOO_MANY_REQUESTS\""));
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("보호되지 않은 엔드포인트는 필터 건너뛰기")
-    void doFilterInternal_UnprotectedEndpoint_SkipsRateLimit() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/public/info");
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService, never()).tryConsumeAuthRequest(anyString());
-        verify(rateLimitingService, never()).tryConsumeApiRequest(anyString());
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("X-Forwarded-For 헤더를 통한 IP 추출")
-    void getClientIpAddress_XForwardedForHeader_ExtractsIp() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(trustedProxyService.isTrustedProxy(anyString())).thenReturn(true);
-        when(trustedProxyService.extractClientIp(anyString())).thenReturn(Optional.of("203.0.113.1"));
-        when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.1, 198.51.100.1");
-        when(rateLimitingService.tryConsumeAuthRequest(contains("203.0.113.1"))).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(10, 100, 5);
-        when(rateLimitingService.getRateLimitInfo(contains("203.0.113.1"), eq(true))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(contains("203.0.113.1"));
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("X-Forwarded-For 헤더가 없을 때 RemoteAddr 사용")
-    void getClientIpAddress_NoXForwardedFor_UsesRemoteAddr() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(trustedProxyService.isTrustedProxy(anyString())).thenReturn(true);
-        when(trustedProxyService.extractClientIp(any())).thenReturn(Optional.empty());
-        when(request.getRemoteAddr()).thenReturn("192.168.1.100");
-        when(rateLimitingService.tryConsumeAuthRequest(contains("192.168.1.100"))).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(10, 100, 5);
-        when(rateLimitingService.getRateLimitInfo(contains("192.168.1.100"), eq(true))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(contains("192.168.1.100"));
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("X-Forwarded-For 헤더가 unknown일 때 RemoteAddr 사용")
-    void getClientIpAddress_XForwardedForUnknown_UsesRemoteAddr() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(trustedProxyService.isTrustedProxy(anyString())).thenReturn(true);
-        when(trustedProxyService.extractClientIp(any())).thenReturn(Optional.empty());
-        when(request.getHeader("X-Forwarded-For")).thenReturn("unknown");
-        when(request.getRemoteAddr()).thenReturn("192.168.1.200");
-        when(rateLimitingService.tryConsumeAuthRequest(contains("192.168.1.200"))).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(10, 100, 5);
-        when(rateLimitingService.getRateLimitInfo(contains("192.168.1.200"), eq(true))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(contains("192.168.1.200"));
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("Rate Limit 헤더 추가 실패 시 예외 처리")
-    void addRateLimitHeaders_ExceptionThrown_HandlesGracefully() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(true);
-        when(rateLimitingService.getRateLimitInfo(anyString(), eq(true)))
-            .thenThrow(new RuntimeException("Redis connection error"));
-
-        // when & then
-        assertDoesNotThrow(() -> rateLimitingFilter.doFilterInternal(request, response, filterChain));
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"/auth/%6Cogin", "/auth/%6cogin", "/%61uth/login", "/auth/login;x=1"})
-    @DisplayName("인코딩한 인증 경로도 인증 한도로 제한된다 (예전엔 /auth/%6Cogin 이 레이트 리밋을 빠져나갔다)")
-    void doFilterInternal_EncodedAuthPath_UsesAuthLimit(String rawUri) throws ServletException, IOException {
-        when(request.getRequestURI()).thenReturn(rawUri);
-        when(response.getWriter()).thenReturn(printWriter);
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
-
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
-        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"/auth/login%2F", "/auth/%2E%2E/auth/login", "/auth/login%252F"})
+    @ParameterizedTest
+    @ValueSource(strings = {"/auth/login%2F", "/auth/%2E%2E/auth/login", "/auth/login%252F"})
     @DisplayName("인코딩된 구분자·점 경로는 한도를 쓰지 않고 400 INVALID_REQUEST_PATH")
-    void doFilterInternal_AmbiguousPath_Rejected(String rawUri) throws ServletException, IOException {
-        when(request.getRequestURI()).thenReturn(rawUri);
-        when(response.getWriter()).thenReturn(printWriter);
+    void ambiguousPathRejected(String rawUri) throws Exception {
+        MockHttpServletRequest request = request("POST", rawUri);
 
-        assertFalse(rateLimitingFilter.shouldNotFilter(request));
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
+        assertThat(filter.shouldNotFilter(request)).isFalse();
+        filter.doFilterInternal(request, response, chain);
 
-        verify(response).setStatus(HttpStatus.BAD_REQUEST.value());
-        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"code\":\"INVALID_REQUEST_PATH\""));
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getContentAsString()).contains("\"code\":\"INVALID_REQUEST_PATH\"");
         verifyNoInteractions(rateLimitingService);
-        verify(filterChain, never()).doFilter(request, response);
+        assertThat(forwarded.get()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/static/css/main.css", "/css/a.css", "/js/a.js", "/images/logo.png", "/favicon.ico",
+            "/actuator/health"})
+    @DisplayName("정적 리소스·헬스체크는 필터하지 않는다")
+    void shouldNotFilterStatic(String uri) {
+        assertThat(filter.shouldNotFilter(request("GET", uri))).isTrue();
     }
 
     @Test
-    @DisplayName("shouldNotFilter - 정적 리소스 요청은 필터링하지 않음")
-    void shouldNotFilter_StaticResources_ReturnsTrue() {
-        // given
-        when(request.getRequestURI()).thenReturn("/static/css/main.css");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertTrue(result);
-    }
-
-    @Test
-    @DisplayName("shouldNotFilter - CSS 파일은 필터링하지 않음")
-    void shouldNotFilter_CssFiles_ReturnsTrue() {
-        // given
-        when(request.getRequestURI()).thenReturn("/css/bootstrap.css");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertTrue(result);
-    }
-
-    @Test
-    @DisplayName("shouldNotFilter - JS 파일은 필터링하지 않음")
-    void shouldNotFilter_JsFiles_ReturnsTrue() {
-        // given
-        when(request.getRequestURI()).thenReturn("/js/main.js");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertTrue(result);
-    }
-
-    @Test
-    @DisplayName("shouldNotFilter - 이미지 파일은 필터링하지 않음")
-    void shouldNotFilter_ImageFiles_ReturnsTrue() {
-        // given
-        when(request.getRequestURI()).thenReturn("/images/logo.png");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertTrue(result);
-    }
-
-    @Test
-    @DisplayName("shouldNotFilter - favicon.ico는 필터링하지 않음")
-    void shouldNotFilter_Favicon_ReturnsTrue() {
-        // given
-        when(request.getRequestURI()).thenReturn("/favicon.ico");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertTrue(result);
-    }
-
-    @Test
-    @DisplayName("shouldNotFilter - actuator health는 필터링하지 않음")
-    void shouldNotFilter_ActuatorHealth_ReturnsTrue() {
-        // given
-        when(request.getRequestURI()).thenReturn("/actuator/health");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertTrue(result);
-    }
-
-    @Test
-    @DisplayName("shouldNotFilter - API 엔드포인트는 필터링함")
-    void shouldNotFilter_ApiEndpoints_ReturnsFalse() {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-
-        // when
-        boolean result = rateLimitingFilter.shouldNotFilter(request);
-
-        // then
-        assertFalse(result);
-    }
-
-    @Test
-    @DisplayName("인증 엔드포인트 signUp 요청 처리")
-    void doFilterInternal_SignupEndpoint_ProcessesCorrectly() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/signup");
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(5, 50, 2);
-        when(rateLimitingService.getRateLimitInfo(anyString(), eq(true))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
-        verify(response).setHeader("X-RateLimit-Limit-Minute", "5");
-        verify(response).setHeader("X-RateLimit-Limit-Hour", "50");
-        verify(response).setHeader("X-RateLimit-Remaining", "2");
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("인증 엔드포인트 logout 요청 처리")
-    void doFilterInternal_LogoutEndpoint_ProcessesCorrectly() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/logout");
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(20, 200, 15);
-        when(rateLimitingService.getRateLimitInfo(anyString(), eq(true))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
-        verify(response).setHeader("X-RateLimit-Limit-Minute", "20");
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("side-effect 엔드포인트 요청 처리")
-    void doFilterInternal_SideEffectEndpoint_ProcessesCorrectly() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/side-effect/record");
-        when(rateLimitingService.tryConsumeApiRequest(anyString())).thenReturn(true);
-        
-        RateLimitingService.RateLimitInfo rateLimitInfo = 
-            new RateLimitingService.RateLimitInfo(30, 500, 25);
-        when(rateLimitingService.getRateLimitInfo(anyString(), eq(false))).thenReturn(rateLimitInfo);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(rateLimitingService).tryConsumeApiRequest(anyString());
-        verify(response).setHeader("X-RateLimit-Limit-Minute", "30");
-        verify(response).setHeader("X-RateLimit-Limit-Hour", "500");
-        verify(response).setHeader("X-RateLimit-Remaining", "25");
-        verify(filterChain).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("Rate Limit 초과 시 에러 메시지 차별화 - 인증 엔드포인트")
-    void handleRateLimitExceeded_AuthEndpoint_ReturnsAuthSpecificMessage() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/auth/login");
-        when(response.getWriter()).thenReturn(printWriter);
-        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("인증 요청이 너무 많아요"));
-        verify(filterChain, never()).doFilter(request, response);
-    }
-
-    @Test
-    @DisplayName("Rate Limit 초과 시 에러 메시지 차별화 - API 엔드포인트")
-    void handleRateLimitExceeded_ApiEndpoint_ReturnsApiSpecificMessage() throws ServletException, IOException {
-        // given
-        when(request.getRequestURI()).thenReturn("/medication-record/list");
-        when(response.getWriter()).thenReturn(printWriter);
-        when(rateLimitingService.tryConsumeApiRequest(anyString())).thenReturn(false);
-
-        // when
-        rateLimitingFilter.doFilterInternal(request, response, filterChain);
-
-        // then
-        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"message\":\"요청이 너무 많아요"));
-        verify(filterChain, never()).doFilter(request, response);
+    @DisplayName("API 경로는 필터한다")
+    void shouldFilterApi() {
+        assertThat(filter.shouldNotFilter(request("POST", "/auth/login"))).isFalse();
+        verify(rateLimitingService, never()).consumeAuth(any(), any());
     }
 }

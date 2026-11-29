@@ -93,7 +93,9 @@ def main():
     ap.add_argument("--base-url", default="http://localhost:8080")
     args = ap.parse_args()
     api = Api(args.base_url)
-    today = date.today()
+    now = datetime.now()
+    # 서버의 하루는 04:00 ~ 다음날 04:00 (논리적 날짜). 새벽에 실행해도 미래 날짜로 보내지 않도록 맞춘다
+    today = (now - timedelta(hours=4)).date()
 
     status, _ = api.call("POST", "/auth/signup",
                          {"loginId": DEMO_LOGIN_ID, "password": DEMO_PASSWORD, **DEMO_PROFILE},
@@ -107,7 +109,7 @@ def main():
     _, csrf = api.call("GET", "/auth/csrf-token")
     api.csrf = csrf["csrfToken"]
 
-    n_sched = n_time = n_rec = 0
+    n_sched = n_time = n_rec = n_skipped = n_late = n_missing = 0
     for name, hospital, per_day, times, days, start_offset in SCHEDULES:
         start = today + timedelta(days=start_offset)
         _, sched = api.multipart("/medication-schedule", {"data": {
@@ -121,21 +123,31 @@ def main():
         for t in times:
             _, mt = api.call("POST", f"/medication-schedule/{sid}/times", {"takeTime": t})
             n_time += 1
-            # 시작일부터 어제까지는 대부분 복용, 가끔 누락 / 오늘은 지난 시각만 기록
+            # 시작일부터 지난 회차까지: 대부분 복용, 가끔 늦게 복용(TAKEN_LATE)·안 먹음(SKIPPED),
+            # 일부는 기록을 남기지 않아 MISSED 로 보이게 한다. 아직 예정 시각이 안 된 회차는 기록하지 않는다
+            hh, mm = map(int, t.split(":"))
             d = start
-            while d <= today:
-                hh, mm = map(int, t.split(":"))
-                taken_at = datetime.combine(d, time(hh, mm))
-                if taken_at > datetime.now():
+            while d <= today and d < start + timedelta(days=days):
+                planned_at = datetime.combine(d, time(hh, mm))
+                if planned_at > now:
                     break
-                taken = (d.toordinal() + hh) % 5 != 0
+                kind = (d.toordinal() * 3 + hh) % 10
+                d += timedelta(days=1)
+                if kind == 1:
+                    n_missing += 1
+                    continue
+                taken = kind != 0
+                delay = timedelta(hours=3) if kind == 2 else timedelta(minutes=7)
+                taken_at = min(planned_at + delay, now)
                 api.call("POST", "/medication-record", {
                     "medicationScheduleId": sid, "medicationTimeId": mt["medicationTimeId"],
+                    "scheduledDate": planned_at.date().isoformat(),
                     "isTakeMedication": taken,
-                    "realTakeTime": (taken_at + timedelta(minutes=7)).isoformat() if taken else None,
+                    "realTakeTime": taken_at.isoformat(timespec="seconds") if taken else None,
                 })
                 n_rec += 1
-                d += timedelta(days=1)
+                n_skipped += 0 if taken else 1
+                n_late += 1 if kind == 2 and planned_at + delay <= now else 0
 
     for days_ago, mood, kind, content in DIARIES:
         body = {"memberId": member_id, "diaryDate": (today - timedelta(days=days_ago)).isoformat(),
@@ -147,7 +159,8 @@ def main():
         api.call("POST", "/mood-diary", body)
 
     print(f"시드 완료: member_id={member_id}, 스케줄 {n_sched}, 복용 시각 {n_time}, "
-          f"복약 기록 {n_rec}, 마음일기 {len(DIARIES)}")
+          f"복약 기록 {n_rec} (안 먹음 {n_skipped}, 늦게 복용 {n_late}), "
+          f"기록 없는 지난 회차 {n_missing}, 마음일기 {len(DIARIES)}")
     print("계정: 이 파일 상단 DEMO_LOGIN_ID / DEMO_PASSWORD")
 
 

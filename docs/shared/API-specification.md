@@ -45,6 +45,9 @@
 }
 ```
 
+- 일부 에러는 추가 정보 `details` 를 함께 보냅니다 (예: `INSUFFICIENT_COINS` 의 `details.shortfall`). 추가 정보가 없으면 `details` 필드 자체가 없습니다.
+- 동시 충돌은 409 입니다: 같은 리소스를 거의 동시에 고쳐 버전이 어긋나면 `OPTIMISTIC_LOCK_FAILED`, 유니크 제약에 걸리면 `RESOURCE_CONFLICT` (예: 기록이 없던 같은 복용 회차를 두 기기가 정확히 동시에 처음 기록). 다시 요청하면 됩니다.
+
 **HTTP 상태 코드**
 
 | **코드** | **의미** | **설명** |
@@ -56,7 +59,7 @@
 | **401** | 인증 실패 | 유효하지 않은 토큰 또는 자격 증명 |
 | **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
-| **409** | 중복 리소스 | 회원가입 중복, 같은 복용 회차 중복 기록 등 |
+| **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌, 코인 부족, 미보유 아이템 착용 등 |
 | **500** | 서버 에러 | 서버 내부 문제 |
 
 ---
@@ -699,7 +702,24 @@ formData.append('image', imageFile); // 선택
 - 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
 - 기록 가능 날짜: 복약 기간 안에서 **오늘 ~ 7일 전**. 그 밖(미래·8일 이상 전·기간 밖)은 400 `INVALID_DOSE_DATE`. 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다.
 - 다른 회원의 스케줄은 403, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
-- 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개.
+- 같은 회차에 요청이 거의 동시에 와도(두 기기·연타) 차례로 덮어쓰며 409 로 실패하지 않습니다. 기록이 없던 회차를 정확히 동시에 처음 기록한 경우에만 한쪽이 409 `RESOURCE_CONFLICT` 입니다.
+- 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개 + **`rewards`** (이번 기록으로 지급된 미션 보상, 없으면 `[]`). 하마씨 미션 규칙은 아래 **하마씨 API** 참고.
+
+**회차 기록 응답** (`PUT /medication-doses/101/3/2026-11-29` — 오늘 마지막 회차를 기록해 '오늘 약 기록' 달성)
+
+```json
+{
+  "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
+  "plannedAt": "2026-11-29T21:00:00", "status": "SKIPPED",
+  "recordId": 504, "takenAt": null, "takenCount": 12, "doseIndex": 14, "totalCount": 28,
+  "rewards": [
+    { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 25 }
+  ]
+}
+```
+
+- `rewards` 는 기록(PUT)·일괄 기록(POST /batch) 응답에만 있습니다. 하루 회차 조회(GET)의 회차에는 없습니다.
+- 기록 취소(DELETE) 는 코인을 회수하지 않고, 같은 날 다시 기록해도 다시 지급하지 않습니다 (`rewards: []`).
 
 **일괄 기록 요청** (`POST /medication-doses/batch`)
 
@@ -716,7 +736,18 @@ formData.append('image', imageFile); // 선택
 
 - 모든 회차를 `TAKEN` 으로 기록합니다. `takenAt: "PLANNED"` 면 각 회차의 예정 시각(아직 오지 않은 회차는 현재 시각), 생략하면 현재 시각.
 - 검증은 단건 기록과 같고, 하나라도 실패하면 전체가 취소됩니다.
-- 응답: 기록 후 그날의 **하루 회차 조회 응답** 전체.
+- 응답: 기록 후 그날의 **하루 회차 조회 응답** 전체 + **`rewards`** (없으면 `[]`).
+
+```json
+{
+  "date": "2026-11-29",
+  "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0 },
+  "slots": [ { "slot": "MORNING", "doses": [ … ] }, { "slot": "LUNCH", "doses": [] }, { "slot": "EVENING", "doses": [] } ],
+  "rewards": [
+    { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 15 }
+  ]
+}
+```
 
 ---
 
@@ -1091,6 +1122,27 @@ formData.append('image', imageFile); // 선택
 
 `diaryType`: `TEMPLATE`(질문 4개 모두 필수) · `FREE_FORM`(`freeContent` 필수) · `MOOD_ONLY`(본문 없음, 보내도 무시).
 
+**생성 응답** (201) — 오늘(04:00 기준 논리적 날짜) 일기면 '기분 기록' 미션 보상이 `rewards` 에 담깁니다. 지난 날짜 일기나 이미 받은 날은 `[]`. 조회·수정 응답에는 `rewards` 가 없습니다.
+
+```json
+{
+  "moodDiaryId": 31,
+  "memberId": 1,
+  "diaryDate": "2026-11-29",
+  "moodType": "PEACEFUL",
+  "diaryType": "MOOD_ONLY",
+  "templateAnswer1": null,
+  "templateAnswer2": null,
+  "templateAnswer3": null,
+  "templateAnswer4": null,
+  "freeContent": null,
+  "createdAt": "2026-11-29T21:30:00",
+  "rewards": [
+    { "missionCode": "MOOD_RECORDED", "title": "기분 기록", "amount": 5, "balanceAfter": 30 }
+  ]
+}
+```
+
 **기분 타입 (MoodType):**
 
 | **값** | **의미** |
@@ -1425,6 +1477,203 @@ formData.append('image', imageFile); // 선택
 
 ---
 
+**하마씨 꾸미기 · 코인 · 미션 API (`/hama`)**
+
+회원은 JWT 토큰으로 식별하므로 경로에 회원 ID 가 없습니다. 코인·미션·구매는 **서버가 판단**하고 앱은 표시와 요청만 합니다. 코인은 현금 가치가 없습니다.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 하마씨 화면 | `/hama` | `GET` | 잔액 · 착용 · 오늘의 미션 |
+| 출석 | `/hama/attendance` | `POST` | 멱등, 앱 포그라운드 진입 때 호출 |
+| 하마씨 화면 봄 | `/hama/seen` | `POST` | 204, 점 배지(`hasUnseenReward`) 끄기 |
+| 코인 내역 | `/hama/coins?cursor={id}&size={n}` | `GET` | 최신순, 커서 페이지 (기본 30, 최대 100) |
+| 상점 아이템 | `/hama/items?slot={slot}` | `GET` | `slot` 생략 시 전체 |
+| 착용 저장 | `/hama/avatar` | `PUT` | 보유 아이템만, 미보유 409 |
+| 구매 (+ 착용) | `/hama/purchase` | `POST` | `Idempotency-Key` 헤더 필수 |
+
+**미션 규칙 (매일, 04:00 에 바뀌는 논리적 날짜 기준)**
+
+| **미션 코드** | **이름** | **코인** | **달성 조건 · 판정 시점** | **미완료 시 이동 (`target`)** |
+| --- | --- | --- | --- | --- |
+| `ATTENDANCE` | 출석 | 5 | `POST /hama/attendance` 그날 첫 호출 | `null` (자동 달성) |
+| `DOSE_ALL_RECORDED` | 오늘 약 기록 | 10 | 오늘 예정된 회차가 **모두 기록**됨 — 먹었어요(`TAKEN`)·안 먹었어요(`SKIPPED`) 모두 기록으로 침. `PUT /medication-doses/…` · `POST /medication-doses/batch` 에서 판정. 오늘 예정이 0 이면 미션이 목록에서 빠짐 | `HOME_DOSES` |
+| `MOOD_RECORDED` | 기분 기록 | 5 | 오늘 날짜 마음 일기 생성 (`MOOD_ONLY` 포함). `POST /mood-diary` 에서 판정 | `MOOD_DIARY` |
+
+- **자동 지급**: 조건을 채운 기록 요청이 저장될 때 같은 트랜잭션에서 지급하고, 그 응답의 `rewards` 에 담습니다 (없으면 `[]`). 앱은 이걸로 축하 토스트를 띄웁니다.
+- **하루 1번**: 미션마다 하루 1번만 지급합니다. **오늘** 기간만 지급하며 지난 날짜를 소급 기록해도 지급하지 않습니다.
+- **회수·재지급 없음**: 기록을 지워도 코인을 회수하지 않고, 같은 날 다시 채워도 다시 지급하지 않습니다.
+- **하루 최대 20코인**: 정의 보상 합이 20을 넘으면 마지막 미션은 남은 만큼만 지급합니다 (`amount` 가 정의 보상보다 작을 수 있음).
+- 보상(`reward`)·이름·노출은 서버의 미션 정의(`mission_definition`)에서 바꿉니다 (앱 배포 없이).
+
+**보상 항목 (`rewards[]`, 모든 지급 응답 공통)**
+
+| **필드** | **설명** |
+| --- | --- |
+| `missionCode` | `ATTENDANCE` / `DOSE_ALL_RECORDED` / `MOOD_RECORDED` |
+| `title` | 미션 이름 (토스트 문구용) |
+| `amount` | 이번에 지급한 코인 |
+| `balanceAfter` | 지급 후 잔액 |
+
+**하마씨 화면 응답** (`GET /hama`)
+
+```json
+{
+  "today": "2026-11-29",
+  "balance": 45,
+  "earnedToday": 15,
+  "dailyCap": 20,
+  "hasUnseenReward": true,
+  "avatar": {
+    "CLOTHES": { "itemId": 16, "code": "clothes_raincoat", "name": "노란 우비", "assetKey": "clothes/clothes-raincoat.svg" },
+    "ACCESSORY": { "itemId": 7, "code": "acc_sprout", "name": "새싹", "assetKey": "accessory/acc-sprout.svg" },
+    "FACE": { "itemId": 2, "code": "face_smile", "name": "웃는 얼굴", "assetKey": "face/face-smile.svg" },
+    "BACKGROUND": { "itemId": 19, "code": "bg_sky", "name": "하늘", "assetKey": "background/bg-sky.svg" }
+  },
+  "missions": [
+    { "code": "ATTENDANCE", "title": "출석", "reward": 5, "status": "DONE", "target": null },
+    { "code": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "reward": 10, "status": "DONE", "target": "HOME_DOSES" },
+    { "code": "MOOD_RECORDED", "title": "기분 기록", "reward": 5, "status": "TODO", "target": "MOOD_DIARY" }
+  ]
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `today` | 미션 기준 날짜 (새벽 04:00 전이면 전날) |
+| `earnedToday` / `dailyCap` | 오늘 받은 코인 / 하루 최대 코인 |
+| `hasUnseenReward` | 마지막 `POST /hama/seen` 이후 지급된 미션 보상이 있으면 `true` (홈 하마씨 아이콘 점 배지) |
+| `avatar` | 슬롯 → 착용 아이템. 4개 슬롯(`CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND`) 항상 포함, 처음엔 슬롯별 기본 아이템. 그림은 `code`/`assetKey` 로 앱 번들에서 찾습니다 |
+| `missions[].status` | `TODO` 미완료 / `DONE` 오늘 달성 |
+| `missions[].target` | 미완료 미션을 눌렀을 때 이동할 화면 키 (`null` = 이동 없음) |
+
+**출석 응답** (`POST /hama/attendance`, 항상 200)
+
+```json
+{
+  "awarded": true,
+  "reward": 5,
+  "balance": 50,
+  "rewards": [
+    { "missionCode": "ATTENDANCE", "title": "출석", "amount": 5, "balanceAfter": 50 }
+  ]
+}
+```
+
+이미 출석한 날 다시 호출하면 `{"awarded": false, "reward": 0, "balance": 50, "rewards": []}`.
+
+**코인 내역 응답** (`GET /hama/coins?size=30`, 다음 페이지는 `?cursor={nextCursor}`)
+
+```json
+{
+  "balance": 25,
+  "items": [
+    { "id": 31, "amount": -20, "type": "PURCHASE", "title": "잠옷 세트 구매", "balanceAfter": 25, "createdAt": "2026-11-29T21:40:00" },
+    { "id": 30, "amount": 10, "type": "MISSION", "title": "오늘 약 기록", "balanceAfter": 45, "createdAt": "2026-11-29T21:00:00" },
+    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00" }
+  ],
+  "nextCursor": 29,
+  "hasNext": true
+}
+```
+
+- `type`: `MISSION`(+ 적립) · `PURCHASE`(− 사용) · `ADJUST`(운영 조정). 날짜별 묶음은 앱에서 `createdAt` 으로 합니다.
+- 구매 문구: 1개면 `"잠옷 세트 구매"`, 여러 개면 `"잠옷 세트 외 1개 구매"`.
+- 마지막 페이지는 `"nextCursor": null, "hasNext": false`.
+
+**상점 아이템 응답** (`GET /hama/items?slot=CLOTHES`)
+
+```json
+[
+  {
+    "itemId": 13, "code": "clothes_tshirt", "name": "기본 티셔츠", "slot": "CLOTHES", "slotName": "옷",
+    "price": 0, "assetKey": "clothes/clothes-tshirt.svg", "isDefault": true, "sortOrder": 0,
+    "owned": true, "equipped": false
+  },
+  {
+    "itemId": 14, "code": "clothes_pajama", "name": "잠옷 세트", "slot": "CLOTHES", "slotName": "옷",
+    "price": 20, "assetKey": "clothes/clothes-pajama.svg", "isDefault": false, "sortOrder": 1,
+    "owned": false, "equipped": false
+  }
+]
+```
+
+- 정렬: 슬롯(옷 → 액세서리 → 얼굴 → 배경) → `sortOrder`. `slot` 값은 `CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND` (그 밖은 400).
+- 카탈로그 v1: 슬롯마다 기본 1개(0코인, 모든 회원이 처음부터 보유) + 유료 5개. 가격 얼굴 10 · 액세서리 15 · 옷 20 · 배경 30. `code` 는 바뀌지 않는 키입니다 (원본: hamalog-app `design/assets/hama-items/items.json`).
+- `itemId` 는 서버(DB)마다 다를 수 있으니 앱은 `code` 로 그림을 찾고, 요청에는 응답의 `itemId` 를 씁니다.
+
+**착용 저장 요청** (`PUT /hama/avatar`) — 보낸 슬롯만 바뀌고 나머지는 그대로
+
+```json
+{ "equip": { "CLOTHES": 14, "FACE": 1 } }
+```
+
+**착용 저장 응답** (200)
+
+```json
+{
+  "avatar": {
+    "CLOTHES": { "itemId": 14, "code": "clothes_pajama", "name": "잠옷 세트", "assetKey": "clothes/clothes-pajama.svg" },
+    "ACCESSORY": { "itemId": 7, "code": "acc_sprout", "name": "새싹", "assetKey": "accessory/acc-sprout.svg" },
+    "FACE": { "itemId": 1, "code": "face_basic", "name": "기본 얼굴", "assetKey": "face/face-basic.svg" },
+    "BACKGROUND": { "itemId": 19, "code": "bg_sky", "name": "하늘", "assetKey": "background/bg-sky.svg" }
+  }
+}
+```
+
+- 보유하지 않은 아이템 → 409 `ITEM_NOT_OWNED`, 다른 슬롯의 아이템 → 400 `ITEM_SLOT_MISMATCH`, 없는 아이템 → 404 `AVATAR_ITEM_NOT_FOUND`. 기본 아이템으로 되돌리기("없음")는 기본 아이템 ID 를 보냅니다.
+
+**구매 요청** (`POST /hama/purchase`)
+
+헤더: `Idempotency-Key: 8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b` (구매 시도마다 새 UUID, 재시도에는 같은 값. 1~100자 영문·숫자·`-`·`_`·`.`·`:`)
+
+```json
+{
+  "itemIds": [14, 8],
+  "equip": { "CLOTHES": 14, "ACCESSORY": 8 }
+}
+```
+
+- `itemIds` (필수, 최대 50): 살 아이템. 이미 보유한 아이템은 결제하지 않고 무시합니다.
+- `equip` (선택): 구매와 함께 착용할 슬롯 → 아이템 ID (이번에 산 아이템 포함 보유 아이템만).
+- 차감 · 지급 · 착용을 한 번에 처리하며 하나라도 실패하면 모두 취소됩니다.
+
+**구매 응답** (200)
+
+```json
+{
+  "purchasedItemIds": [14, 8],
+  "totalPrice": 35,
+  "balance": 10,
+  "avatar": {
+    "CLOTHES": { "itemId": 14, "code": "clothes_pajama", "name": "잠옷 세트", "assetKey": "clothes/clothes-pajama.svg" },
+    "ACCESSORY": { "itemId": 8, "code": "acc_ribbon", "name": "리본", "assetKey": "accessory/acc-ribbon.svg" },
+    "FACE": { "itemId": 1, "code": "face_basic", "name": "기본 얼굴", "assetKey": "face/face-basic.svg" },
+    "BACKGROUND": { "itemId": 19, "code": "bg_sky", "name": "하늘", "assetKey": "background/bg-sky.svg" }
+  }
+}
+```
+
+- **같은 `Idempotency-Key` 로 다시 보내면** 결제하지 않고 첫 결과(`purchasedItemIds`·`totalPrice`·결제 직후 `balance`)를 그대로 돌려줍니다. `avatar` 는 현재 착용 상태입니다. 두 번 눌러도 1번만 차감됩니다.
+- 모두 이미 보유한 아이템이면 `purchasedItemIds: []`, `totalPrice: 0` (착용만 적용).
+
+**코인 부족 응답** (409 `INSUFFICIENT_COINS`) — 아무것도 저장하지 않으며, 앱은 `details.shortfall` 로 "코인이 15개 부족해요" 를 띄웁니다.
+
+```json
+{
+  "code": "INSUFFICIENT_COINS",
+  "message": "코인이 부족합니다.",
+  "path": "/hama/purchase",
+  "violations": null,
+  "details": { "shortfall": 15, "balance": 15, "required": 30 },
+  "timestamp": "2026-11-29T21:40:00.123",
+  "traceId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+**동시 요청**: 같은 회원의 코인 요청(미션 지급·구매·착용)은 서버에서 한 줄로 처리됩니다. 동시에 여러 구매가 와도 잔액이 음수가 되지 않고, 같은 미션·같은 멱등 키는 한 번만 반영됩니다.
+
+---
+
 **데이터 내보내기 API (`/export`)**
 
 | **기능** | **EndPoint** | **Method** | **비고** |
@@ -1623,6 +1872,23 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- |
 | `MOOD_DIARY_NOT_FOUND` | 마음 일기를 찾을 수 없습니다. | 404 |
 | `DIARY_ALREADY_EXISTS` | 해당 날짜에 이미 일기가 존재합니다. | 409 |
+
+**하마씨 꾸미기 · 코인 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `AVATAR_ITEM_NOT_FOUND` | 아이템을 찾을 수 없습니다. | 404 |
+| `ITEM_NOT_OWNED` | 보유하지 않은 아이템은 착용할 수 없습니다. | 409 |
+| `ITEM_SLOT_MISMATCH` | 아이템을 다른 슬롯에 착용할 수 없습니다. | 400 |
+| `INSUFFICIENT_COINS` | 코인이 부족합니다. (`details.shortfall` = 부족한 코인) | 409 |
+| `IDEMPOTENCY_KEY_REQUIRED` | Idempotency-Key 헤더가 필요합니다. (1~100자, 영문·숫자·-·_·.·:) | 400 |
+
+**동시성 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `OPTIMISTIC_LOCK_FAILED` | 다른 사용자가 데이터를 수정했습니다. 다시 시도해주세요. | 409 |
+| `RESOURCE_CONFLICT` | 리소스 충돌이 발생했습니다. | 409 |
 
 **파일 관련**
 

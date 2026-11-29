@@ -177,6 +177,33 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
+        @DisplayName("일괄 기록 API 로 다른 회원의 스케줄에 기록할 수 없다 (403)")
+        void otherMemberCannotBatchCreateRecords() throws Exception {
+            loginAsTestMember();
+            long scheduleId = createSchedule();
+            String timeBody = mockMvc.perform(post("/medication-schedule/{id}/times", scheduleId)
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"takeTime\": \"08:00\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            long timeId = objectMapper.readTree(timeBody).get("medicationTimeId").asLong();
+
+            String otherLoginId = "other" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
+            createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
+            login(otherLoginId, TEST_PASSWORD);
+
+            String batch = String.format("""
+                {"records": [{"medicationScheduleId": %d, "medicationTimeId": %d, "isTakeMedication": true}]}
+                """, scheduleId, timeId);
+            mockMvc.perform(post("/medication-record/batch")
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(batch))
+                .andExpect(status().isForbidden());
+        }
+
+        @Test
         @DisplayName("다른 회원의 스케줄 상세 조회는 403")
         void otherMemberIsForbidden() throws Exception {
             loginAsTestMember();

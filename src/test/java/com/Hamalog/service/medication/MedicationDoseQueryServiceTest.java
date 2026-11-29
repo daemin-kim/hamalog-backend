@@ -86,7 +86,7 @@ class MedicationDoseQueryServiceTest {
         void success_statusesAndSummary() {
             // given: 오늘 12:00 - 혈압약 09:00 늦게 복용, 비타민 09:00 기록 없음(MISSED),
             //        혈압약 19:00 UPCOMING, 혈압약 01:00(다음날 새벽) UPCOMING
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID))
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID))
                     .thenReturn(List.of(bloodPressure, vitamin));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
                     .thenReturn(List.of(record(503L, bloodPressure, bpMorning, TODAY, true, TODAY.atTime(11, 10))));
@@ -134,7 +134,7 @@ class MedicationDoseQueryServiceTest {
         @DisplayName("성공: date 생략 시 새벽 04:00 전에는 전날 회차를 보여준다")
         void success_defaultDateBeforeDayStart() {
             // given: 11-30 02:00 → 논리적 오늘은 11-29
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID))
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID))
                     .thenReturn(List.of(bloodPressure));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
                     .thenReturn(List.of());
@@ -154,9 +154,10 @@ class MedicationDoseQueryServiceTest {
         @DisplayName("성공: 비활성 스케줄과 복약 기간 밖 날짜는 제외")
         void success_excludesInactiveAndOutOfPeriod() {
             // given: 혈압약은 비활성, 비타민은 기간 안
-            bloodPressure.deactivate();
+            // 끝낸 시각을 모르는 예전 비활성 스케줄 (복용 끝내기 이력은 MedicationDoseReaderLifecycleTest)
+            org.springframework.test.util.ReflectionTestUtils.setField(bloodPressure, "isActive", false);
             LocalDate beforeVitamin = TODAY.minusDays(11);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID))
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID))
                     .thenReturn(List.of(bloodPressure, vitamin));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(eq(MEMBER_ID), any(), any()))
                     .thenReturn(List.of());
@@ -178,7 +179,7 @@ class MedicationDoseQueryServiceTest {
             // given: 19:00 시각을 오늘 15:00 에 삭제 → 어제 19:00 회차는 보이고 오늘 19:00 회차는 없음
             bpEvening.delete(TODAY.atTime(15, 0));
             LocalDate yesterday = TODAY.minusDays(1);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID))
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID))
                     .thenReturn(List.of(bloodPressure));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(eq(MEMBER_ID), any(), any()))
                     .thenReturn(List.of(record(700L, bloodPressure, bpEvening, yesterday, true, yesterday.atTime(19, 5))));
@@ -200,7 +201,7 @@ class MedicationDoseQueryServiceTest {
         @DisplayName("성공: 활성 스케줄이 없으면 기록을 조회하지 않고 빈 시간대 3개")
         void success_noSchedules() {
             // given
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
 
             // when
             DailyDoseResponse response = serviceAt(TODAY.atTime(12, 0)).getDailyDoses(MEMBER_ID, TODAY);

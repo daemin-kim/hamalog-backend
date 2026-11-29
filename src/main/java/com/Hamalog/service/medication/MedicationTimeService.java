@@ -1,5 +1,6 @@
 package com.Hamalog.service.medication;
 
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.dto.medication.request.MedicationTimeCreateRequest;
@@ -10,6 +11,7 @@ import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -68,7 +70,7 @@ public class MedicationTimeService {
         MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
 
-        MedicationTime time = new MedicationTime(schedule, request.takeTime());
+        MedicationTime time = new MedicationTime(schedule, request.takeTime(), resolveEffectiveFrom(schedule));
         MedicationTime savedTime = medicationTimeRepository.save(time);
 
         log.info("복약 알림 시간 생성 완료 - timeId: {}", savedTime.getMedicationTimeId());
@@ -119,5 +121,18 @@ public class MedicationTimeService {
      */
     public boolean isOwnedByMember(Long timeId, Long memberId) {
         return medicationTimeRepository.existsByIdAndMemberId(timeId, memberId);
+    }
+
+    /**
+     * 스케줄을 만든 날(논리적 날짜)에 추가한 시각은 처음부터 있던 시각으로 보고 복용 시작일부터 적용한다.
+     * 그 뒤에 추가한 시각은 추가한 날부터 적용해 지난 날짜에 놓친 회차가 생기지 않게 한다.
+     */
+    private LocalDate resolveEffectiveFrom(MedicationSchedule schedule) {
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        LocalDateTime createdAt = schedule.getCreatedAt();
+        if (createdAt != null && !today.isAfter(DosePolicy.logicalDateOf(createdAt))) {
+            return schedule.getStartOfAd();
+        }
+        return today;
     }
 }

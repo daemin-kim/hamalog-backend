@@ -90,7 +90,7 @@ class MedicationStatsServiceTest {
             LocalDate d1 = TODAY.minusDays(2);
             LocalDate d2 = TODAY.minusDays(1);
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, d1, TODAY))
                     .thenReturn(List.of(
                             record(1L, schedule, morning, d1, true, d1.atTime(9, 5)),
@@ -126,7 +126,7 @@ class MedicationStatsServiceTest {
             LocalDate d1 = TODAY.minusDays(2);
             LocalDate d2 = TODAY.minusDays(1);
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(eq(MEMBER_ID), any(), any()))
                     .thenReturn(List.of(
                             record(1L, schedule, morning, d1, true, d1.atTime(9, 0)),
@@ -152,7 +152,7 @@ class MedicationStatsServiceTest {
         void success_noSchedules() {
             // given
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
 
             // when
             MedicationAdherenceResponse result = medicationStatsService.getAdherence(
@@ -187,7 +187,7 @@ class MedicationStatsServiceTest {
             LocalDate d1 = TODAY.minusDays(2);
             LocalDate d2 = TODAY.minusDays(1);
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, d1, TODAY))
                     .thenReturn(List.of(
                             record(1L, schedule, morning, d1, true, d1.atTime(9, 5)),
@@ -224,7 +224,7 @@ class MedicationStatsServiceTest {
             MedicationSchedule future = schedule(102L, member(MEMBER_ID), "항생제", TODAY.plusDays(1), 5);
             time(future, 21L, LocalTime.of(8, 0));
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(future));
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(future));
 
             // when
             MedicationSummaryResponse result = medicationStatsService.getSummary(MEMBER_ID);
@@ -240,7 +240,7 @@ class MedicationStatsServiceTest {
         @DisplayName("성공: 활성 스케줄이 없는 경우")
         void success_noSchedules() {
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
 
             MedicationSummaryResponse result = medicationStatsService.getSummary(MEMBER_ID);
 

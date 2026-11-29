@@ -13,8 +13,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class ClockConfig {
 
+    /**
+     * 서비스 기준 시간대. '오늘'·04:00 경계가 컨테이너 TZ 에 따라 밀리지 않도록 명시한다.
+     */
     @Bean
-    public Clock clock() {
-        return Clock.systemDefaultZone();
+    public Clock clock(@org.springframework.beans.factory.annotation.Value("${hamalog.time-zone:Asia/Seoul}") String zone) {
+        return Clock.system(java.time.ZoneId.of(zone));
     }
 }

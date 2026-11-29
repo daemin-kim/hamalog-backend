@@ -37,6 +37,7 @@ public class MedicationScheduleService {
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final DomainEventPublisher domainEventPublisher;
+    private final java.time.Clock clock;
 
     @Transactional(readOnly = true)
     public List<MedicationSchedule> getMedicationSchedules(Long memberId) {
@@ -226,7 +227,7 @@ public class MedicationScheduleService {
         if (active) {
             schedule.activate();
         } else {
-            schedule.deactivate();
+            schedule.finish(java.time.LocalDateTime.now(clock));
         }
         return schedule;
     }

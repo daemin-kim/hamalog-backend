@@ -3,6 +3,7 @@ package com.Hamalog.domain.medication;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -63,6 +64,13 @@ public class MedicationSchedule {
 
     @Column(name = "is_active")
     private Boolean isActive = true;
+
+    /** 복용을 끝낸 시각. 이 시각 전에 예정됐던 회차와 기록은 통계에 그대로 남는다. */
+    @Column(name = "finished_at")
+    private LocalDateTime finishedAt;
+
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
 
     @Version
     @Column(name = "version")
@@ -232,12 +240,43 @@ public class MedicationSchedule {
         this.imagePath = null;
     }
 
+    @PrePersist
+    void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = LocalDateTime.now();
+        }
+    }
+
+    /**
+     * 다시 복용. 복용을 끝낸 기간의 회차는 기록이 없으면 놓친 회차로 보인다.
+     */
     public void activate() {
         this.isActive = true;
+        this.finishedAt = null;
     }
 
     public void deactivate() {
+        finish(LocalDateTime.now());
+    }
+
+    /**
+     * 복용 끝내기. 삭제와 달리 끝낸 시각 전의 회차·기록·통계는 보존된다.
+     */
+    public void finish(LocalDateTime at) {
         this.isActive = false;
+        if (this.finishedAt == null) {
+            this.finishedAt = at;
+        }
+    }
+
+    /** 회차 계산 대상인지 (복용 중이거나, 언제 끝냈는지 아는 스케줄) */
+    public boolean isDoseTarget() {
+        return Boolean.TRUE.equals(this.isActive) || this.finishedAt != null;
+    }
+
+    /** 해당 일시에 이미 복용을 끝낸 상태인지 */
+    public boolean isFinishedAt(LocalDateTime dateTime) {
+        return !Boolean.TRUE.equals(this.isActive) && this.finishedAt != null && !dateTime.isBefore(this.finishedAt);
     }
 
     public void setActive(boolean isActive) {

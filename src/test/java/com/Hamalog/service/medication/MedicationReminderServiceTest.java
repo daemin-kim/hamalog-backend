@@ -76,7 +76,7 @@ class MedicationReminderServiceTest {
         @DisplayName("기록 없이 예정 + 2시간이 지난 회차만 센다 (복용·아직 인정 시간 안·예정 전 회차 제외)")
         void countsOnlyMissed() {
             // given: 12:00 - 08:00 복용, 10:30 은 12:30 까지 DUE, 20:00 은 UPCOMING
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
                     .thenReturn(List.of(record(1L, schedule, morning, TODAY, true, TODAY.atTime(8, 5))));
 
@@ -89,7 +89,7 @@ class MedicationReminderServiceTest {
         @DisplayName("회원의 오늘 회차 중 놓친 회차 수로 알림을 보낸다")
         void notifiesMissedCount() {
             // given: 23:00 - 08:00, 10:30 기록 없음 → 2회 놓침, 20:00 은 22:00 경과로 놓침
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(schedule));
             when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
                     .thenReturn(List.of());
 
@@ -104,7 +104,7 @@ class MedicationReminderServiceTest {
         @DisplayName("놓친 회차가 없으면 알림을 보내지 않는다")
         void noNotificationWhenNothingMissed() {
             // given
-            when(medicationScheduleRepository.findActiveWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of());
 
             // when
             serviceAt(TODAY.atTime(23, 0)).checkAndNotifyMissedMedications(MEMBER_ID);

@@ -1,6 +1,7 @@
 package com.Hamalog.domain.medication;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import lombok.AccessLevel;
@@ -33,9 +34,26 @@ public class MedicationTime {
     @Version
     private Long version;
 
+    /**
+     * 이 복용 시각이 적용되기 시작하는 논리적 날짜. null 이면 스케줄 시작일부터 적용(기존 데이터).
+     * 복용 중에 시각을 새로 추가해도 지난 날짜가 '놓친 회차'로 생기지 않게 한다.
+     */
+    @Column(name = "effective_from")
+    private LocalDate effectiveFrom;
+
     public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime) {
         this.medicationSchedule = medicationSchedule;
         this.takeTime = takeTime;
+    }
+
+    public MedicationTime(MedicationSchedule medicationSchedule, LocalTime takeTime, LocalDate effectiveFrom) {
+        this(medicationSchedule, takeTime);
+        this.effectiveFrom = effectiveFrom;
+    }
+
+    /** 논리적 날짜에 이 복용 시각이 적용되는지 */
+    public boolean isEffectiveOn(LocalDate logicalDate) {
+        return this.effectiveFrom == null || !logicalDate.isBefore(this.effectiveFrom);
     }
 
     public void updateTime(LocalTime takeTime) {

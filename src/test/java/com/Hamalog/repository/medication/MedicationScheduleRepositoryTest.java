@@ -73,28 +73,32 @@ class MedicationScheduleRepositoryTest {
     }
 
     @Test
-    @DisplayName("활성 스케줄만 복용 시각(삭제된 시각 포함)과 함께 한 번에 조회한다")
-    void findActiveWithTimesByMemberId_ReturnsActiveSchedulesWithTimes() {
+    @DisplayName("복용 중 + 끝낸 시각을 아는 스케줄만 복용 시각(삭제된 시각 포함)과 함께 한 번에 조회한다")
+    void findDoseTargetsWithTimesByMemberId_ReturnsActiveSchedulesWithTimes() {
         // given
         MedicationSchedule active = createTestMedicationSchedule(testMember, "Active");
         active.addMedicationTime(LocalTime.of(9, 0));
         active.addMedicationTime(LocalTime.of(21, 0)).delete(LocalDateTime.of(2026, 11, 29, 12, 0));
-        MedicationSchedule inactive = createTestMedicationSchedule(testMember, "Inactive");
-        inactive.addMedicationTime(LocalTime.of(9, 0));
-        inactive.deactivate();
+        MedicationSchedule finished = createTestMedicationSchedule(testMember, "Finished");
+        finished.addMedicationTime(LocalTime.of(9, 0));
+        finished.finish(LocalDateTime.of(2026, 11, 25, 12, 0));
+        MedicationSchedule legacyInactive = createTestMedicationSchedule(testMember, "LegacyInactive");
+        legacyInactive.addMedicationTime(LocalTime.of(9, 0));
+        org.springframework.test.util.ReflectionTestUtils.setField(legacyInactive, "isActive", false); // 끝낸 시각 없음
         MedicationSchedule others = createTestMedicationSchedule(anotherMember, "Others");
         entityManager.persistAndFlush(active);
-        entityManager.persistAndFlush(inactive);
+        entityManager.persistAndFlush(finished);
+        entityManager.persistAndFlush(legacyInactive);
         entityManager.persistAndFlush(others);
         entityManager.clear();
 
         // when
         List<MedicationSchedule> schedules =
-                medicationScheduleRepository.findActiveWithTimesByMemberId(testMember.getMemberId());
+                medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(testMember.getMemberId());
 
         // then
-        assertThat(schedules).singleElement().satisfies(schedule -> {
-            assertThat(schedule.getName()).isEqualTo("Active");
+        assertThat(schedules).extracting(MedicationSchedule::getName).containsExactlyInAnyOrder("Active", "Finished");
+        assertThat(schedules).filteredOn(s -> s.getName().equals("Active")).singleElement().satisfies(schedule -> {
             assertThat(org.hibernate.Hibernate.isInitialized(schedule.getMedicationTimes())).isTrue();
             assertThat(schedule.getMedicationTimes()).hasSize(2);
         });

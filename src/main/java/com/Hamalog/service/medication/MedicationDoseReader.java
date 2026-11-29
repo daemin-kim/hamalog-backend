@@ -39,7 +39,7 @@ public class MedicationDoseReader {
      * 회원의 활성 스케줄 (복용 시각 포함, 삭제된 시각도 포함)
      */
     public List<MedicationSchedule> findActiveSchedules(Long memberId) {
-        return medicationScheduleRepository.findActiveWithTimesByMemberId(memberId);
+        return medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(memberId);
     }
 
     /**
@@ -70,7 +70,7 @@ public class MedicationDoseReader {
     /**
      * 회차 펼치기 (순수 계산)
      *
-     * 포함 조건: 활성 스케줄 && startOfAd ≤ 날짜 ≤ 종료일 && 예정 일시가 복용 시각 삭제 전
+     * 포함 조건: 회차 대상 스케줄 && startOfAd ≤ 날짜 ≤ 종료일 && 시각 적용일 ≤ 날짜 && 예정 일시가 시각 삭제·복용 끝내기 전
      */
     public List<MedicationDose> expand(
             List<MedicationSchedule> schedules,
@@ -91,7 +91,7 @@ public class MedicationDoseReader {
 
         List<MedicationDose> doses = new ArrayList<>();
         for (MedicationSchedule schedule : schedules) {
-            if (!Boolean.TRUE.equals(schedule.getIsActive())) {
+            if (!schedule.isDoseTarget()) {
                 continue;
             }
             LocalDate start = latest(from, schedule.getStartOfAd());
@@ -99,10 +99,13 @@ public class MedicationDoseReader {
 
             for (MedicationTime time : schedule.getMedicationTimes()) {
                 for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
+                    if (!time.isEffectiveOn(date)) {
+                        continue; // 나중에 추가한 시각은 추가한 날부터
+                    }
                     MedicationRecord record = recordByDose.get(new DoseKey(time.getMedicationTimeId(), date));
                     MedicationDose dose = MedicationDose.of(schedule, time, date, record, dosePolicy, now);
-                    // 삭제된 복용 시각은 삭제 전에 예정됐던 회차만 남긴다
-                    if (!time.isDeletedAt(dose.plannedAt())) {
+                    // 삭제된 복용 시각·복용을 끝낸 스케줄은 그 전에 예정됐던 회차만 남긴다
+                    if (!time.isDeletedAt(dose.plannedAt()) && !schedule.isFinishedAt(dose.plannedAt())) {
                         doses.add(dose);
                     }
                 }

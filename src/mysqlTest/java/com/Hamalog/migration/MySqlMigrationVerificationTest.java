@@ -1,0 +1,479 @@
+package com.Hamalog.migration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.Hamalog.HamalogApplication;
+import com.Hamalog.domain.hama.AvatarSlot;
+import com.Hamalog.domain.hama.MissionCode;
+import com.Hamalog.domain.sideEffect.SystemSideEffect;
+import com.Hamalog.service.auth.MemberDataPurgeService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * 실제 MySQL 8 에서 Flyway 마이그레이션(V1..최신)과 JPA 엔티티 매핑을 검증한다.
+ *
+ * <p>scripts/verify-mysql-migrations.sh 가 MySQL·Redis 컨테이너를 띄우고 {@code ./gradlew mysqlMigrationTest} 로 실행한다
+ * (일반 {@code ./gradlew test} 에는 포함되지 않는 별도 소스셋). 순서대로:
+ * <ol>
+ *   <li>빈 스키마에 prod 프로파일로 앱을 띄운다 → Flyway 가 전 버전을 적용하고 Hibernate 가 ddl-auto=validate 로 검증.
+ *       시더·health·가입→로그인→기록 몇 개→회원 데이터 삭제까지 실제로 돌려 본다.</li>
+ *   <li>다른 빈 스키마에 Hibernate 가 직접 만든 스키마(ddl-auto=create)와 Flyway 스키마를 비교한다.
+ *       validate 가 잡지 못하는 차이(엔티티가 모르는 NOT NULL 컬럼, 엔티티가 선언한 유니크 제약 누락 등)를 실패로 본다.</li>
+ *   <li>E2E 테스트를 MySQL 에서 돌릴 스키마({@code <db>_e2e})를 Flyway 로 만든다 (mysqlE2eTest 단계용).</li>
+ * </ol>
+ */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class MySqlMigrationVerificationTest {
+
+    private static final String USER_AGENT = "hamalog-migration-verify/1.0";
+    private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__.+\\.sql");
+
+    private static String host;
+    private static String port;
+    private static String database;
+    private static String appUser;
+    private static String appPassword;
+    private static String rootPassword;
+    private static String redisHost;
+    private static String redisPort;
+    private static String redisPassword;
+
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final ObjectMapper json = new ObjectMapper();
+
+    @BeforeAll
+    static void readConnectionInfo() {
+        port = System.getProperty("verify.mysql.port");
+        assertThat(port)
+                .as("scripts/verify-mysql-migrations.sh 로 실행하세요 (컨테이너 접속 정보가 -Pverify.* 로 넘어와야 합니다)")
+                .isNotBlank();
+        host = System.getProperty("verify.mysql.host", "127.0.0.1");
+        database = System.getProperty("verify.mysql.database", "hamalog");
+        appUser = System.getProperty("verify.mysql.user", "hamalog");
+        appPassword = System.getProperty("verify.mysql.password");
+        rootPassword = System.getProperty("verify.mysql.root-password");
+        redisHost = System.getProperty("verify.redis.host", "127.0.0.1");
+        redisPort = System.getProperty("verify.redis.port");
+        redisPassword = System.getProperty("verify.redis.password");
+        // HamalogApplication.main 과 같게 (운영 컨테이너도 TZ=Asia/Seoul)
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
+    }
+
+    @Test
+    @Order(1)
+    @DisplayName("빈 스키마에 Flyway 전 버전 적용 → prod 프로파일 + ddl-auto=validate 로 기동, 시더·health·쓰기·삭제 동작")
+    void flywayMigratesEmptySchemaAndAppRunsOnIt() throws Exception {
+        assertThat(tableNames(database)).as("검증 시작 시 %s 스키마는 비어 있어야 한다", database).isEmpty();
+        TreeMap<Integer, String> migrations = migrationFiles();
+
+        // 운영과 같은 조건: 앱 계정(root 아님)으로 Flyway 실행
+        try (ConfigurableApplicationContext ctx = startApp("prod", jdbcUrl(database), appUser, appPassword, Map.of())) {
+            assertThat(ctx.getEnvironment().getActiveProfiles()).containsExactly("prod");
+            assertThat(ctx.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+            assertThat(ctx.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("true");
+
+            JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
+            List<Map<String, Object>> history = jdbc.queryForList(
+                    "SELECT version, script, success FROM flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank");
+            assertThat(history).as("적용된 마이그레이션 수").hasSize(migrations.size());
+            assertThat(history).as("실패한 마이그레이션 없음")
+                    .allSatisfy(row -> assertThat(String.valueOf(row.get("success"))).isIn("1", "true"));
+            assertThat(history.get(history.size() - 1).get("version"))
+                    .as("마지막 적용 버전").hasToString(String.valueOf(migrations.lastKey()));
+            System.out.printf("[verify] Flyway 적용: V%d..V%d (%d개)%n",
+                    migrations.firstKey(), migrations.lastKey(), history.size());
+
+            // 시드 + 기동 시 시더(SideEffectMasterDataInitializer, HamaCatalogInitializer)
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM side_effect WHERE type = 'SYSTEM'"))
+                    .isEqualTo(SystemSideEffect.values().length);
+            // 아이템 수는 items.json 에 따라 바뀌므로 슬롯마다 기본 아이템이 하나씩 있는지만 본다
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM avatar_item")).isPositive();
+            assertThat(count(jdbc, "SELECT COUNT(DISTINCT slot) FROM avatar_item WHERE is_default = TRUE"))
+                    .isEqualTo(AvatarSlot.values().length);
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM mission_definition")).isEqualTo(MissionCode.values().length);
+
+            int httpPort = ((WebServerApplicationContext) ctx).getWebServer().getPort();
+            HttpResponse<String> health = send(httpPort, "GET", "/actuator/health", null, null);
+            assertThat(health.statusCode()).isEqualTo(200);
+            assertThat(health.body()).contains("\"status\":\"UP\"");
+
+            long memberId = smokeFlow(httpPort, ctx.getEnvironment().getRequiredProperty("hamalog.terms.version"));
+            assertThat(ctx.getBean(MemberDataPurgeService.class).purge(memberId)).isTrue();
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM member WHERE member_id = " + memberId)).isZero();
+        }
+
+        // 다시 띄워도 (마이그레이션 없음) 그대로 기동된다 - 운영 재시작과 같은 상황
+        try (ConfigurableApplicationContext ctx = startApp("prod", jdbcUrl(database), appUser, appPassword, Map.of())) {
+            JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
+            assertThat(count(jdbc, "SELECT COUNT(*) FROM flyway_schema_history WHERE version IS NOT NULL"))
+                    .isEqualTo(migrations.size());
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("Flyway 스키마가 Hibernate 가 만드는 스키마와 맞는다 (validate 가 못 잡는 차이 포함)")
+    void flywaySchemaMatchesHibernateSchema() throws Exception {
+        String hbm = database + "_hbm";
+        recreateDatabase(hbm);
+        Map<String, Object> createOnly = Map.of(
+                "spring.flyway.enabled", "false",
+                "spring.jpa.hibernate.ddl-auto", "create");
+        try (ConfigurableApplicationContext ignored = startApp("prod", jdbcUrl(hbm), "root", rootPassword, createOnly)) {
+            // 기동(= 스키마 생성)만 확인
+        }
+
+        SchemaSnapshot flyway = SchemaSnapshot.read(rootConnection(), database);
+        SchemaSnapshot hibernate = SchemaSnapshot.read(rootConnection(), hbm);
+        List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        compare(flyway, hibernate, errors, warnings);
+
+        System.out.println("[verify] 스키마 비교 경고 " + warnings.size() + "건 (동작에는 문제 없음, 참고용)");
+        warnings.forEach(w -> System.out.println("  - " + w));
+        assertThat(errors).as("Flyway 스키마와 엔티티의 차이 (고쳐야 함)").isEmpty();
+    }
+
+    @Test
+    @Order(3)
+    @DisplayName("E2E 단계용 스키마를 Flyway 로 만든다")
+    void prepareSchemaForE2eTests() throws Exception {
+        String e2e = database + "_e2e";
+        recreateDatabase(e2e);
+        var result = Flyway.configure()
+                .dataSource(jdbcUrl(e2e), "root", rootPassword)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+        assertThat(result.success).isTrue();
+        assertThat(result.migrationsExecuted).isEqualTo(migrationFiles().size());
+    }
+
+    // ===== 가입 → 로그인 → 기록 몇 개 (prod 필터: 봇 차단·CSRF·레이트 리밋 통과 포함) =====
+
+    private long smokeFlow(int httpPort, String termsVersion) throws Exception {
+        String loginId = "verify-" + System.nanoTime() + "@hamalog.test";
+        String password = "Hamalog123!";
+        String signup = """
+                {"loginId":"%s","password":"%s","name":"검증","nickName":"검증하마","phoneNumber":"01012345678",
+                 "birth":"1990-01-01",
+                 "agreements":{"required":{"ageOver14":true,"termsOfService":true,"privacyPolicy":true,"sensitiveInfo":true},
+                               "optional":{"nightNotification":true,"marketing":false,"marketingThirdParty":false},
+                               "version":"%s"}}
+                """.formatted(loginId, password, termsVersion);
+        expect2xx(send(httpPort, "POST", "/auth/signup", signup, null), "회원가입");
+
+        HttpResponse<String> login = send(httpPort, "POST", "/auth/login",
+                "{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(loginId, password), null);
+        expect2xx(login, "로그인");
+        JsonNode loginBody = json.readTree(login.body());
+        String token = loginBody.get("access_token").asText();
+        long memberId = loginBody.get("member_id").asLong();
+        assertThat(loginBody.get("terms_consent_required").asBoolean()).isFalse();
+
+        LocalDate today = LocalDate.now();
+        expect2xx(send(httpPort, "POST", "/sleep-record",
+                "{\"sleepAt\":\"%sT23:40\",\"wakeAt\":\"%sT07:30\",\"refreshed\":true}"
+                        .formatted(today.minusDays(1), today), token), "수면 기록");
+        expect2xx(send(httpPort, "GET", "/hama", null, token), "하마씨 화면 (지갑 생성 native query)");
+        expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
+        expect2xx(send(httpPort, "PUT", "/notification/settings",
+                "{\"sleepReminderEnabled\":true,\"sleepReminderTime\":\"08:30\"}", token), "알림 설정 수정");
+        return memberId;
+    }
+
+    private HttpResponse<String> send(int httpPort, String method, String path, String body, String token)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + path))
+                .timeout(Duration.ofSeconds(20))
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json");
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        if (body != null) {
+            builder.header("Content-Type", "application/json");
+            builder.method(method, HttpRequest.BodyPublishers.ofString(body));
+        } else {
+            builder.method(method, HttpRequest.BodyPublishers.noBody());
+        }
+        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void expect2xx(HttpResponse<String> response, String step) {
+        assertThat(response.statusCode())
+                .as("%s %s → %s", step, response.uri().getPath(), response.body())
+                .isBetween(200, 299);
+    }
+
+    // ===== 스키마 비교 =====
+
+    /**
+     * errors: 운영에서 실제로 깨질 수 있는 차이. warnings: 참고용 (타입 표현 차이 등).
+     */
+    private static void compare(SchemaSnapshot flyway, SchemaSnapshot hibernate, List<String> errors, List<String> warnings) {
+        List<String> precisionLoss = new ArrayList<>();
+        for (String table : hibernate.tables()) {
+            if (!flyway.tables().contains(table)) {
+                errors.add("테이블 없음: " + table);
+                continue;
+            }
+            Map<String, Column> fCols = flyway.columns(table);
+            Map<String, Column> hCols = hibernate.columns(table);
+            for (Column h : hCols.values()) {
+                Column f = fCols.get(h.name());
+                if (f == null) {
+                    errors.add("컬럼 없음: %s.%s (엔티티 %s)".formatted(table, h.name(), h.columnType()));
+                    continue;
+                }
+                if (h.maxLength() != null && f.maxLength() != null && f.maxLength() < h.maxLength()) {
+                    warnings.add("길이가 엔티티보다 짧음: %s.%s DB %s / 엔티티 %s"
+                            .formatted(table, h.name(), f.columnType(), h.columnType()));
+                }
+                if (f.fractionalDigits() != null && h.fractionalDigits() != null
+                        && f.fractionalDigits() < h.fractionalDigits()) {
+                    precisionLoss.add(table + "." + h.name());
+                }
+                if (!sameTypeFamily(f, h)) {
+                    warnings.add("타입 다름: %s.%s DB %s / 엔티티 %s".formatted(table, h.name(), f.columnType(), h.columnType()));
+                }
+                if (!h.nullable() && f.nullable()) {
+                    warnings.add("엔티티는 NOT NULL, DB 는 NULL 허용: %s.%s".formatted(table, h.name()));
+                }
+                if (h.nullable() && !f.nullable() && !f.hasDefault() && !f.autoIncrement()) {
+                    warnings.add("DB 만 NOT NULL(기본값 없음), 엔티티는 null 허용: %s.%s - 앱이 null 을 넣으면 실패"
+                            .formatted(table, h.name()));
+                }
+            }
+            for (Column f : fCols.values()) {
+                if (!hCols.containsKey(f.name())) {
+                    if (!f.nullable() && !f.hasDefault() && !f.autoIncrement()) {
+                        errors.add("엔티티가 모르는 NOT NULL(기본값 없음) 컬럼 - INSERT 실패: %s.%s %s"
+                                .formatted(table, f.name(), f.columnType()));
+                    } else {
+                        warnings.add("엔티티가 모르는 컬럼: %s.%s %s".formatted(table, f.name(), f.columnType()));
+                    }
+                }
+            }
+            Set<String> fUniques = flyway.uniqueColumnSets(table);
+            for (String unique : hibernate.uniqueColumnSets(table)) {
+                if (!fUniques.contains(unique)) {
+                    errors.add("엔티티가 선언한 유니크/PK 가 DB 에 없음: %s(%s)".formatted(table, unique));
+                }
+            }
+            for (String unique : fUniques) {
+                if (!hibernate.uniqueColumnSets(table).contains(unique)) {
+                    warnings.add("DB 에만 있는 유니크 제약: %s(%s)".formatted(table, unique));
+                }
+            }
+        }
+        for (String table : flyway.tables()) {
+            if (!hibernate.tables().contains(table) && !table.equals("flyway_schema_history")) {
+                warnings.add("엔티티가 없는 테이블: " + table);
+            }
+        }
+        if (!precisionLoss.isEmpty()) {
+            // 엔티티 LocalDateTime 은 마이크로초까지 있다. 초 단위 컬럼은 소수초를 버린다 (hamalog.cnf 의 TIME_TRUNCATE_FRACTIONAL).
+            // 같은 요청 안의 두 시각을 비교하는 컬럼이면 DATETIME(6) 으로 맞춰야 한다 (예: V8 side_effect_record.created_at).
+            warnings.add("초 단위(소수초 없음) 시각 컬럼 %d개: %s".formatted(precisionLoss.size(), String.join(", ", precisionLoss)));
+        }
+    }
+
+    private static boolean sameTypeFamily(Column f, Column h) {
+        return family(f.dataType()).equals(family(h.dataType()));
+    }
+
+    private static String family(String dataType) {
+        return switch (dataType) {
+            case "tinyint", "bit", "boolean" -> "bool";
+            // @Enumerated(STRING) 은 Hibernate 가 MySQL ENUM 으로 만들지만 validate 는 VARCHAR 도 받는다 (길이 비교는 따로 함)
+            case "varchar", "char", "enum" -> "string";
+            case "text", "mediumtext", "longtext", "tinytext" -> "text";
+            case "datetime", "timestamp" -> "datetime";
+            case "int", "integer", "smallint", "mediumint" -> "int";
+            default -> dataType;
+        };
+    }
+
+    record Column(String name, String dataType, String columnType, boolean nullable, Long maxLength,
+                  Integer fractionalDigits, boolean hasDefault, boolean autoIncrement) {
+    }
+
+    record SchemaSnapshot(Map<String, Map<String, Column>> columnsByTable, Map<String, Set<String>> uniquesByTable) {
+
+        static SchemaSnapshot read(Connection connection, String schema) throws SQLException {
+            try (connection) {
+                Map<String, Map<String, Column>> columns = new TreeMap<>();
+                try (var ps = connection.prepareStatement("""
+                        SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, CHARACTER_MAXIMUM_LENGTH,
+                               DATETIME_PRECISION, COLUMN_DEFAULT, EXTRA
+                        FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, ORDINAL_POSITION
+                        """)) {
+                    ps.setString(1, schema);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            long len = rs.getLong("CHARACTER_MAXIMUM_LENGTH");
+                            Long maxLength = rs.wasNull() ? null : len;
+                            int fsp = rs.getInt("DATETIME_PRECISION");
+                            Integer fractionalDigits = rs.wasNull() ? null : fsp;
+                            Column column = new Column(
+                                    rs.getString("COLUMN_NAME"),
+                                    rs.getString("DATA_TYPE"),
+                                    rs.getString("COLUMN_TYPE"),
+                                    "YES".equals(rs.getString("IS_NULLABLE")),
+                                    maxLength,
+                                    fractionalDigits,
+                                    rs.getString("COLUMN_DEFAULT") != null,
+                                    rs.getString("EXTRA").contains("auto_increment"));
+                            columns.computeIfAbsent(rs.getString("TABLE_NAME"), t -> new LinkedHashMap<>())
+                                    .put(column.name(), column);
+                        }
+                    }
+                }
+                Map<String, Set<String>> uniques = new TreeMap<>();
+                try (var ps = connection.prepareStatement("""
+                        SELECT TABLE_NAME, INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY COLUMN_NAME) AS cols
+                        FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND NON_UNIQUE = 0
+                        GROUP BY TABLE_NAME, INDEX_NAME
+                        """)) {
+                    ps.setString(1, schema);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            uniques.computeIfAbsent(rs.getString("TABLE_NAME"), t -> new TreeSet<>())
+                                    .add(rs.getString("cols"));
+                        }
+                    }
+                }
+                return new SchemaSnapshot(columns, uniques);
+            }
+        }
+
+        Set<String> tables() {
+            return columnsByTable.keySet();
+        }
+
+        Map<String, Column> columns(String table) {
+            return columnsByTable.getOrDefault(table, Map.of());
+        }
+
+        Set<String> uniqueColumnSets(String table) {
+            return uniquesByTable.getOrDefault(table, Set.of());
+        }
+    }
+
+    // ===== 공통 =====
+
+    private ConfigurableApplicationContext startApp(String profile, String url, String user, String password,
+                                                    Map<String, Object> overrides) throws IOException {
+        Path work = Files.createDirectories(Path.of("build", "mysql-verify"));
+        Map<String, Object> props = new LinkedHashMap<>();
+        // application-prod.properties 의 필수 ${VAR} 값 (운영에서는 .env 가 채운다)
+        props.put("SPRING_DATASOURCE_URL", url);
+        props.put("SPRING_DATASOURCE_USERNAME", user);
+        props.put("SPRING_DATASOURCE_PASSWORD", password);
+        props.put("SPRING_DATA_REDIS_HOST", redisHost);
+        props.put("SPRING_DATA_REDIS_PORT", redisPort);
+        props.put("SPRING_DATA_REDIS_PASSWORD", redisPassword);
+        props.put("JWT_SECRET", "dmVyaWZ5LW9ubHktand0LXNlY3JldC1rZXktMzItYnl0ZXMhIQ==");
+        props.put("HAMALOG_ENCRYPTION_KEY", "dmVyaWZ5LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXQ=");
+        props.put("FILE_UPLOAD_DIR", work.resolve("uploads").toAbsolutePath().toString());
+        props.put("LOG_DIR", work.resolve("logs").toAbsolutePath().toString());
+        props.put("server.port", "0");
+        props.putAll(overrides);
+        String[] args = props.entrySet().stream()
+                .map(e -> "--" + e.getKey() + "=" + e.getValue())
+                .toArray(String[]::new);
+        return new SpringApplicationBuilder(HamalogApplication.class).profiles(profile).run(args);
+    }
+
+    private static String jdbcUrl(String db) {
+        // 운영 deploy/.env.example 의 SPRING_DATASOURCE_URL 과 같은 옵션
+        return "jdbc:mysql://%s:%s/%s?sslMode=REQUIRED&characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul"
+                .formatted(host, port, db);
+    }
+
+    private static Connection rootConnection() throws SQLException {
+        return DriverManager.getConnection(jdbcUrl("mysql"), "root", rootPassword);
+    }
+
+    private static void recreateDatabase(String db) throws SQLException {
+        try (Connection c = rootConnection(); Statement s = c.createStatement()) {
+            s.execute("DROP DATABASE IF EXISTS `" + db + "`");
+            s.execute("CREATE DATABASE `" + db + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+    }
+
+    private static List<String> tableNames(String db) throws SQLException {
+        try (Connection c = rootConnection();
+             var ps = c.prepareStatement("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?")) {
+            ps.setString(1, db);
+            List<String> names = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    names.add(rs.getString(1));
+                }
+            }
+            return names;
+        }
+    }
+
+    private static int count(JdbcTemplate jdbc, String sql) {
+        Integer value = jdbc.queryForObject(sql, Integer.class);
+        return value == null ? 0 : value;
+    }
+
+    /** classpath:db/migration 의 V{n}__*.sql (버전 → 파일명) */
+    private static TreeMap<Integer, String> migrationFiles() throws IOException {
+        Resource[] resources = new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V*__*.sql");
+        TreeMap<Integer, String> files = new TreeMap<>();
+        Arrays.stream(resources).map(Resource::getFilename).forEach(name -> {
+            Matcher m = MIGRATION_FILE.matcher(name);
+            if (m.matches()) {
+                files.put(Integer.parseInt(m.group(1)), name);
+            }
+        });
+        assertThat(files).isNotEmpty();
+        assertThat(files.lastKey()).as("버전 번호에 빈 곳이 없어야 한다").isEqualTo(files.size());
+        return files;
+    }
+}

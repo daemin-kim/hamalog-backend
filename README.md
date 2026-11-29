@@ -58,9 +58,11 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 
 ### 배포 아키텍처 (Zero Trust)
 ```
-사용자 -> Cloudflare (WAF/DDoS) -> Cloudflare Tunnel -> Nginx (Reverse Proxy) -> Spring Boot App
+사용자 -> Cloudflare (WAF/DDoS) -> Cloudflare Tunnel -> Nginx (Reverse Proxy) -> Spring Boot App -> MySQL 8.4 / Redis 7.4
+          (AWS Lightsail 서울 2 GB 한 대, Docker Compose)
 ```
 *외부 포트 노출 없이 보안 터널을 통해서만 내부 서비스에 접근하는 안전한 구조를 채택하고 있습니다.*
+*main 에 머지하면 GitHub Actions 가 이미지를 GHCR 에 올리고 SSH 로 배포합니다 (헬스체크 실패 시 자동 롤백). → [배포 가이드](./docs/deploy/DEPLOY.md)*
 
 ---
 
@@ -104,7 +106,7 @@ Hamalog는 높은 코드 품질을 위해 1,300개 이상의 테스트 케이스
 
 ## ⚙️ 주요 설정 (Environment Variables)
 
-주요 설정은 환경변수로 관리하며 `.env.example`를 참고하세요. 프로덕션에서는 **실제 비밀값을 환경변수/Secret Manager로만 주입**하고, 리포지토리에는 dummy 값만 남깁니다.
+주요 설정은 환경변수로 관리하며 개발용은 `.env.example`, **운영 서버용은 [`deploy/.env.example`](./deploy/.env.example)** 을 참고하세요. 운영 비밀값은 서버의 `/opt/hamalog/.env` 에만 두고, 리포지토리에는 dummy 값만 남깁니다.
 
 | 변수명 | 기본값 | 설명 |
 |--------|--------|------|
@@ -113,7 +115,7 @@ Hamalog는 높은 코드 품질을 위해 1,300개 이상의 테스트 케이스
 | `SPRING_DATASOURCE_USERNAME` | - | DB 계정 |
 | `SPRING_DATASOURCE_PASSWORD` | - | DB 비밀번호 |
 | `JWT_SECRET` | (필수) | JWT 서명용 Base64 256비트 키 |
-| `JWT_EXPIRY` | `900000` | 액세스 토큰 만료(ms) |
+| `JWT_EXPIRY` | `1800000` | 액세스 토큰 만료(ms, 30분) |
 | `JWT_REFRESH_TOKEN_EXPIRY` | `604800000` | 리프레시 토큰 만료(ms) |
 | `HAMALOG_ENCRYPTION_KEY` | (필수) | AES-256 암호화 키 (Base64) |
 | `KAKAO_CLIENT_ID` / `KAKAO_CLIENT_SECRET` | (필수) | 카카오 OAuth2 앱 크레덴셜 |
@@ -128,7 +130,8 @@ Hamalog는 높은 코드 품질을 위해 1,300개 이상의 테스트 케이스
 | `RATE_LIMIT_API_PER_MINUTE` / `RATE_LIMIT_AUTH_PER_MINUTE` | `60` / `5` | 레이트리밋 설정 |
 
 - 샘플 값은 `.env.example`에 `dummy-...` 혹은 `<PLACEHOLDER>` 형태로 제공합니다.
-- 프로덕션 배포 시 `.env.prod`(또는 CI/CD 시크릿)로 실제 값을 주입하세요.
+- 운영은 `prod` 프로파일(`application-prod.properties`)이 Flyway 로 스키마를 만들고 `ddl-auto=validate` 로 검증합니다. 필수 비밀값이 없으면 기동하지 않습니다.
+- 마이그레이션을 바꿨다면 `./scripts/verify-mysql-migrations.sh` 로 실제 MySQL 에서 검증하세요 (Docker 필요).
 - 민감정보는 절대 커밋하지 말고, 로그/프로파일 덤프에 포함되지 않도록 유의하세요.
 
 ---
@@ -142,6 +145,7 @@ Hamalog는 높은 코드 품질을 위해 1,300개 이상의 테스트 케이스
 | [🔗 Swagger UI](http://localhost:8080/swagger-ui/index.html) | 인터랙티브 API 문서 (로컬 실행 시) |
 | [📖 API 명세서](./docs/shared/API-specification.md) | REST API 엔드포인트 상세 가이드 |
 | [📁 프로젝트 구조](./docs/shared/Project-Structure.md) | 상세 디렉토리 구조 및 인프라 명세 |
+| [🚀 운영 배포 가이드](./docs/deploy/DEPLOY.md) | Lightsail · Cloudflare Tunnel · GitHub Actions 배포, 백업·롤백 |
 | [📝 API 참고 문서](./docs/internal/API-reference.md) | DB 스키마, 인프라 구성, 변경 이력 |
 | [📜 CHANGELOG](./CHANGELOG.md) | 버전별 변경 이력 |
 | [🎯 바이브 코딩 가이드](./docs/ai/VIBE-CODING-GUIDE.md) | AI 협업 개발 전략 및 가이드 |

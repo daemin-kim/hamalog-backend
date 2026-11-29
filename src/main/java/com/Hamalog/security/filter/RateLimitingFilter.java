@@ -1,11 +1,15 @@
 package com.Hamalog.security.filter;
 
+import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.security.RequestPaths;
+import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.service.security.RateLimitingService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +18,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * 인증·건강 기록 API 레이트 리밋.
+ *
+ * <p>경로는 디스패처와 같은 디코딩·정규화 경로({@link RequestPaths})로 비교한다. 예전에는 원문 URI 로 비교해
+ * {@code /auth/%6Cogin} 이 인증 레이트 리밋을 빠져나가면서 로그인 핸들러로 갔다.
+ * 인코딩된 구분자 등 뜻이 모호한 경로는 여기서 400 INVALID_REQUEST_PATH 로 끝낸다.
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -44,9 +55,16 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         
 
-        String requestURI = request.getRequestURI();
+        Optional<String> lookupPath = RequestPaths.lookupPath(request);
+        if (lookupPath.isEmpty()) {
+            log.warn("[SECURITY] 모호한 요청 경로 거절 - method: {}", request.getMethod());
+            SecurityErrorResponseWriter.write(request, response, HttpStatus.BAD_REQUEST,
+                    ErrorCode.INVALID_REQUEST_PATH.getCode(), ErrorCode.INVALID_REQUEST_PATH.getMessage());
+            return;
+        }
+        String requestURI = lookupPath.get();
         String clientIp = getClientIpAddress(request);
-        
+
         boolean isAuthEndpoint = AUTH_ENDPOINTS.contains(requestURI);
         boolean isProtectedEndpoint = PROTECTED_ENDPOINTS.stream()
             .anyMatch(requestURI::startsWith);
@@ -82,7 +100,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                 clientIp, requestURI, isAuthEndpoint);
 
         // 다른 에러와 같은 표준 형식 {code, message, path, violations, timestamp, traceId}
-        com.Hamalog.security.SecurityErrorResponseWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS,
+        SecurityErrorResponseWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS,
                 "TOO_MANY_REQUESTS",
                 isAuthEndpoint
                         ? "인증 요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
@@ -119,8 +137,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String requestURI = request.getRequestURI();
-
+        // 정적 리소스·헬스체크만 건너뛴다. 모호한 경로는 건너뛰지 않고 doFilterInternal 에서 거절한다
+        String requestURI = RequestPaths.lookupPath(request).orElse(null);
+        if (requestURI == null) {
+            return false;
+        }
         return requestURI.startsWith("/static/") ||
                requestURI.startsWith("/css/") || 
                requestURI.startsWith("/js/") || 

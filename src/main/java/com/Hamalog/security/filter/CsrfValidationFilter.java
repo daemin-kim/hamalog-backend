@@ -1,5 +1,6 @@
 package com.Hamalog.security.filter;
 
+import com.Hamalog.security.RequestPaths;
 import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.csrf.CsrfTokenProvider;
 import com.Hamalog.security.jwt.JwtTokenProvider;
@@ -70,7 +71,8 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                   FilterChain filterChain) throws ServletException, IOException {
-        String requestUri = request.getRequestURI();
+        // 제외 경로는 디스패처와 같은 정규화 경로로 비교한다. 모호한 경로(empty)는 제외하지 않는다 (검증 대상)
+        String requestUri = RequestPaths.lookupPath(request).orElse("");
 
         if (!isCsrfValidationRequired(request.getMethod(), requestUri) || hasBearerToken(request)) {
             filterChain.doFilter(request, response);

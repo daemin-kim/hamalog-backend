@@ -98,6 +98,39 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                 .andExpect(status().isOk());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest(name = "[{index}] POST {0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/mood-diar%79", "/%6Dood-diary", "/mood%2Ddiary"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("인코딩한 경로로도 쓰기 차단을 빠져나가지 못한다 (예전엔 POST /mood-diar%79 가 201 로 저장됐다)")
+    void encodedPathIsStillBlocked(String encodedPath) throws Exception {
+        loginAsTestMember();
+
+        mockMvc.perform(post(java.net.URI.create(encodedPath))
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                            {"memberId": %d, "diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
+                            """, testMember.getMemberId(), LocalDate.now())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TERMS_CONSENT_REQUIRED"));
+        mockMvc.perform(get("/mood-diary/list/{id}", testMember.getMemberId()).header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(0));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "[{index}] POST {0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/mood-diary%2F", "/x/%2E%2E/mood-diary", "/mood-diary%252F1"})
+    @DisplayName("인코딩한 구분자·점·이중 인코딩 경로는 400 으로 거절한다")
+    void ambiguousEncodedPathRejected(String encodedPath) throws Exception {
+        loginAsTestMember();
+
+        mockMvc.perform(post(java.net.URI.create(encodedPath))
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("미동의 회원도 로그아웃은 된다")

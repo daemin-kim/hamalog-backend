@@ -253,6 +253,37 @@ class RateLimitingFilterTest {
         verify(filterChain).doFilter(request, response);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/auth/%6Cogin", "/auth/%6cogin", "/%61uth/login", "/auth/login;x=1"})
+    @DisplayName("인코딩한 인증 경로도 인증 한도로 제한된다 (예전엔 /auth/%6Cogin 이 레이트 리밋을 빠져나갔다)")
+    void doFilterInternal_EncodedAuthPath_UsesAuthLimit(String rawUri) throws ServletException, IOException {
+        when(request.getRequestURI()).thenReturn(rawUri);
+        when(response.getWriter()).thenReturn(printWriter);
+        when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
+
+        rateLimitingFilter.doFilterInternal(request, response, filterChain);
+
+        verify(rateLimitingService).tryConsumeAuthRequest(anyString());
+        verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+        verify(filterChain, never()).doFilter(request, response);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/auth/login%2F", "/auth/%2E%2E/auth/login", "/auth/login%252F"})
+    @DisplayName("인코딩된 구분자·점 경로는 한도를 쓰지 않고 400 INVALID_REQUEST_PATH")
+    void doFilterInternal_AmbiguousPath_Rejected(String rawUri) throws ServletException, IOException {
+        when(request.getRequestURI()).thenReturn(rawUri);
+        when(response.getWriter()).thenReturn(printWriter);
+
+        assertFalse(rateLimitingFilter.shouldNotFilter(request));
+        rateLimitingFilter.doFilterInternal(request, response, filterChain);
+
+        verify(response).setStatus(HttpStatus.BAD_REQUEST.value());
+        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"code\":\"INVALID_REQUEST_PATH\""));
+        verifyNoInteractions(rateLimitingService);
+        verify(filterChain, never()).doFilter(request, response);
+    }
+
     @Test
     @DisplayName("shouldNotFilter - 정적 리소스 요청은 필터링하지 않음")
     void shouldNotFilter_StaticResources_ReturnsTrue() {

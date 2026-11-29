@@ -57,13 +57,14 @@ class LoginSessionServiceTest {
         member = Member.builder().memberId(1L).loginId("test@example.com").build();
         lenient().when(refreshTokenService.expiresAtFrom(any())).thenAnswer(inv -> ((LocalDateTime) inv.getArgument(0)).plusDays(7));
         lenient().when(refreshTokenService.createRefreshToken(eq(member), any(), any())).thenAnswer(inv ->
-                RefreshToken.builder().id(99L).member(member).sessionId(inv.getArgument(1)).tokenValue("new-token")
-                        .createdAt(inv.getArgument(2)).expiresAt(((LocalDateTime) inv.getArgument(2)).plusDays(7))
-                        .rotatedAt(inv.getArgument(2)).build());
+                new com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken("new-token",
+                        RefreshToken.builder().id(99L).member(member).sessionId(inv.getArgument(1)).tokenHash("new-hash")
+                                .createdAt(inv.getArgument(2)).expiresAt(((LocalDateTime) inv.getArgument(2)).plusDays(7))
+                                .rotatedAt(inv.getArgument(2)).build()));
     }
 
     private RefreshToken liveToken(String sessionId) {
-        return RefreshToken.builder().id(5L).member(member).sessionId(sessionId).tokenValue("old-token")
+        return RefreshToken.builder().id(5L).member(member).sessionId(sessionId).tokenHash("old-hash")
                 .createdAt(LocalDateTime.now()).expiresAt(LocalDateTime.now().plusDays(7)).rotatedAt(LocalDateTime.now())
                 .build();
     }
@@ -84,7 +85,7 @@ class LoginSessionServiceTest {
             IssuedSession issued = service.startSession(member, APP_CLIENT, true);
 
             assertThat(issued.sessionId()).isNotBlank();
-            assertThat(issued.refreshToken().getSessionId()).isEqualTo(issued.sessionId());
+            assertThat(issued.refreshToken().sessionId()).isEqualTo(issued.sessionId());
 
             ArgumentCaptor<LoginHistory> row = ArgumentCaptor.forClass(LoginHistory.class);
             verify(loginHistoryRepository).save(row.capture());
@@ -123,7 +124,7 @@ class LoginSessionServiceTest {
             RotatedSession rotated = service.rotate("old-token", APP_CLIENT);
 
             assertThat(rotated.sessionId()).isEqualTo("sid-A");
-            assertThat(rotated.refreshToken().getSessionId()).isEqualTo("sid-A");
+            assertThat(rotated.refreshToken().sessionId()).isEqualTo("sid-A");
             assertThat(session.getLastActiveAt()).isAfter(LocalDateTime.now().minusMinutes(1));
             verify(refreshTokenService, never()).revokeBySessionIds(anyCollection(), any());
             verifyNoInteractions(revokedSessionRegistry);

@@ -255,23 +255,29 @@ class LoginSessionE2ETest extends BaseE2ETest {
                 for (int round = 0; round < 3; round++) {
                     Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
                     CountDownLatch start = new CountDownLatch(1);
-                    Callable<Integer> call = () -> {
+                    Callable<org.springframework.mock.web.MockHttpServletResponse> call = () -> {
                         start.await();
-                        return refresh(phone.refreshToken()).andReturn().getResponse().getStatus();
+                        return refresh(phone.refreshToken()).andReturn().getResponse();
                     };
-                    List<Future<Integer>> results = new ArrayList<>(List.of(pool.submit(call), pool.submit(call)));
+                    List<Future<org.springframework.mock.web.MockHttpServletResponse>> results =
+                            new ArrayList<>(List.of(pool.submit(call), pool.submit(call)));
                     start.countDown();
                     List<Integer> statuses = new ArrayList<>();
-                    for (Future<Integer> result : results) {
-                        statuses.add(result.get());
+                    String winnerRefreshToken = null;
+                    for (Future<org.springframework.mock.web.MockHttpServletResponse> result : results) {
+                        var response = result.get();
+                        statuses.add(response.getStatus());
+                        if (response.getStatus() == 200) {
+                            winnerRefreshToken = objectMapper.readTree(response.getContentAsString())
+                                    .get("refresh_token").asText();
+                        }
                     }
 
                     assertThat(statuses).as("round %d", round).containsExactlyInAnyOrder(200, 401);
-                    // 이긴 쪽이 받은 새 refresh token 으로 세션이 이어진다
-                    RefreshToken live = refreshTokenRepository.findBySessionId(phone.sessionId()).stream()
-                            .filter(token -> !token.isRevoked())
-                            .findFirst().orElseThrow();
-                    refreshed(new Device(phone.accessToken(), live.getTokenValue(), phone.sessionId()));
+                    // 이긴 쪽이 받은 새 refresh token 으로 세션이 이어진다 (DB 에는 해시만 있어 응답에서 꺼낸다)
+                    assertThat(refreshTokenRepository.findBySessionId(phone.sessionId()).stream()
+                            .filter(token -> !token.isRevoked()).toList()).hasSize(1);
+                    refreshed(new Device(phone.accessToken(), winnerRefreshToken, phone.sessionId()));
                 }
             } finally {
                 pool.shutdownNow();
@@ -320,6 +326,20 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("DB 에는 refresh token 원문이 없고 SHA-256 해시만 있다 — DB 값으로는 갱신할 수 없다")
+        void refreshTokenIsStoredHashed() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+            RefreshToken stored = refreshTokenRepository.findBySessionId(phone.sessionId()).get(0);
+
+            assertThat(stored.getTokenHash()).isNotEqualTo(phone.refreshToken())
+                    .isEqualTo(com.Hamalog.security.TokenDigests.sha256Hex(phone.refreshToken()));
+            refresh(stored.getTokenHash()).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+            refreshed(phone);
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         @DisplayName("오래전에 폐기된 refresh token 재사용(탈취 의심)은 그 세션만 끝내고 다른 기기는 살린다")
         void staleReuseEndsOnlyThatSession() throws Exception {
             Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
@@ -328,7 +348,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
             Device phoneAgain = refreshed(phone);
 
             // 폐기된 지 10분 지난 것으로 만든다 (경합 유예 30초 밖)
-            RefreshToken old = refreshTokenRepository.findByTokenValue(stolen).orElseThrow();
+            RefreshToken old = refreshTokenRepository.findByTokenHash(com.Hamalog.security.TokenDigests.sha256Hex(stolen)).orElseThrow();
             old.setRevokedAt(LocalDateTime.now().minusMinutes(10));
             refreshTokenRepository.save(old);
 
@@ -338,7 +358,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
             // 그 세션(sid 계열)은 끝났다: 새 refresh token·access token 모두 거부
             refresh(phoneAgain.refreshToken()).andExpect(status().isUnauthorized());
             profile(phoneAgain).andExpect(status().isUnauthorized());
-            assertThat(refreshTokenRepository.findByTokenValue(stolen).orElseThrow().isReuseDetected()).isTrue();
+            assertThat(refreshTokenRepository.findByTokenHash(com.Hamalog.security.TokenDigests.sha256Hex(stolen)).orElseThrow().isReuseDetected()).isTrue();
 
             // 다른 기기는 그대로
             profile(mac).andExpect(status().isOk());

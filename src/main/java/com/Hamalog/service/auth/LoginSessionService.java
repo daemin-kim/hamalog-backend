@@ -15,6 +15,7 @@ import com.Hamalog.security.DeviceNameParser.DeviceInfo;
 import com.Hamalog.security.LoginClient;
 import com.Hamalog.security.jwt.RevokedSessionRegistry;
 import com.Hamalog.service.security.RefreshTokenService;
+import com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -65,10 +66,10 @@ public class LoginSessionService {
     }
 
     /** 새로 만든 세션. refreshToken 은 웹 쿠키 로그인처럼 발급하지 않으면 null */
-    public record IssuedSession(String sessionId, RefreshToken refreshToken) {}
+    public record IssuedSession(String sessionId, IssuedRefreshToken refreshToken) {}
 
     /** 로테이션 결과 (같은 sid 의 새 refresh token) */
-    public record RotatedSession(Member member, String sessionId, RefreshToken refreshToken) {}
+    public record RotatedSession(Member member, String sessionId, IssuedRefreshToken refreshToken) {}
 
     /**
      * 로그인 성공 → 세션 생성 (login_history 성공 행 + refresh token).
@@ -84,7 +85,7 @@ public class LoginSessionService {
                 : now.plus(Duration.ofMillis(accessTokenValidityMs));
 
         saveSessionRow(member, client, sessionId, now, expiresAt);
-        RefreshToken refreshToken = issueRefreshToken
+        IssuedRefreshToken refreshToken = issueRefreshToken
                 ? refreshTokenService.createRefreshToken(member, sessionId, now)
                 : null;
         log.info("[SESSION] 세션 시작 - memberId: {}, sid: {}", member.getMemberId(), shortSid(sessionId));
@@ -163,7 +164,7 @@ public class LoginSessionService {
         } else {
             session.extendSession(now, expiresAt);
         }
-        RefreshToken newToken = refreshTokenService.createRefreshToken(member, sessionId, now);
+        IssuedRefreshToken newToken = refreshTokenService.createRefreshToken(member, sessionId, now);
         return new RotatedSession(member, sessionId, newToken);
     }
 

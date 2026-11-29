@@ -3,11 +3,11 @@ package com.Hamalog.service.security;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.security.RefreshToken;
 import com.Hamalog.repository.security.RefreshTokenRepository;
+import com.Hamalog.security.TokenDigests;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>토큰은 로그인 세션(sid)에 묶인다. 한 회원이 여러 기기에서 로그인하면 세션마다 토큰이 따로 있고,
  * 로그인·로테이션은 다른 세션의 토큰을 건드리지 않는다. 세션 흐름(로테이션 판정, 세션 종료)은
  * {@link com.Hamalog.service.auth.LoginSessionService} 가 맡는다.
+ *
+ * <p>DB 에는 토큰 원문이 아니라 SHA-256 해시만 둔다. 원문은 발급할 때 {@link IssuedRefreshToken#value()} 로 한 번만 돌려준다.
  */
 @Slf4j
 @Service
@@ -30,17 +32,33 @@ public class RefreshTokenService {
 
     private final RefreshTokenRepository refreshTokenRepository;
 
+    /**
+     * 새로 발급한 토큰. value 는 클라이언트에 줄 원문 (저장되지 않는다), token 은 저장된 엔티티(해시)
+     */
+    public record IssuedRefreshToken(String value, RefreshToken token) {
+
+        public String sessionId() {
+            return token.getSessionId();
+        }
+
+        @Override
+        public String toString() {
+            return "IssuedRefreshToken[value=***, sessionId=" + token.getSessionId() + "]";
+        }
+    }
+
     @Value("${jwt.refresh-token.expiry:604800000}")
     private long refreshTokenExpiryMs;
 
     /**
      * 세션에 새 RefreshToken 발급 (로그인·로테이션). 같은 회원의 다른 세션 토큰은 그대로 둔다.
      */
-    public RefreshToken createRefreshToken(Member member, String sessionId, LocalDateTime now) {
+    public IssuedRefreshToken createRefreshToken(Member member, String sessionId, LocalDateTime now) {
+        String value = TokenDigests.randomHex256();
         RefreshToken token = RefreshToken.builder()
             .member(member)
             .sessionId(sessionId)
-            .tokenValue(generateSecureToken())
+            .tokenHash(TokenDigests.sha256Hex(value))
             .createdAt(now)
             .expiresAt(expiresAtFrom(now))
             .rotatedAt(now)
@@ -48,7 +66,7 @@ public class RefreshTokenService {
             .build();
 
         log.debug("[SECURITY] RefreshToken created - memberId: {}", member.getMemberId());
-        return refreshTokenRepository.save(token);
+        return new IssuedRefreshToken(value, refreshTokenRepository.save(token));
     }
 
     /** 지금 발급하면 언제 만료되는지 (세션 만료 시각 계산용) */
@@ -56,9 +74,13 @@ public class RefreshTokenService {
         return now.plusSeconds(refreshTokenExpiryMs / 1000);
     }
 
+    /** 클라이언트가 보낸 토큰 원문으로 찾는다 (해시로 비교) */
     @Transactional(readOnly = true)
     public Optional<RefreshToken> findByTokenValue(String tokenValue) {
-        return refreshTokenRepository.findByTokenValue(tokenValue);
+        if (tokenValue == null || tokenValue.isBlank()) {
+            return Optional.empty();
+        }
+        return refreshTokenRepository.findByTokenHash(TokenDigests.sha256Hex(tokenValue));
     }
 
     /**
@@ -101,11 +123,4 @@ public class RefreshTokenService {
         log.info("[SECURITY] Expired refresh tokens cleaned up");
     }
 
-    /**
-     * 안전한 토큰 생성 (256비트 무작위)
-     */
-    private String generateSecureToken() {
-        return UUID.randomUUID().toString().replace("-", "") +
-               UUID.randomUUID().toString().replace("-", "");
-    }
 }

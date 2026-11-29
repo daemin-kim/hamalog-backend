@@ -124,7 +124,7 @@ public class AuthenticationService {
 
         return new LoginResponse(
             accessToken,
-            session.refreshToken().getTokenValue(),
+            session.refreshToken().value(),
             jwtTokenProvider.getAccessTokenValiditySeconds(),
             member.getMemberId(),
             memberConsentService.isTermsConsentRequired(member.getMemberId())
@@ -186,7 +186,7 @@ public class AuthenticationService {
 
         return new TokenRefreshResponse(
             newAccessToken,
-            rotated.refreshToken().getTokenValue(),
+            rotated.refreshToken().value(),
             jwtTokenProvider.getAccessTokenValiditySeconds()
         );
     }

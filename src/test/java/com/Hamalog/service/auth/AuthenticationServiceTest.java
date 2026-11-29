@@ -20,6 +20,7 @@ import com.Hamalog.security.LoginClient;
 import com.Hamalog.security.SecurityContextUtils;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
+import com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import java.time.LocalDateTime;
@@ -97,7 +98,7 @@ class AuthenticationServiceTest {
             .id(1L)
             .member(testMember)
             .sessionId(SID)
-            .tokenValue("refresh-token-value")
+            .tokenHash("refresh-token-value")
             .createdAt(LocalDateTime.now())
             .expiresAt(LocalDateTime.now().plusDays(7))
             .rotatedAt(LocalDateTime.now())
@@ -200,7 +201,7 @@ class AuthenticationServiceTest {
             given(memberRepository.findByLoginId(loginId))
                 .willReturn(Optional.of(testMember));
             given(loginSessionService.startSession(testMember, CLIENT, true))
-                .willReturn(new LoginSessionService.IssuedSession(SID, testRefreshToken));
+                .willReturn(new LoginSessionService.IssuedSession(SID, new IssuedRefreshToken("refresh-token-value", testRefreshToken)));
             given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
             given(jwtTokenProvider.createAccessToken(loginId, testMember.getMemberId(), SID))
                 .willReturn(expectedToken);
@@ -210,7 +211,7 @@ class AuthenticationServiceTest {
 
             // then
             assertThat(response.token()).isEqualTo(expectedToken);
-            assertThat(response.refreshToken()).isEqualTo(testRefreshToken.getTokenValue());
+            assertThat(response.refreshToken()).isEqualTo("refresh-token-value");
             assertThat(response.expiresIn()).isEqualTo(1800L);
 
             verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
@@ -333,14 +334,14 @@ class AuthenticationServiceTest {
                 .id(2L)
                 .member(testMember)
                 .sessionId(SID)
-                .tokenValue("new-refresh-token")
+                .tokenHash("new-refresh-token")
                 .createdAt(LocalDateTime.now())
                 .expiresAt(LocalDateTime.now().plusDays(7))
                 .rotatedAt(LocalDateTime.now())
                 .build();
 
             given(loginSessionService.rotate(oldRefreshTokenValue, CLIENT))
-                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, rotatedToken));
+                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, new IssuedRefreshToken("new-refresh-token", rotatedToken)));
             given(jwtTokenProvider.createAccessToken(testMember.getLoginId(), testMember.getMemberId(), SID))
                 .willReturn(newAccessToken);
             given(jwtTokenProvider.getAccessTokenValiditySeconds()).willReturn(1800L);
@@ -358,10 +359,10 @@ class AuthenticationServiceTest {
         @DisplayName("잠금 경합(교착 희생)에 지면 다시 시도한다")
         void refreshAccessToken_RetriesOnLockFailure() {
             RefreshToken rotatedToken = RefreshToken.builder()
-                .id(2L).member(testMember).sessionId(SID).tokenValue("new-refresh-token").build();
+                .id(2L).member(testMember).sessionId(SID).tokenHash("new-refresh-token").build();
             given(loginSessionService.rotate("token", CLIENT))
                 .willThrow(new CannotAcquireLockException("deadlock"))
-                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, rotatedToken));
+                .willReturn(new LoginSessionService.RotatedSession(testMember, SID, new IssuedRefreshToken("new-refresh-token", rotatedToken)));
             given(jwtTokenProvider.createAccessToken(anyString(), anyLong(), anyString())).willReturn("access");
 
             TokenRefreshResponse response = authenticationService.refreshAccessToken("token");

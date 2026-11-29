@@ -1,10 +1,6 @@
 package com.Hamalog.security;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -61,12 +57,6 @@ public final class LoginIds {
      * 정규형의 SHA-256 hex. Redis 키 등 로그·저장소에 이메일 원문을 남기지 않을 때 쓴다.
      */
     public static String canonicalHash(String loginId) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(canonical(loginId).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return TokenDigests.sha256Hex(canonical(loginId));
     }
 }

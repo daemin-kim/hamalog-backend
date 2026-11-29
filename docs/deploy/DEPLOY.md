@@ -26,6 +26,11 @@ Lightsail 서울 · Ubuntu 24.04 · 2 GB ─ /opt/hamalog (docker compose, 프�
 - main 에 push 하면 GitHub Actions 가 테스트 → 이미지 빌드(`ghcr.io/daemin-kim/hamalog-backend:<커밋 SHA>`, `latest`) →
   SSH 로 서버에서 `/opt/hamalog/scripts/deploy.sh <SHA>` 실행 → 헬스체크, 실패하면 **이전 이미지로 자동 롤백**.
 - DB 스키마는 Flyway(`src/main/resources/db/migration`)만 바꾼다. 앱은 `ddl-auto=validate` 로 검증만 한다.
+- **시간대는 Asia/Seoul 하나**: JVM 기본 시간대·Clock 은 `HAMALOG_TIME_ZONE`(= `hamalog.time-zone`, 기본 Asia/Seoul),
+  JDBC URL 은 `connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true`, MySQL 은 `default-time-zone='+09:00'`.
+  DB 의 DATETIME 값은 한국 시각 그대로 저장된다. JDBC 시간대가 JVM 과 다르면(예전 `serverTimezone=UTC`) 모든 시각이
+  9시간 밀려 저장되므로 앱이 기동 때 DB 시각과 JVM 시각을 비교해 30분 이상 다르면 **기동을 멈춘다**
+  (`DatabaseTimeZoneVerifier`). 로그에 "DB 시각 … JVM 시각 … 다릅니다" 가 보이면 URL 의 시간대를 고친다.
 
 ---
 
@@ -286,6 +291,12 @@ docker compose exec -T app tar xzf - -C /data/hamalog/images < backups/uploads-2
 ## 11. 기존 DB 를 이어 쓸 때 (지금은 해당 없음)
 
 이번 서버는 **빈 DB 에서 Flyway 로 시작**한다 (`FLYWAY_BASELINE_ON_MIGRATE=false`, 기본값).
+그래서 아래 시각 변환도 필요 없다.
+
+> **예전 DB 의 시각 값**: 예전 서버는 JDBC URL 이 `serverTimezone=UTC` 여서 DATETIME 이 한국 시각보다 **9시간 이르게**
+> 저장돼 있다 (앱 안에서는 다시 9시간 더해 읽어 맞아 보였음). 지금 설정(Asia/Seoul)으로 그 DB 를 읽으면 모든 시각이
+> 9시간 이르게 보인다. 예전 데이터를 옮길 때는 DATETIME·TIMESTAMP 컬럼을 `+ INTERVAL 9 HOUR` 로 바꿔 넣는다
+> (DATE 컬럼·`scheduled_date`·`diary_date` 는 그대로). 어느 컬럼을 바꿨는지 기록해 두고 한 번만 실행한다.
 빈 DB 가 아닌데 `flyway_schema_history` 가 없으면 앱이 기동을 멈춘다 - 엉뚱한 DB 에 마이그레이션하는 사고 방지.
 
 예전처럼 `ddl-auto=update` 로 만들어진 DB 를 살려야 한다면:

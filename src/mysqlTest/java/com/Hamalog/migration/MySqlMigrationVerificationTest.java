@@ -21,8 +21,10 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -67,6 +69,8 @@ class MySqlMigrationVerificationTest {
 
     private static final String USER_AGENT = "hamalog-migration-verify/1.0";
     private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__.+\\.sql");
+    private static final Pattern DEPLOY_JDBC_URL = Pattern.compile("SPRING_DATASOURCE_URL: jdbc:mysql://[^?\\s]+\\?(\\S+)");
+    private static final String RAW_DATETIME = "%Y-%m-%d %H:%i:%s";
 
     private static String host;
     private static String port;
@@ -138,6 +142,7 @@ class MySqlMigrationVerificationTest {
             assertThat(health.body()).contains("\"status\":\"UP\"");
 
             long memberId = smokeFlow(httpPort, ctx.getEnvironment().getRequiredProperty("hamalog.terms.version"));
+            assertDatetimeStoredAsIs(jdbc, memberId);
             assertThat(ctx.getBean(MemberDataPurgeService.class).purge(memberId)).isTrue();
             assertThat(count(jdbc, "SELECT COUNT(*) FROM member WHERE member_id = " + memberId)).isZero();
         }
@@ -187,6 +192,74 @@ class MySqlMigrationVerificationTest {
                 .migrate();
         assertThat(result.success).isTrue();
         assertThat(result.migrationsExecuted).isEqualTo(migrationFiles().size());
+    }
+
+    @Test
+    @Order(4)
+    @DisplayName("운영 JDBC 시간대 옵션은 DATETIME 을 그대로 저장한다 (예전 serverTimezone=UTC 는 9시간 밀렸다)")
+    void deployJdbcOptionsKeepDatetimeAsIs() throws Exception {
+        String db = database + "_tz";
+        recreateDatabase(db);
+        String deployOptions = deployJdbcOptions();
+        assertThat(deployOptions).contains("connectionTimeZone=Asia/Seoul", "forceConnectionTimeZoneToSession=true")
+                .doesNotContain("serverTimezone");
+        LocalDateTime value = LocalDateTime.of(2026, 11, 29, 21, 30, 15);
+
+        try (Connection deploy = DriverManager.getConnection(jdbcUrl(db, deployOptions), "root", rootPassword);
+             Connection utc = DriverManager.getConnection(
+                     jdbcUrl(db, "sslMode=REQUIRED&characterEncoding=UTF-8&serverTimezone=UTC"), "root", rootPassword)) {
+            try (Statement s = deploy.createStatement()) {
+                s.execute("CREATE TABLE tz_probe (id INT PRIMARY KEY, at DATETIME(6) NOT NULL)");
+            }
+            insertProbe(deploy, 1, value);
+            insertProbe(utc, 2, value);
+
+            Map<Integer, String> raw = new TreeMap<>();
+            try (Statement s = deploy.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT id, DATE_FORMAT(at, '" + RAW_DATETIME + "') FROM tz_probe")) {
+                while (rs.next()) {
+                    raw.put(rs.getInt(1), rs.getString(2));
+                }
+            }
+            assertThat(raw.get(1)).as("운영 옵션: DB 에 쓴 값 그대로").isEqualTo("2026-11-29 21:30:15");
+            assertThat(raw.get(2)).as("serverTimezone=UTC: 9시간 이른 값으로 저장 (예전 버그)").isEqualTo("2026-11-29 12:30:15");
+
+            try (var ps = deploy.prepareStatement("SELECT at FROM tz_probe WHERE id = 1");
+                 ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                assertThat(rs.getTimestamp(1).toLocalDateTime()).as("운영 옵션 왕복").isEqualTo(value);
+            }
+            try (Statement s = deploy.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT @@session.time_zone")) {
+                rs.next();
+                assertThat(rs.getString(1)).as("세션 시간대도 같게 (NOW() 가 앱 시각과 같음)").isEqualTo("Asia/Seoul");
+            }
+        }
+    }
+
+    private static void insertProbe(Connection connection, int id, LocalDateTime value) throws SQLException {
+        try (var ps = connection.prepareStatement("INSERT INTO tz_probe (id, at) VALUES (?, ?)")) {
+            ps.setInt(1, id);
+            ps.setTimestamp(2, Timestamp.valueOf(value));
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * 앱(Hibernate)이 저장한 LocalDateTime 이 DB 에 시차 없이 그대로 들어갔는지 - 수면 기록 요청 값과 DB 원본 값 비교
+     */
+    private static void assertDatetimeStoredAsIs(JdbcTemplate jdbc, long memberId) {
+        LocalDate today = LocalDate.now();
+        Map<String, Object> raw = jdbc.queryForMap(
+                "SELECT DATE_FORMAT(sleep_at, '" + RAW_DATETIME + "') AS sleep_at, "
+                        + "DATE_FORMAT(wake_at, '" + RAW_DATETIME + "') AS wake_at, "
+                        + "DATE_FORMAT(created_at, '" + RAW_DATETIME + "') AS created_at "
+                        + "FROM sleep_record WHERE member_id = ?", memberId);
+        assertThat(raw.get("sleep_at")).hasToString(today.minusDays(1) + " 23:40:00");
+        assertThat(raw.get("wake_at")).hasToString(today + " 07:30:00");
+        LocalDateTime createdAt = LocalDateTime.parse(String.valueOf(raw.get("created_at")).replace(' ', 'T'));
+        assertThat(Duration.between(createdAt, LocalDateTime.now()).abs())
+                .as("서버가 찍은 시각(created_at)도 JVM 시각 그대로 - 9시간 밀리지 않음").isLessThan(Duration.ofMinutes(5));
     }
 
     // ===== 가입 → 로그인 → 기록 몇 개 (prod 필터: 봇 차단·CSRF·레이트 리밋 통과 포함) =====
@@ -427,9 +500,24 @@ class MySqlMigrationVerificationTest {
     }
 
     private static String jdbcUrl(String db) {
-        // 운영 deploy/.env.example 의 SPRING_DATASOURCE_URL 과 같은 옵션
-        return "jdbc:mysql://%s:%s/%s?sslMode=REQUIRED&characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul"
-                .formatted(host, port, db);
+        // 운영 deploy/docker-compose.yml 의 SPRING_DATASOURCE_URL 과 같은 옵션 (파일에서 읽는다)
+        return jdbcUrl(db, deployJdbcOptions());
+    }
+
+    private static String jdbcUrl(String db, String options) {
+        return "jdbc:mysql://%s:%s/%s?%s".formatted(host, port, db, options);
+    }
+
+    /** deploy/docker-compose.yml 의 SPRING_DATASOURCE_URL 쿼리 문자열 (예: sslMode=REQUIRED&...&connectionTimeZone=Asia/Seoul) */
+    private static String deployJdbcOptions() {
+        try {
+            String compose = Files.readString(Path.of("deploy", "docker-compose.yml"));
+            Matcher m = DEPLOY_JDBC_URL.matcher(compose);
+            assertThat(m.find()).as("deploy/docker-compose.yml 에 SPRING_DATASOURCE_URL 이 있어야 한다").isTrue();
+            return m.group(1);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Connection rootConnection() throws SQLException {

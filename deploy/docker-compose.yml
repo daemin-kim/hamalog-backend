@@ -66,8 +66,12 @@ services:
         -XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=25
         -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=96m -Xss512k
         -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError
+      # 서비스 시간대 (JVM 기본 시간대·Clock 이 이 값 하나를 쓴다, 기본 Asia/Seoul).
+      # 아래 JDBC URL 의 connectionTimeZone 과 반드시 같아야 한다 - 다르면 DATETIME 이 시차만큼 밀려 저장되고 앱이 기동을 멈춘다
+      HAMALOG_TIME_ZONE: Asia/Seoul
       # DB · Redis (같은 Compose 네트워크)
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-hamalog}?sslMode=REQUIRED&characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul
+      # forceConnectionTimeZoneToSession: DB 세션 시간대도 같게 (NOW()·CURRENT_TIMESTAMP 기본값이 앱 시각과 일치)
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-hamalog}?sslMode=REQUIRED&characterEncoding=UTF-8&connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-hamalog}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD 를 .env 에 넣으세요}
       SPRING_DATA_REDIS_HOST: redis

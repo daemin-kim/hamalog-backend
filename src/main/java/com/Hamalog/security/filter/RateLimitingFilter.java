@@ -60,6 +60,12 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "/oauth2/apple/token"
     );
 
+    /**
+     * loginId 를 읽지 못한 로그인 계열 요청(16KB 넘는 본문·JSON 아님·필드 없음)이 함께 쓰는 loginId 자리 값.
+     * IP 버킷만 쓰게 두면 본문을 부풀려 엄격한 IP + loginId 한도를 피할 수 있었다.
+     */
+    static final String UNREADABLE_LOGIN_ID = "-";
+
     /** 본문에 loginId 가 있는 인증 API (IP + loginId 버킷을 쓴다) */
     private static final Set<String> LOGIN_ID_ENDPOINTS = Set.of("/auth/login", "/auth/signup", "/auth/check-email");
 
@@ -94,10 +100,16 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         Decision decision;
         if (isAuthEndpoint) {
             String loginId = null;
-            if (LOGIN_ID_ENDPOINTS.contains(path) && "POST".equalsIgnoreCase(request.getMethod())) {
-                PeekableBodyRequest peekable = PeekableBodyRequest.wrap(request, MAX_PEEK_BYTES);
-                forwarded = peekable;
-                loginId = readLoginId(peekable);
+            if (LOGIN_ID_ENDPOINTS.contains(path)) {
+                // JSON 본문만 미리 읽는다 (폼 본문을 읽어 버리면 getParameter 가 비게 된다)
+                if ("POST".equalsIgnoreCase(request.getMethod()) && isJson(request)) {
+                    PeekableBodyRequest peekable = PeekableBodyRequest.wrap(request, MAX_PEEK_BYTES);
+                    forwarded = peekable;
+                    loginId = readLoginId(peekable);
+                }
+                if (loginId == null) {
+                    loginId = UNREADABLE_LOGIN_ID;
+                }
             }
             decision = rateLimitingService.consumeAuth(clientIp, loginId);
         } else {
@@ -129,12 +141,16 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
     }
 
+    private static boolean isJson(HttpServletRequest request) {
+        String contentType = request.getContentType();
+        return contentType != null
+                && contentType.toLowerCase(java.util.Locale.ROOT).contains(MediaType.APPLICATION_JSON_VALUE);
+    }
+
     /** JSON 본문의 loginId (없거나 해석할 수 없으면 null → IP 버킷만) */
     private static String readLoginId(PeekableBodyRequest request) {
-        String contentType = request.getContentType();
         byte[] body = request.completeBody();
-        if (body == null || body.length == 0 || contentType == null
-                || !contentType.toLowerCase(java.util.Locale.ROOT).contains(MediaType.APPLICATION_JSON_VALUE)) {
+        if (body == null || body.length == 0) {
             return null;
         }
         try {

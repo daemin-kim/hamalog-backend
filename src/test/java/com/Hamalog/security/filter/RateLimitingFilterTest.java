@@ -89,9 +89,9 @@ class RateLimitingFilterTest {
         }
 
         @Test
-        @DisplayName("16KB 보다 큰 본문은 loginId 를 읽지 않고(IP 버킷만) 본문 전체를 그대로 넘긴다")
+        @DisplayName("16KB 보다 큰 본문은 loginId 를 읽지 않고 본문 전체를 그대로 넘긴다 — 읽지 못한 요청끼리 같은 엄격한 버킷")
         void largeBodyIsPassedThrough() throws Exception {
-            when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
+            when(rateLimitingService.consumeAuth("203.0.113.7", RateLimitingFilter.UNREADABLE_LOGIN_ID)).thenReturn(ALLOWED);
             String big = "{\"loginId\":\"a@b.com\",\"pad\":\"" + "x".repeat(20_000) + "\"}";
             AtomicReference<String> read = new AtomicReference<>();
 
@@ -99,19 +99,33 @@ class RateLimitingFilterTest {
                     (request, servletResponse) -> read.set(new String(request.getInputStream().readAllBytes(),
                             StandardCharsets.UTF_8)));
 
-            verify(rateLimitingService).consumeAuth(eq("203.0.113.7"), isNull());
+            verify(rateLimitingService).consumeAuth("203.0.113.7", RateLimitingFilter.UNREADABLE_LOGIN_ID);
             assertThat(read.get()).isEqualTo(big);
+        }
+
+        @Test
+        @DisplayName("JSON 이 아닌 본문(폼)은 읽지 않고 원래 요청을 그대로 넘긴다 (읽지 못한 요청의 엄격한 버킷)")
+        void formBodyIsNotPeeked() throws Exception {
+            when(rateLimitingService.consumeAuth("203.0.113.7", RateLimitingFilter.UNREADABLE_LOGIN_ID)).thenReturn(ALLOWED);
+            MockHttpServletRequest request = request("POST", "/auth/login");
+            request.setContentType("application/x-www-form-urlencoded");
+            request.setContent("loginId=a%40b.com".getBytes(StandardCharsets.UTF_8));
+
+            filter.doFilterInternal(request, response, chain);
+
+            verify(rateLimitingService).consumeAuth("203.0.113.7", RateLimitingFilter.UNREADABLE_LOGIN_ID);
+            assertThat(forwarded.get()).isSameAs(request);
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"not json", "{\"loginId\": 123}", "[]"})
-        @DisplayName("loginId 가 없거나 JSON 이 아니면 IP 버킷만")
+        @DisplayName("loginId 를 읽지 못하면 그런 요청끼리 같은 IP + '-' 버킷 (엄격한 한도를 피하지 못한다)")
         void noLoginId(String body) throws Exception {
-            when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
+            when(rateLimitingService.consumeAuth("203.0.113.7", RateLimitingFilter.UNREADABLE_LOGIN_ID)).thenReturn(ALLOWED);
 
             filter.doFilterInternal(jsonPost("/auth/check-email", body), response, chain);
 
-            verify(rateLimitingService).consumeAuth(eq("203.0.113.7"), isNull());
+            verify(rateLimitingService).consumeAuth("203.0.113.7", RateLimitingFilter.UNREADABLE_LOGIN_ID);
         }
 
         @ParameterizedTest

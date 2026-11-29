@@ -5,6 +5,7 @@ import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
@@ -48,12 +49,22 @@ public record DoseResponse(
         @Schema(description = "처방 전체 회차 수 (처방 일수 × 현재 복용 시각 수)", example = "28")
         int totalCount,
 
+        @Schema(description = "약이 속한 복약 그룹 (없으면 null)", nullable = true)
+        DoseGroupResponse group,
+
         @JsonInclude(JsonInclude.Include.NON_NULL)
         @Schema(description = "이번 기록으로 지급된 미션 보상 (PUT 기록 응답에만 포함, 없으면 빈 배열). "
                 + "하루 목록의 회차에는 없음", nullable = true)
         List<MissionRewardResponse> rewards
 ) {
     public static DoseResponse from(MedicationDose dose, long takenCount) {
+        return from(dose, takenCount, null);
+    }
+
+    /**
+     * @param group 약의 복약 그룹 (없으면 null). 하루 목록은 스케줄 ID 로 한 번에 조회해 넘긴다
+     */
+    public static DoseResponse from(MedicationDose dose, long takenCount, ScheduleGroupProjection group) {
         MedicationSchedule schedule = dose.schedule();
         MedicationRecord record = dose.record();
         return new DoseResponse(
@@ -69,6 +80,7 @@ public record DoseResponse(
                 takenCount,
                 schedule.doseIndexOf(dose.date(), dose.time()),
                 schedule.getTotalDoseCount(),
+                DoseGroupResponse.from(group),
                 null
         );
     }
@@ -78,6 +90,6 @@ public record DoseResponse(
      */
     public DoseResponse withRewards(List<MissionRewardResponse> rewards) {
         return new DoseResponse(scheduleId, timeId, name, memo, hasImage, plannedAt, status, recordId, takenAt,
-                takenCount, doseIndex, totalCount, List.copyOf(rewards));
+                takenCount, doseIndex, totalCount, group, List.copyOf(rewards));
     }
 }

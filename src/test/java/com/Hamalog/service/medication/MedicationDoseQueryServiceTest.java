@@ -9,17 +9,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.DoseSlot;
 import com.Hamalog.domain.medication.DoseStatus;
+import com.Hamalog.domain.medication.MedicationGroupColor;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
+import com.Hamalog.dto.medication.response.DoseGroupResponse;
 import com.Hamalog.dto.medication.response.DoseResponse;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
@@ -27,6 +31,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -47,6 +52,10 @@ class MedicationDoseQueryServiceTest {
 
     @Mock
     private MedicationRecordRepository medicationRecordRepository;
+
+    /** 그룹 정보 (기본: 그룹 없음) */
+    @Mock
+    private MedicationScheduleGroupService medicationScheduleGroupService;
 
     private Member member;
     private MedicationSchedule bloodPressure;
@@ -70,7 +79,7 @@ class MedicationDoseQueryServiceTest {
     private MedicationDoseQueryService serviceAt(LocalDateTime now) {
         MedicationDoseReader reader = new MedicationDoseReader(
                 medicationScheduleRepository, medicationRecordRepository, DosePolicy.defaultPolicy());
-        return new MedicationDoseQueryService(reader, clockAt(now));
+        return new MedicationDoseQueryService(reader, medicationScheduleGroupService, clockAt(now));
     }
 
     private List<DoseResponse> slot(DailyDoseResponse response, DoseSlot slot) {
@@ -128,6 +137,27 @@ class MedicationDoseQueryServiceTest {
             assertThat(evening).extracting(DoseResponse::timeId).containsExactly(12L, 13L);
             assertThat(evening.get(1).plannedAt()).isEqualTo(TODAY.plusDays(1).atTime(1, 0));
             assertThat(evening).extracting(DoseResponse::status).containsOnly(DoseStatus.UPCOMING);
+        }
+
+        @Test
+        @DisplayName("성공: 회차마다 약의 복약 그룹(색 점·이름)을 붙인다 — 그룹 조회는 한 번, 그룹 없는 약은 null")
+        void success_groupOnEachDose() {
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID))
+                    .thenReturn(List.of(bloodPressure, vitamin));
+            when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY, TODAY))
+                    .thenReturn(List.of());
+            when(medicationRecordRepository.countTakenByScheduleIds(anyCollection())).thenReturn(List.of());
+            when(medicationScheduleGroupService.findGroupsBySchedules(anyCollection())).thenReturn(Map.of(
+                    102L, new ScheduleGroupProjection(102L, 7L, "영양제", MedicationGroupColor.GREEN)));
+
+            DailyDoseResponse response = serviceAt(TODAY.atTime(12, 0)).getDailyDoses(MEMBER_ID, TODAY);
+
+            List<DoseResponse> morning = slot(response, DoseSlot.MORNING);
+            assertThat(morning).extracting(DoseResponse::name).containsExactly("비타민", "혈압약");
+            assertThat(morning.get(0).group()).isEqualTo(new DoseGroupResponse(7L, "영양제", MedicationGroupColor.GREEN));
+            assertThat(morning.get(1).group()).isNull();
+            assertThat(slot(response, DoseSlot.EVENING)).extracting(DoseResponse::group).containsOnlyNulls();
+            verify(medicationScheduleGroupService, times(1)).findGroupsBySchedules(anyCollection());
         }
 
         @Test

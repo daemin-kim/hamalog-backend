@@ -63,6 +63,7 @@ public class MedicationDoseCommandService {
     private final DosePolicy dosePolicy;
     private final DomainEventPublisher domainEventPublisher;
     private final MissionRewardService missionRewardService;
+    private final MedicationScheduleGroupService medicationScheduleGroupService;
     private final Clock clock;
 
     /**
@@ -95,7 +96,8 @@ public class MedicationDoseCommandService {
 
         MedicationDose dose = MedicationDose.of(target.schedule(), target.time(), date, record, dosePolicy, now);
         long takenCount = medicationDoseReader.countTakenBySchedule(List.of(scheduleId)).getOrDefault(scheduleId, 0L);
-        return DoseResponse.from(dose, takenCount).withRewards(rewards);
+        return DoseResponse.from(dose, takenCount, medicationScheduleGroupService.findGroupOfSchedule(scheduleId))
+                .withRewards(rewards);
     }
 
     /**

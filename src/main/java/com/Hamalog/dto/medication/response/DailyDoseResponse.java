@@ -4,6 +4,7 @@ import com.Hamalog.domain.medication.DoseSlot;
 import com.Hamalog.domain.medication.DoseTally;
 import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
+import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -70,13 +71,22 @@ public record DailyDoseResponse(
      * @param takenCounts 스케줄 ID → 누적 복용 횟수
      */
     public static DailyDoseResponse of(LocalDate date, List<MedicationDose> doses, Map<Long, Long> takenCounts) {
+        return of(date, doses, takenCounts, Map.of());
+    }
+
+    /**
+     * @param groups 스케줄 ID → 복약 그룹 (그룹 없는 약은 없음)
+     */
+    public static DailyDoseResponse of(LocalDate date, List<MedicationDose> doses, Map<Long, Long> takenCounts,
+                                       Map<Long, ScheduleGroupProjection> groups) {
         List<SlotDoses> slots = Arrays.stream(DoseSlot.values())
                 .map(slot -> new SlotDoses(slot, doses.stream()
                         .filter(dose -> dose.slot() == slot)
                         .sorted(MedicationDose.DISPLAY_ORDER)
                         .map(dose -> DoseResponse.from(
                                 dose,
-                                takenCounts.getOrDefault(dose.schedule().getMedicationScheduleId(), 0L)))
+                                takenCounts.getOrDefault(dose.schedule().getMedicationScheduleId(), 0L),
+                                groups.get(dose.schedule().getMedicationScheduleId())))
                         .toList()))
                 .toList();
         return new DailyDoseResponse(date, DoseSummary.from(DoseTally.of(doses)), slots, null);

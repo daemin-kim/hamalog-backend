@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Hamalog.config.TestClockConfig;
 import java.time.LocalDate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -161,6 +162,71 @@ class MedicationGroupE2ETest extends BaseE2ETest {
                             .content("{\"name\":\"영양제\"}"))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("DUPLICATE_GROUP_NAME"));
+        }
+    }
+
+    @Nested
+    @DisplayName("홈 회차의 그룹")
+    class DoseGroup {
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("GET /medication-doses·PUT·batch 응답의 회차마다 group {groupId,name,color} (없으면 null)")
+        void doseCarriesGroup() throws Exception {
+            loginAsTestMember();
+            LocalDate today = TestClockConfig.NOW.toLocalDate();
+            long vitamin = createScheduleStartingOn("비타민", today);
+            long bp = createScheduleStartingOn("혈압약", today);
+            long vitaminTime = addTime(vitamin, "08:00");
+            long bpTime = addTime(bp, "08:00");
+            long supplements = createGroup("{\"name\":\"영양제\",\"color\":\"teal\"}");
+            assign(vitamin, supplements).andExpect(status().isOk());
+
+            mockMvc.perform(get("/medication-doses").param("date", today.toString()).header("Authorization", bearerToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.slots[0].doses[?(@.scheduleId == %d)].group.groupId", vitamin).value(contains((int) supplements)))
+                    .andExpect(jsonPath("$.slots[0].doses[?(@.scheduleId == %d)].group.name", vitamin).value(contains("영양제")))
+                    .andExpect(jsonPath("$.slots[0].doses[?(@.scheduleId == %d)].group.color", vitamin).value(contains("teal")))
+                    .andExpect(jsonPath("$.slots[0].doses[?(@.scheduleId == %d)].group", bp).value(contains(nullValue())));
+
+            mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", vitamin, vitaminTime, today)
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"TAKEN\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.group.name").value("영양제"))
+                    .andExpect(jsonPath("$.group.color").value("teal"));
+
+            mockMvc.perform(post("/medication-doses/batch")
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(String.format("{\"date\":\"%s\",\"doses\":[{\"scheduleId\":%d,\"timeId\":%d}]}",
+                                    today, bp, bpTime)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.slots[0].doses[?(@.scheduleId == %d)].group.color", vitamin).value(contains("teal")))
+                    .andExpect(jsonPath("$.slots[0].doses[?(@.scheduleId == %d)].group", bp).value(contains(nullValue())));
+        }
+
+        private long createScheduleStartingOn(String name, LocalDate startOfAd) throws Exception {
+            String data = String.format("""
+                {"memberId": %d, "name": "%s", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
+                """, testMember.getMemberId(), name, startOfAd);
+            String body = mockMvc.perform(multipart("/medication-schedule")
+                            .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
+                            .header("Authorization", bearerToken()))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            return objectMapper.readTree(body).get("medicationScheduleId").asLong();
+        }
+
+        private long addTime(long scheduleId, String takeTime) throws Exception {
+            String body = mockMvc.perform(post("/medication-schedule/{id}/times", scheduleId)
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"takeTime\": \"" + takeTime + "\"}"))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            return objectMapper.readTree(body).get("medicationTimeId").asLong();
         }
     }
 

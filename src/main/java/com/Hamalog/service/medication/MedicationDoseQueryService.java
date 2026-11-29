@@ -2,6 +2,7 @@ package com.Hamalog.service.medication;
 
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationDose;
+import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class MedicationDoseQueryService {
 
     private final MedicationDoseReader medicationDoseReader;
+    private final MedicationScheduleGroupService medicationScheduleGroupService;
     private final Clock clock;
 
     /**
@@ -45,7 +47,9 @@ public class MedicationDoseQueryService {
                 .map(dose -> dose.schedule().getMedicationScheduleId())
                 .collect(Collectors.toSet());
         Map<Long, Long> takenCounts = medicationDoseReader.countTakenBySchedule(scheduleIds);
+        // 홈 약 줄의 그룹 색 점·이름 (스케줄 ID 로 한 번에)
+        Map<Long, ScheduleGroupProjection> groups = medicationScheduleGroupService.findGroupsBySchedules(scheduleIds);
 
-        return DailyDoseResponse.of(targetDate, doses, takenCounts);
+        return DailyDoseResponse.of(targetDate, doses, takenCounts, groups);
     }
 }

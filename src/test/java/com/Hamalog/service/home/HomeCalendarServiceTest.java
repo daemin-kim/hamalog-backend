@@ -150,7 +150,8 @@ class HomeCalendarServiceTest {
 
             // 같은 데이터로 GET /medication-doses 를 날짜마다 계산한 값과 같다
             when(medicationRecordRepository.countTakenByScheduleIds(anyCollection())).thenReturn(List.of());
-            MedicationDoseQueryService doseQueryService = new MedicationDoseQueryService(doseReader, clockAt(NOW));
+            MedicationDoseQueryService doseQueryService = new MedicationDoseQueryService(doseReader,
+                    org.mockito.Mockito.mock(com.Hamalog.service.medication.MedicationScheduleGroupService.class), clockAt(NOW));
             for (CalendarDay day : response.days()) {
                 DailyDoseResponse daily = doseQueryService.getDailyDoses(MEMBER_ID, day.date());
                 if (daily.summary().scheduled() == 0) {

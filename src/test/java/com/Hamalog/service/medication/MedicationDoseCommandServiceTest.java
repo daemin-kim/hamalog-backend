@@ -74,6 +74,9 @@ class MedicationDoseCommandServiceTest {
     @Mock
     private MissionRewardService missionRewardService;
 
+    @Mock
+    private MedicationScheduleGroupService medicationScheduleGroupService;
+
     private MedicationDoseCommandService service;
     private MedicationSchedule schedule;
     private MedicationTime morning;
@@ -95,6 +98,7 @@ class MedicationDoseCommandServiceTest {
                 DosePolicy.defaultPolicy(),
                 domainEventPublisher,
                 missionRewardService,
+                medicationScheduleGroupService,
                 clockAt(NOW)
         );
 
@@ -218,7 +222,7 @@ class MedicationDoseCommandServiceTest {
                     new MedicationDoseReader(medicationScheduleRepository, medicationRecordRepository,
                             DosePolicy.defaultPolicy()),
                     medicationDoseQueryService, DosePolicy.defaultPolicy(), domainEventPublisher,
-                    missionRewardService, clockAt(TODAY.plusDays(1).atTime(1, 30)));
+                    missionRewardService, medicationScheduleGroupService, clockAt(TODAY.plusDays(1).atTime(1, 30)));
             when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY))
                     .thenReturn(Optional.empty());
 

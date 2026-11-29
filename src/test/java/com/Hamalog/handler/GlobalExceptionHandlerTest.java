@@ -37,6 +37,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -257,8 +259,24 @@ class GlobalExceptionHandlerTest {
     }
 
     @Nested
-    @DisplayName("409 Conflict 비즈니스 예외 테스트")
-    class ConflictBusinessExceptionTests {
+    @DisplayName("요청 파라미터 오류 테스트")
+    class RequestParameterExceptionTests {
+
+        @Test
+        @DisplayName("파라미터 형식 오류(MethodArgumentTypeMismatchException)는 400 INVALID_PARAMETER")
+        void handleTypeMismatch() {
+            // given
+            MethodArgumentTypeMismatchException exception = new MethodArgumentTypeMismatchException(
+                    "2025-13-40", java.time.LocalDate.class, "date", null, new IllegalArgumentException());
+
+            // when
+            ResponseEntity<ErrorResponse> response =
+                    globalExceptionHandler.handleInvalidRequestParameter(exception, request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.INVALID_PARAMETER.getCode());
+        }
 
         @Test
         @DisplayName("같은 회차 중복 기록(DuplicateMedicationRecordException)은 409")
@@ -270,6 +288,22 @@ class GlobalExceptionHandlerTest {
             // then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
             assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.DUPLICATE_MEDICATION_RECORD.getCode());
+        }
+
+        @Test
+        @DisplayName("필수 파라미터 누락(MissingServletRequestParameterException)은 400 INVALID_PARAMETER")
+        void handleMissingParameter() {
+            // given
+            MissingServletRequestParameterException exception =
+                    new MissingServletRequestParameterException("startDate", "LocalDate");
+
+            // when
+            ResponseEntity<ErrorResponse> response =
+                    globalExceptionHandler.handleInvalidRequestParameter(exception, request);
+
+            // then
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.INVALID_PARAMETER.getCode());
         }
     }
 

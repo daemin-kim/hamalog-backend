@@ -8,7 +8,6 @@ import lombok.*;
 @Entity
 @Table(name = "refresh_tokens", indexes = {
     @Index(name = "idx_refresh_tokens_member_id", columnList = "member_id"),
-    @Index(name = "idx_refresh_tokens_token_value", columnList = "token_value"),
     @Index(name = "idx_refresh_tokens_expires_at", columnList = "expires_at"),
     @Index(name = "idx_refresh_tokens_session_id", columnList = "session_id")
 })

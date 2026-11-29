@@ -242,6 +242,67 @@ class MySqlMigrationVerificationTest {
         }
     }
 
+    @Test
+    @Order(5)
+    @DisplayName("V23: 고아 그룹 정리·같은 이름 그룹 이름 바꾸기·NOT NULL·FK·회원별 이름 유니크, V24: 겹치는 인덱스 없음")
+    void groupIntegrityAndIndexes() throws Exception {
+        String db = database + "_v23";
+        recreateDatabase(db);
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .target("22").load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        jdbc.update("INSERT INTO member (login_id, password, nickname) VALUES ('v23@hamalog.test', 'x', '그룹')");
+        long memberId = count(jdbc, "SELECT member_id FROM member WHERE login_id = 'v23@hamalog.test'");
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '영양제', 'BLUE')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '영양제', 'RED')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '💊', 'RED')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '🌿', 'RED')", memberId);
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (NULL, '고아', 'RED')");
+        jdbc.update("INSERT INTO medication_schedule_group (member_id, name, color) VALUES (999999, '없는 회원', 'RED')");
+
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .load().migrate();
+
+        assertThat(jdbc.queryForList("SELECT name FROM medication_schedule_group ORDER BY medication_schedule_group_id",
+                String.class)).as("고아 2개 삭제, 두 번째 '영양제' 는 이름 뒤에 ID, 서로 다른 이모지는 그대로")
+                .hasSize(4)
+                .first().isEqualTo("영양제");
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM medication_schedule_group WHERE name LIKE '영양제 (%)'")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'medication_schedule_group' AND COLUMN_NAME = 'member_id'", String.class, db))
+                .isEqualTo("NO");
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = '"
+                + db + "' AND CONSTRAINT_NAME = 'fk_medication_schedule_group_member' AND DELETE_RULE = 'CASCADE'"))
+                .isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO medication_schedule_group (member_id, name, color) VALUES (?, '영양제', 'RED')", memberId))
+                .as("회원별 이름 유니크").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        jdbc.update("DELETE FROM member WHERE member_id = ?", memberId);
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM medication_schedule_group")).as("회원 삭제 시 그룹도 삭제").isZero();
+
+        // V24: 새 인덱스, UNIQUE 와 겹치거나 앞부분이 같은 인덱스가 없다
+        assertThat(indexColumns(jdbc, db, "medication_record", "idx_medication_record_schedule_date"))
+                .isEqualTo("medication_schedule_id,scheduled_date");
+        assertThat(indexColumns(jdbc, db, "login_history", "idx_login_history_member_login_time"))
+                .isEqualTo("member_id,login_time");
+        assertThat(indexColumns(jdbc, db, "medication_schedule_group", "idx_medication_schedule_group_member_created"))
+                .isEqualTo("member_id,created_at");
+        List<Map<String, Object>> redundant = jdbc.queryForList(
+                "SELECT table_name, redundant_index_name, dominant_index_name FROM sys.schema_redundant_indexes "
+                        + "WHERE table_schema = ? AND redundant_index_name <> 'PRIMARY'", db);
+        System.out.println("[verify] 겹치는 인덱스: " + redundant);
+        assertThat(redundant).as("UNIQUE·다른 인덱스와 겹치는 인덱스").isEmpty();
+        assertThat(jdbc.queryForObject("SELECT DATETIME_PRECISION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'member_consent' AND COLUMN_NAME = 'sensitive_info_agreed_at'", Integer.class, db))
+                .isEqualTo(6);
+    }
+
+    private static String indexColumns(JdbcTemplate jdbc, String db, String table, String index) {
+        return jdbc.queryForObject("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
+                + "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?", String.class, db, table, index);
+    }
+
     private static void insertProbe(Connection connection, int id, LocalDateTime value) throws SQLException {
         try (var ps = connection.prepareStatement("INSERT INTO tz_probe (id, at) VALUES (?, ?)")) {
             ps.setInt(1, id);

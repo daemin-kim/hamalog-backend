@@ -16,7 +16,7 @@ import lombok.NoArgsConstructor;
  */
 @Entity
 @Table(name = "login_history", indexes = {
-    @Index(name = "idx_login_history_member_id", columnList = "member_id"),
+    @Index(name = "idx_login_history_member_login_time", columnList = "member_id, login_time"),
     @Index(name = "idx_login_history_login_time", columnList = "login_time"),
     @Index(name = "idx_login_history_session_id", columnList = "session_id")
 })

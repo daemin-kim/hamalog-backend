@@ -16,10 +16,8 @@ import lombok.*;
 @EqualsAndHashCode(of = "moodDiaryId")
 @Table(name = "mood_diary",
        uniqueConstraints = @UniqueConstraint(columnNames = {"member_id", "diary_date"}),
-       indexes = {
-           @Index(name = "idx_mood_diary_member_id", columnList = "member_id"),
-           @Index(name = "idx_mood_diary_diary_date", columnList = "diary_date")
-       })
+       // member_id 단일 인덱스는 유니크 (member_id, diary_date) 와 겹쳐 V24 에서 지웠다
+       indexes = @Index(name = "idx_mood_diary_diary_date", columnList = "diary_date"))
 public class MoodDiary {
 
     @Id

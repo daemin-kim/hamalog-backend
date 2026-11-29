@@ -14,7 +14,9 @@ import lombok.NoArgsConstructor;
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_medication_record_time_date",
                 columnNames = {"medication_time_id", "scheduled_date"}
-        )
+        ),
+        // 스케줄별 회차 기록 (회차 진행·내보내기, V24)
+        indexes = @Index(name = "idx_medication_record_schedule_date", columnList = "medication_schedule_id, scheduled_date")
 )
 @Getter
 @NoArgsConstructor

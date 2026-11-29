@@ -48,7 +48,7 @@ public class KakaoMemberService {
      * @param kakaoId        카카오 회원번호
      * @param kakaoNickname  카카오 프로필 닉네임 (없으면 null)
      * @return 저장된 회원
-     * @throws com.Hamalog.exception.StatusCustomException 409 SOCIAL_ACCOUNT_CONFLICT (같은 loginId 의 이메일 가입 계정 등)
+     * @throws com.Hamalog.exception.CustomException 409 SOCIAL_ACCOUNT_CONFLICT (같은 loginId 의 이메일 가입 계정 등)
      */
     public Member findOrCreate(long kakaoId, String kakaoNickname) {
         String loginId = toLoginId(kakaoId);

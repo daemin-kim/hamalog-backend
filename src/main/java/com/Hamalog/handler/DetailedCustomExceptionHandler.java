@@ -1,6 +1,6 @@
 package com.Hamalog.handler;
 
-import com.Hamalog.exception.StatusCustomException;
+import com.Hamalog.exception.DetailedCustomException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
@@ -11,18 +11,19 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * {@link StatusCustomException} 을 예외가 정한 HTTP 상태·details·헤더로 응답한다.
+ * {@link DetailedCustomException} 을 ErrorCode 의 HTTP 상태 + 예외의 details·헤더로 응답한다.
  *
- * <p>GlobalExceptionHandler 의 CustomException 처리보다 먼저 잡도록 가장 높은 우선순위를 둔다.
- * 이 클래스는 StatusCustomException 만 처리하므로 다른 예외는 그대로 GlobalExceptionHandler 로 간다.
+ * <p>GlobalExceptionHandler 의 CustomException 처리(details·헤더 없음)보다 먼저 잡도록 가장 높은 우선순위를 둔다.
+ * 이 클래스는 DetailedCustomException 만 처리하므로 다른 예외는 그대로 GlobalExceptionHandler 로 간다.
+ * 지금 쓰는 코드는 모두 4xx 라 서버 오류 알림 대상이 아니다.
  */
 @Slf4j
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
-public class StatusCustomExceptionHandler {
+public class DetailedCustomExceptionHandler {
 
-    @ExceptionHandler(StatusCustomException.class)
-    public ResponseEntity<ErrorResponse> handle(StatusCustomException ex, HttpServletRequest request) {
+    @ExceptionHandler(DetailedCustomException.class)
+    public ResponseEntity<ErrorResponse> handle(DetailedCustomException ex, HttpServletRequest request) {
         ErrorResponse body = ErrorResponse.of(
                 ex.getStatus(),
                 ex.getErrorCode().getCode(),

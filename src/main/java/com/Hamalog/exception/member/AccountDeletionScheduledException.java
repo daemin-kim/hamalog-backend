@@ -1,13 +1,12 @@
 package com.Hamalog.exception.member;
 
+import com.Hamalog.exception.DetailedCustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.http.HttpStatus;
 
 /**
  * 탈퇴 유예 중인 계정 (403 ACCOUNT_DELETION_SCHEDULED)
@@ -19,12 +18,12 @@ import org.springframework.http.HttpStatus;
  *       {@code POST /auth/account/restore} 로 탈퇴를 취소하고 로그인한다. refresh·기존 access token 요청에는 주지 않는다.</li>
  * </ul>
  */
-public class AccountDeletionScheduledException extends StatusCustomException {
+public class AccountDeletionScheduledException extends DetailedCustomException {
 
     private static final DateTimeFormatter DUE_AT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     private AccountDeletionScheduledException(Map<String, Object> details) {
-        super(ErrorCode.ACCOUNT_DELETION_SCHEDULED, HttpStatus.FORBIDDEN, details, null);
+        super(ErrorCode.ACCOUNT_DELETION_SCHEDULED, details, null);
     }
 
     /** refresh·기존 access token 요청 (복구 토큰 없음) */

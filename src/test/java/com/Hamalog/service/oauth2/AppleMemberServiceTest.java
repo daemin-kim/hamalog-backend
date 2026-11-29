@@ -9,8 +9,8 @@ import static org.mockito.Mockito.verify;
 
 import com.Hamalog.domain.member.AccountType;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -88,7 +88,7 @@ class AppleMemberServiceTest {
         given(memberRepository.findByLoginId(LOGIN_ID)).willReturn(Optional.of(squatter));
 
         assertThatThrownBy(() -> appleMemberService.findOrCreate(new AppleIdentity(SUB, "v@example.com", false), "피해자"))
-                .isInstanceOf(StatusCustomException.class)
+                .isInstanceOf(CustomException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SOCIAL_ACCOUNT_CONFLICT);
         assertThat(squatter.getEmail()).isNull();
         assertThat(squatter.getName()).isNull();

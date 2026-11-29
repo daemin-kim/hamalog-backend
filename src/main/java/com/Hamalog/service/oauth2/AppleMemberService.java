@@ -55,7 +55,7 @@ public class AppleMemberService {
      *
      * @param identity 검증된 identity token 정보
      * @param fullName 앱이 첫 인증에서 받은 이름 (없으면 null)
-     * @throws com.Hamalog.exception.StatusCustomException 409 SOCIAL_ACCOUNT_CONFLICT (이어받을 수 없는 기존 계정)
+     * @throws com.Hamalog.exception.CustomException 409 SOCIAL_ACCOUNT_CONFLICT (이어받을 수 없는 기존 계정)
      */
     public Member findOrCreate(AppleIdentity identity, String fullName) {
         String loginId = toLoginId(identity.sub());

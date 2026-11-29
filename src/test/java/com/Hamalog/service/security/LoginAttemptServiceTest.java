@@ -12,8 +12,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.Hamalog.exception.DetailedCustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import com.Hamalog.security.LoginIds;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -56,7 +56,7 @@ class LoginAttemptServiceTest {
             assertThat(tenth).isEqualTo(10);
 
             assertThatThrownBy(() -> service.recordFailure("victim@example.com", tenth))
-                    .isInstanceOfSatisfying(StatusCustomException.class, e -> {
+                    .isInstanceOfSatisfying(DetailedCustomException.class, e -> {
                         assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LOGIN_TEMPORARILY_LOCKED);
                         assertThat(e.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
                         assertThat(e.getDetails()).containsEntry("retryAfterMinutes", 15L);
@@ -78,7 +78,7 @@ class LoginAttemptServiceTest {
             for (int i = 0; i < 5; i++) {
                 try {
                     service.reserveAttempt("a@b.com");
-                } catch (StatusCustomException e) {
+                } catch (DetailedCustomException e) {
                     rejected.add(i);
                 }
             }
@@ -92,11 +92,11 @@ class LoginAttemptServiceTest {
         @DisplayName("남은 시간은 올림한 분, 잠금이 끝나면 다시 시도할 수 있다")
         void unlocksAfterLockDuration() {
             failTimes(service, "a@b.com", 9);
-            assertThatThrownBy(() -> failTimes(service, "a@b.com", 1)).isInstanceOf(StatusCustomException.class);
+            assertThatThrownBy(() -> failTimes(service, "a@b.com", 1)).isInstanceOf(DetailedCustomException.class);
 
             now.addAndGet(Duration.ofMinutes(14).plusSeconds(1).toMillis());
             assertThatThrownBy(() -> service.reserveAttempt("a@b.com"))
-                    .isInstanceOfSatisfying(StatusCustomException.class, e -> {
+                    .isInstanceOfSatisfying(DetailedCustomException.class, e -> {
                         assertThat(e.getDetails()).containsEntry("retryAfterMinutes", 1L);
                         assertThat(e.getHeaders()).containsEntry("Retry-After", "59");
                     });
@@ -114,9 +114,9 @@ class LoginAttemptServiceTest {
             failTimes(service, "victím@example.com", 1);
 
             assertThatThrownBy(() -> failTimes(service, "VICTIM@EXAMPLE.COM", 1))
-                    .isInstanceOf(StatusCustomException.class);
+                    .isInstanceOf(DetailedCustomException.class);
             assertThatThrownBy(() -> service.reserveAttempt("victim@example.com"))
-                    .isInstanceOf(StatusCustomException.class);
+                    .isInstanceOf(DetailedCustomException.class);
         }
 
         @Test
@@ -160,7 +160,7 @@ class LoginAttemptServiceTest {
 
             assertThat(service.reserveAttempt("a@b.com")).isEqualTo(3);
             assertThatThrownBy(() -> service.reserveAttempt("A@B.com"))
-                    .isInstanceOfSatisfying(StatusCustomException.class,
+                    .isInstanceOfSatisfying(DetailedCustomException.class,
                             e -> assertThat(e.getDetails()).containsEntry("retryAfterMinutes", 2L));
 
             verify(redisTemplate, times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
@@ -198,8 +198,8 @@ class LoginAttemptServiceTest {
             when(redisTemplate.delete(anyString())).thenThrow(new RedisConnectionFailureException("down"));
 
             failTimes(service, "a@b.com", 9);
-            assertThatThrownBy(() -> failTimes(service, "a@b.com", 1)).isInstanceOf(StatusCustomException.class);
-            assertThatThrownBy(() -> service.reserveAttempt("a@b.com")).isInstanceOf(StatusCustomException.class);
+            assertThatThrownBy(() -> failTimes(service, "a@b.com", 1)).isInstanceOf(DetailedCustomException.class);
+            assertThatThrownBy(() -> service.reserveAttempt("a@b.com")).isInstanceOf(DetailedCustomException.class);
             assertThatCode(() -> service.recordSuccess("a@b.com")).doesNotThrowAnyException();
         }
     }

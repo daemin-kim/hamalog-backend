@@ -2,15 +2,14 @@ package com.Hamalog.service.oauth2;
 
 import com.Hamalog.domain.member.AccountType;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -54,7 +53,7 @@ public class SocialMemberResolver {
      * @param newMember   없을 때 저장할 회원
      * @param onAdopted   이어받은 회원에 적용할 변경 (같은 트랜잭션에서 저장된다)
      * @return 이 소셜 계정의 회원
-     * @throws StatusCustomException 409 SOCIAL_ACCOUNT_CONFLICT (이어받을 수 없는 기존 계정)
+     * @throws CustomException 409 SOCIAL_ACCOUNT_CONFLICT (이어받을 수 없는 기존 계정)
      */
     public Member findOrCreate(
             String loginId, AccountType accountType, Supplier<Member> newMember, Consumer<Member> onAdopted) {
@@ -89,7 +88,7 @@ public class SocialMemberResolver {
             log.warn("[SECURITY] 소셜 로그인이 이어받을 수 없는 계정 - memberId: {}, accountType: {}, sameLoginId: {}, "
                             + "passwordless: {}", SensitiveDataMasker.maskUserId(member.getMemberId()),
                     member.getAccountType(), sameLoginId, passwordless);
-            throw new StatusCustomException(ErrorCode.SOCIAL_ACCOUNT_CONFLICT, HttpStatus.CONFLICT);
+            throw new CustomException(ErrorCode.SOCIAL_ACCOUNT_CONFLICT);
         }
     }
 }

@@ -1,7 +1,7 @@
 package com.Hamalog.service.security;
 
+import com.Hamalog.exception.DetailedCustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import com.Hamalog.security.LoginIds;
 import java.time.Duration;
 import java.util.List;
@@ -17,7 +17,6 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.serializer.GenericToStringSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
-import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -103,7 +102,7 @@ public class LoginAttemptService {
      * 비밀번호를 확인하기 전에 시도 1회를 예약한다.
      *
      * @return 이번 시도 번호 (창 안에서 1부터)
-     * @throws StatusCustomException 429 LOGIN_TEMPORARILY_LOCKED (잠김, 또는 동시에 들어온 시도가 한도를 넘음)
+     * @throws DetailedCustomException 429 LOGIN_TEMPORARILY_LOCKED (잠김, 또는 동시에 들어온 시도가 한도를 넘음)
      */
     public long reserveAttempt(String loginId) {
         String key = LoginIds.canonicalHash(loginId);
@@ -120,7 +119,7 @@ public class LoginAttemptService {
      * 예약한 시도의 비밀번호가 틀림(또는 없는 이메일). 한도에 닿은 시도였으면 잠그고 429 를 던진다.
      *
      * @param attempt {@link #reserveAttempt} 가 돌려준 시도 번호
-     * @throws StatusCustomException 429 LOGIN_TEMPORARILY_LOCKED (이번 실패로 한도에 닿음)
+     * @throws DetailedCustomException 429 LOGIN_TEMPORARILY_LOCKED (이번 실패로 한도에 닿음)
      */
     public void recordFailure(String loginId, long attempt) {
         if (attempt < maxFailures) {
@@ -189,10 +188,10 @@ public class LoginAttemptService {
         return counter.count();
     }
 
-    private static StatusCustomException locked(long remainingMs) {
+    private static DetailedCustomException locked(long remainingMs) {
         long retryAfterSeconds = Math.max(1, (remainingMs + 999) / 1000);
         long retryAfterMinutes = Math.max(1, (retryAfterSeconds + 59) / 60);
-        return new StatusCustomException(ErrorCode.LOGIN_TEMPORARILY_LOCKED, HttpStatus.TOO_MANY_REQUESTS,
+        return new DetailedCustomException(ErrorCode.LOGIN_TEMPORARILY_LOCKED,
                 Map.of("retryAfterMinutes", retryAfterMinutes),
                 Map.of("Retry-After", String.valueOf(retryAfterSeconds)));
     }

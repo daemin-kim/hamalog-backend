@@ -161,8 +161,7 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("잠긴 로그인 ID 는 비밀번호를 확인하지 않고 429")
         void lockedLoginIdSkipsPasswordCheck() {
-            org.mockito.Mockito.doThrow(new com.Hamalog.exception.StatusCustomException(
-                            ErrorCode.LOGIN_TEMPORARILY_LOCKED, org.springframework.http.HttpStatus.TOO_MANY_REQUESTS))
+            org.mockito.Mockito.doThrow(new com.Hamalog.exception.DetailedCustomException(ErrorCode.LOGIN_TEMPORARILY_LOCKED))
                     .when(loginAttemptService).reserveAttempt("test@example.com");
 
             assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))

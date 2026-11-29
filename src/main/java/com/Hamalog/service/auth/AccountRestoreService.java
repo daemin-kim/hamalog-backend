@@ -2,13 +2,12 @@ package com.Hamalog.service.auth;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.response.LoginResponse;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,7 +33,7 @@ public class AccountRestoreService {
      *
      * @param restoreToken 403 ACCOUNT_DELETION_SCHEDULED 의 details.restoreToken
      * @return 로그인 응답 (/auth/login 과 같음)
-     * @throws StatusCustomException 401 RESTORE_TOKEN_INVALID (만료·재사용·위조, 이미 복구함, 그 사이 계정이 삭제됨)
+     * @throws CustomException 401 RESTORE_TOKEN_INVALID (만료·재사용·위조, 이미 복구함, 그 사이 계정이 삭제됨)
      */
     @Transactional(rollbackFor = {Exception.class})
     public LoginResponse restore(String restoreToken) {
@@ -51,7 +50,7 @@ public class AccountRestoreService {
         return authenticationService.issueLoginTokens(member);
     }
 
-    private static StatusCustomException invalidToken() {
-        return new StatusCustomException(ErrorCode.RESTORE_TOKEN_INVALID, HttpStatus.UNAUTHORIZED);
+    private static CustomException invalidToken() {
+        return new CustomException(ErrorCode.RESTORE_TOKEN_INVALID);
     }
 }

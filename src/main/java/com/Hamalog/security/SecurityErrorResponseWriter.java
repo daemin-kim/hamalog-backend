@@ -1,6 +1,6 @@
 package com.Hamalog.security;
 
-import com.Hamalog.exception.StatusCustomException;
+import com.Hamalog.exception.DetailedCustomException;
 import com.Hamalog.handler.ErrorResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -45,9 +45,9 @@ public final class SecurityErrorResponseWriter {
     }
 
     /**
-     * 컨트롤러에서와 같은 모양으로 {@link StatusCustomException} 을 쓴다 (상태·details·헤더 포함).
+     * 컨트롤러에서와 같은 모양으로 {@link DetailedCustomException} 을 쓴다 (상태·details·헤더 포함).
      */
-    public static void write(HttpServletRequest request, HttpServletResponse response, StatusCustomException ex)
+    public static void write(HttpServletRequest request, HttpServletResponse response, DetailedCustomException ex)
             throws IOException {
         ex.getHeaders().forEach(response::setHeader);
         write(request, response, ex.getStatus(), ex.getErrorCode().getCode(), ex.getErrorCode().getMessage(),

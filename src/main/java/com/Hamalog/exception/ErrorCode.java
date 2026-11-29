@@ -95,7 +95,7 @@ public enum ErrorCode {
     TERMS_CONSENT_REQUIRED(HttpStatus.FORBIDDEN, "TERMS_CONSENT_REQUIRED", "약관에 동의한 뒤 건강 기록을 저장할 수 있어요."),
     // ===== (로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 끝) =====
 
-    // ===== 계정 보호 (2026-11 보안 점검). details·헤더가 필요한 코드는 StatusCustomException 으로 던진다 =====
+    // ===== 계정 보호 (2026-11 보안 점검). details·헤더가 필요한 코드는 DetailedCustomException 으로 던진다 =====
     RESERVED_EMAIL_DOMAIN(HttpStatus.BAD_REQUEST, "RESERVED_EMAIL_DOMAIN", "사용할 수 없는 이메일 주소입니다."),
     SOCIAL_ACCOUNT_CONFLICT(HttpStatus.CONFLICT, "SOCIAL_ACCOUNT_CONFLICT", "이 소셜 계정으로는 로그인할 수 없어요. 고객센터에 문의해 주세요."),
     ACCOUNT_DELETION_SCHEDULED(HttpStatus.FORBIDDEN, "ACCOUNT_DELETION_SCHEDULED", "탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요."),

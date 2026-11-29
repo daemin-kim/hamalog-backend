@@ -9,8 +9,8 @@ import static org.mockito.Mockito.verify;
 
 import com.Hamalog.domain.member.AccountType;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.exception.StatusCustomException;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -109,9 +109,10 @@ class KakaoMemberServiceTest {
             given(memberRepository.findByLoginId(LOGIN_ID)).willReturn(Optional.of(squatter));
 
             assertThatThrownBy(() -> kakaoMemberService.findOrCreate(KAKAO_ID, "하마"))
-                    .isInstanceOf(StatusCustomException.class)
+                    .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SOCIAL_ACCOUNT_CONFLICT)
-                    .hasFieldOrPropertyWithValue("status", HttpStatus.CONFLICT);
+                    .satisfies(e -> assertThat(((CustomException) e).getErrorCode().getHttpStatus())
+                            .isEqualTo(HttpStatus.CONFLICT));
             assertThat(squatter.getAccountType()).isEqualTo(AccountType.EMAIL);
             assertThat(squatter.getPassword()).isEqualTo("$2a$10$attackerHash");
         }

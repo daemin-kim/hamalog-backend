@@ -68,7 +68,7 @@ public class AuthenticationService {
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간)
      * @throws CustomException 회원을 찾을 수 없는 경우
      * @throws AccountDeletionScheduledException 403 — 비밀번호는 맞지만 탈퇴 유예 중 (details 에 restoreToken)
-     * @throws com.Hamalog.exception.StatusCustomException 429 LOGIN_TEMPORARILY_LOCKED (details.retryAfterMinutes)
+     * @throws com.Hamalog.exception.DetailedCustomException 429 LOGIN_TEMPORARILY_LOCKED (details.retryAfterMinutes)
      */
     @Transactional(rollbackFor = {Exception.class})
     public LoginResponse authenticateAndGenerateToken(String loginId, String password) {

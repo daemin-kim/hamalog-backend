@@ -98,7 +98,26 @@ public class AppleMemberService {
             return null;
         }
         String trimmed = fullName.strip().replaceAll("\\s+", " ");
-        return trimmed.length() > NAME_MAX_LENGTH ? trimmed.substring(0, NAME_MAX_LENGTH) : trimmed;
+        return truncateGraphemes(trimmed, NAME_MAX_LENGTH);
+    }
+
+    /** 보이는 글자(grapheme) 기준으로 자른다 (이모지·결합 문자를 반으로 자르지 않는다, 회원 이름 한도와 같은 규칙) */
+    private static String truncateGraphemes(String text, int max) {
+        if (com.Hamalog.validation.TextLength.fits(text, max)) {
+            return text;
+        }
+        java.text.BreakIterator iterator = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+        iterator.setText(text);
+        int end = 0;
+        for (int i = 0; i < max; i++) {
+            int next = iterator.next();
+            if (next == java.text.BreakIterator.DONE
+                    || next > max * com.Hamalog.validation.TextLength.MAX_UTF16_UNITS_PER_GRAPHEME) {
+                break;
+            }
+            end = next;
+        }
+        return text.substring(0, end).strip();
     }
 
     private static Member newMember(String loginId, String name, String email) {

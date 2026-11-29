@@ -100,6 +100,10 @@ class AppleMemberServiceTest {
         assertThat(AppleMemberService.normalizeName("John   Appleseed")).isEqualTo("John Appleseed");
         assertThat(AppleMemberService.normalizeName("Bartholomew Appleseed")).hasSize(15);
         assertThat(AppleMemberService.normalizeName("   ")).isNull();
+        // 이모지는 보이는 글자 단위로 자른다 (반으로 잘린 서로게이트가 남지 않음)
+        String emojiName = AppleMemberService.normalizeName("🦛".repeat(20));
+        assertThat(emojiName).isEqualTo("🦛".repeat(15));
+        assertThat(com.Hamalog.validation.TextLength.graphemes(emojiName)).isEqualTo(15);
         assertThat(AppleMemberService.normalizeName(null)).isNull();
     }
 

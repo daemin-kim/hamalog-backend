@@ -1,5 +1,6 @@
 package com.Hamalog.dto.auth.request;
 
+import com.Hamalog.validation.MaxGraphemes;
 import com.Hamalog.validation.ValidNickname;
 import com.Hamalog.validation.ValidPassword;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,10 +17,10 @@ public record SignupRequest(
         @NotBlank @ValidPassword String password,
         
         @Schema(description = "사용자 이름 (1~15자)", example = "홍길동", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotBlank @Size(min = 1, max = 15) String name,
+        @NotBlank @MaxGraphemes(value = 15, message = "{member.name.size}") String name,
         
         @Schema(description = "닉네임 (한글·영문·숫자 1~10자)", example = "하마2", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotBlank @ValidNickname @Size(max = 10, message = "{member.nickname.size}") String nickName,
+        @NotBlank @ValidNickname @MaxGraphemes(value = 10, message = "{member.nickname.size}") String nickName,
         
         @Schema(description = "전화번호 (010으로 시작하는 11자리 숫자)", example = "01012345678", requiredMode = Schema.RequiredMode.REQUIRED, pattern = "^010\\d{8}$")
         @NotBlank @Pattern(regexp = "^010\\d{8}$", message = "{member.phoneNumber.pattern}") String phoneNumber,

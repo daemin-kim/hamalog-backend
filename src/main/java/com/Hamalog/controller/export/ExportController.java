@@ -15,11 +15,13 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +42,7 @@ import org.springframework.web.bind.annotation.*;
 public class ExportController {
 
     private final ExportService exportService;
+    private final Clock clock;
 
     @Operation(summary = "내 데이터 내보내기 (JSON 객체)",
             description = "현재 로그인한 사용자의 모든 데이터를 JSON 객체로 반환합니다. " +
@@ -80,13 +83,12 @@ public class ExportController {
         String jsonData = exportService.exportAsJson(memberId);
         byte[] bytes = jsonData.getBytes(StandardCharsets.UTF_8);
 
-        String filename = String.format("hamalog_data_%s_%s.json",
-                memberId,
-                LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE));
+        // 파일 이름에 회원 번호 등 개인정보를 넣지 않는다 (영문 — 메일·윈도우에서 한글 파일명이 깨질 수 있음, G-I7)
+        String filename = allRecordsFilename(LocalDate.now(clock));
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setContentDispositionFormData("attachment", filename);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
         headers.setContentLength(bytes.length);
 
         return ResponseEntity.ok()
@@ -115,7 +117,7 @@ public class ExportController {
 
         // 기본값: 최근 3개월
         if (endDate == null) {
-            endDate = LocalDate.now();
+            endDate = LocalDate.now(clock);
         }
         if (startDate == null) {
             startDate = endDate.minusMonths(3);
@@ -132,19 +134,27 @@ public class ExportController {
         System.arraycopy(bom, 0, bytes, 0, bom.length);
         System.arraycopy(csvBytes, 0, bytes, bom.length, csvBytes.length);
 
-        String filename = String.format("medication_records_%s_%s_to_%s.csv",
-                memberId,
-                startDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
-                endDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
+        String filename = medicationRecordsFilename(startDate, endDate);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
-        headers.setContentDispositionFormData("attachment", filename);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
         headers.setContentLength(bytes.length);
 
         return ResponseEntity.ok()
                 .headers(headers)
                 .body(bytes);
+    }
+
+    /** 전체 기록 JSON: hamalog-all-records_2026-11-29.json */
+    static String allRecordsFilename(LocalDate date) {
+        return "hamalog-all-records_" + date.format(DateTimeFormatter.ISO_LOCAL_DATE) + ".json";
+    }
+
+    /** 진료용 복약 기록 CSV: hamalog-medication-records_2026-09-01_2026-11-29.csv */
+    static String medicationRecordsFilename(LocalDate startDate, LocalDate endDate) {
+        return "hamalog-medication-records_" + startDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                + "_" + endDate.format(DateTimeFormatter.ISO_LOCAL_DATE) + ".csv";
     }
 
     private Long getAuthenticatedMemberId(CustomUserDetails userDetails) {

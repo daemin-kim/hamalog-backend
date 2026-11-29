@@ -41,7 +41,6 @@ class MemberPurgeE2ETest extends BaseE2ETest {
         MEMBER_TABLES.put("login_history", "member_id = ?");
         MEMBER_TABLES.put("member_consent", "member_id = ?");
         MEMBER_TABLES.put("notification_settings", "member_id = ?");
-        MEMBER_TABLES.put("fcm_device_token", "member_id = ?");
         MEMBER_TABLES.put("mood_diary", "member_id = ?");
         MEMBER_TABLES.put("sleep_record", "member_id = ?");
         MEMBER_TABLES.put("side_effect", "member_id = ?");
@@ -143,20 +142,15 @@ class MemberPurgeE2ETest extends BaseE2ETest {
                         memberId, today)), 201);
         perform(get("/hama").header("Authorization", bearerToken()), 200);
 
-        // 알림 설정 + 알림 기기
+        // 알림 설정
         perform(put("/notification/settings")
                 .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"pushEnabled\": true}"), 200);
-        mockMvc.perform(post("/notification/token")
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"token\":\"fcm-" + memberId + "\",\"deviceType\":\"IOS\",\"deviceName\":\"iPhone\"}"))
-                .andExpect(status().is2xxSuccessful());
 
         // 데이터가 실제로 모든 테이블에 있다
         for (String table : new String[] {"refresh_tokens", "login_history", "member_consent", "notification_settings",
-                "fcm_device_token", "mood_diary", "sleep_record", "side_effect", "side_effect_record",
+                "mood_diary", "sleep_record", "side_effect", "side_effect_record",
                 "side_effect_recent_hide", "medication_schedule", "medication_time", "medication_record",
                 "medication_schedule_group", "medication_schedule_medication_schedule_group", "member_wallet",
                 "coin_ledger"}) {

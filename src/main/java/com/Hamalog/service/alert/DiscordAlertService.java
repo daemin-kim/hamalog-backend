@@ -2,7 +2,6 @@ package com.Hamalog.service.alert;
 
 import com.Hamalog.config.AlertProperties;
 import com.Hamalog.handler.ErrorSeverity;
-import com.Hamalog.service.queue.message.NotificationMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -23,7 +22,7 @@ import org.springframework.web.client.RestTemplate;
 
 /**
  * Discord 알림 서비스
- * 서버 에러 및 DLQ 적재 시 Discord로 알림을 발송합니다.
+ * 서버 에러 발생 시 Discord로 알림을 발송합니다.
  * Rate Limiting을 적용하여 알림 폭탄을 방지합니다.
  */
 @Service
@@ -45,7 +44,6 @@ public class DiscordAlertService {
     private static final int COLOR_CRITICAL = 15158332; // Red
     private static final int COLOR_HIGH = 15105570;     // Orange
     private static final int COLOR_MEDIUM = 16776960;   // Yellow
-    private static final int COLOR_DLQ = 10181046;      // Purple
 
     public DiscordAlertService(
             AlertProperties alertProperties,
@@ -83,34 +81,6 @@ public class DiscordAlertService {
                     ex.getClass().getSimpleName(), severity);
         } catch (RestClientException e) {
             log.error("Failed to send Discord server error alert: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * DLQ 적재 알림 발송
-     *
-     * @param message 실패한 알림 메시지
-     * @param errorMessage 에러 메시지
-     */
-    @Async("eventExecutor")
-    public void sendDeadLetterAlert(NotificationMessage message, String errorMessage) {
-        if (!alertProperties.discord().isDlqWebhookConfigured()) {
-            log.debug("Discord DLQ webhook not configured, skipping alert");
-            return;
-        }
-
-        String dlqKey = "dlq:" + message.messageId();
-        if (!checkRateLimit(dlqKey)) {
-            log.debug("Rate limit exceeded for DLQ message: {}", message.messageId());
-            return;
-        }
-
-        try {
-            Map<String, Object> payload = buildDlqPayload(message, errorMessage);
-            sendWebhook(alertProperties.discord().dlqWebhookUrl(), payload);
-            log.info("Discord DLQ alert sent for messageId: {}", message.messageId());
-        } catch (RestClientException e) {
-            log.error("Failed to send Discord DLQ alert: {}", e.getMessage());
         }
     }
 
@@ -203,37 +173,6 @@ public class DiscordAlertService {
 
         return Map.of(
                 "username", "Hamalog Alert Bot",
-                "embeds", List.of(embed)
-        );
-    }
-
-    /**
-     * DLQ Payload 생성
-     */
-    private Map<String, Object> buildDlqPayload(NotificationMessage message, String errorMessage) {
-        String timestamp = FORMATTER.format(Instant.now());
-        String originalTimestamp = FORMATTER.format(message.createdAt());
-
-        Map<String, Object> embed = Map.of(
-                "title", "🚨 Dead Letter Queue 알림",
-                "color", COLOR_DLQ,
-                "fields", List.of(
-                        Map.of("name", "메시지 ID", "value", message.messageId(), "inline", true),
-                        Map.of("name", "회원 ID", "value", String.valueOf(message.memberId()), "inline", true),
-                        Map.of("name", "알림 유형", "value", message.notificationType(), "inline", true),
-                        Map.of("name", "제목", "value", message.title(), "inline", false),
-                        Map.of("name", "재시도 횟수", "value", String.valueOf(message.retryCount()), "inline", true),
-                        Map.of("name", "최초 생성 시간", "value", originalTimestamp, "inline", true),
-                        Map.of("name", "DLQ 적재 시간", "value", timestamp, "inline", true),
-                        Map.of("name", "에러 메시지", "value", truncate(errorMessage, 500), "inline", false)
-                ),
-                "footer", Map.of(
-                        "text", "Hamalog Message Queue"
-                )
-        );
-
-        return Map.of(
-                "username", "Hamalog DLQ Monitor",
                 "embeds", List.of(embed)
         );
     }

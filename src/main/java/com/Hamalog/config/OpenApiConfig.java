@@ -83,7 +83,7 @@ public class OpenApiConfig {
                 new Tag().name("Side Effect API").description("증상(부작용) 목록·직접 입력·최근 증상·기록 API"),
                 new Tag().name("Sleep Record API").description("수면 기록 API (기록 날짜 = 기상 날짜, 회원·날짜당 1건)"),
                 new Tag().name("Mood Diary API").description("마음 일기 관련 CRUD API"),
-                new Tag().name("Notification API").description("푸시 알림 설정 및 디바이스 토큰 관리 API"),
+                new Tag().name("Notification API").description("알림 설정 API (발송은 기기 로컬 알림, 서버는 설정 동기화만)"),
                 new Tag().name("Export API").description("데이터 내보내기 API (JSON, CSV)")
         );
     }

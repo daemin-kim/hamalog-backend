@@ -1,26 +1,19 @@
 package com.Hamalog.controller.notification;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.Hamalog.domain.member.Member;
-import com.Hamalog.domain.notification.DeviceType;
-import com.Hamalog.dto.notification.request.FcmTokenRegisterRequest;
 import com.Hamalog.dto.notification.request.NotificationSettingsUpdateRequest;
-import com.Hamalog.dto.notification.response.FcmDeviceTokenListResponse;
-import com.Hamalog.dto.notification.response.FcmDeviceTokenResponse;
 import com.Hamalog.dto.notification.response.NotificationSettingsResponse;
 import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.service.notification.NotificationSettingsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -136,112 +129,6 @@ class NotificationControllerTest {
                     .andExpect(jsonPath("$.diaryReminderEnabled").value(true));
 
             verify(notificationSettingsService).updateSettings(eq(1L), any(NotificationSettingsUpdateRequest.class));
-        }
-    }
-
-    @Nested
-    @DisplayName("FCM 토큰 등록")
-    class RegisterFcmToken {
-
-        @Test
-        @DisplayName("성공: FCM 토큰 등록")
-        void success() throws Exception {
-            FcmTokenRegisterRequest request = new FcmTokenRegisterRequest(
-                    "fcm-token-string-abc123", DeviceType.ANDROID, "Galaxy S24"
-            );
-
-            FcmDeviceTokenResponse response = new FcmDeviceTokenResponse(
-                    1L, "fcm-token-string-ab...", DeviceType.ANDROID,
-                    "Galaxy S24", true, LocalDateTime.now(), LocalDateTime.now()
-            );
-
-            when(notificationSettingsService.registerFcmToken(eq(1L), any(FcmTokenRegisterRequest.class)))
-                    .thenReturn(response);
-
-            mockMvc.perform(post("/notification/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.fcmDeviceTokenId").value(1))
-                    .andExpect(jsonPath("$.deviceType").value("ANDROID"));
-
-            verify(notificationSettingsService).registerFcmToken(eq(1L), any(FcmTokenRegisterRequest.class));
-        }
-    }
-
-    @Nested
-    @DisplayName("등록된 디바이스 목록 조회")
-    class GetDevices {
-
-        @Test
-        @DisplayName("성공: 디바이스 목록 조회")
-        void success() throws Exception {
-            FcmDeviceTokenResponse device1 = new FcmDeviceTokenResponse(
-                    1L, "fcm-token-12345678...", DeviceType.ANDROID, "Galaxy S24",
-                    true, LocalDateTime.now(), LocalDateTime.now()
-            );
-            FcmDeviceTokenResponse device2 = new FcmDeviceTokenResponse(
-                    2L, "fcm-token-87654321...", DeviceType.IOS, "iPhone 15",
-                    true, LocalDateTime.now(), LocalDateTime.now()
-            );
-
-            FcmDeviceTokenListResponse response = new FcmDeviceTokenListResponse(
-                    1L, 2, 2, Arrays.asList(device1, device2)
-            );
-
-            when(notificationSettingsService.getDeviceTokens(1L)).thenReturn(response);
-
-            mockMvc.perform(get("/notification/devices"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.totalDevices").value(2))
-                    .andExpect(jsonPath("$.devices").isArray())
-                    .andExpect(jsonPath("$.devices.length()").value(2));
-
-            verify(notificationSettingsService).getDeviceTokens(1L);
-        }
-    }
-
-    @Nested
-    @DisplayName("디바이스 토큰 삭제")
-    class DeleteDeviceToken {
-
-        @Test
-        @DisplayName("성공: 디바이스 토큰 삭제")
-        void success() throws Exception {
-            Long tokenId = 1L;
-            doNothing().when(notificationSettingsService).deleteDeviceToken(1L, tokenId);
-
-            mockMvc.perform(delete("/notification/devices/{tokenId}", tokenId))
-                    .andExpect(status().isNoContent());
-
-            verify(notificationSettingsService).deleteDeviceToken(1L, tokenId);
-        }
-    }
-
-    @Nested
-    @DisplayName("현재 토큰 비활성화")
-    class DeactivateCurrentToken {
-
-        @Test
-        @DisplayName("성공: 현재 FCM 토큰 비활성화")
-        void success() throws Exception {
-            String fcmToken = "current-fcm-token";
-            doNothing().when(notificationSettingsService).deactivateFcmToken(1L, fcmToken);
-
-            mockMvc.perform(delete("/notification/token")
-                            .header("X-FCM-Token", fcmToken))
-                    .andExpect(status().isNoContent());
-
-            verify(notificationSettingsService).deactivateFcmToken(1L, fcmToken);
-        }
-
-        @Test
-        @DisplayName("성공: FCM 토큰 없이 호출 시 무시")
-        void success_noToken() throws Exception {
-            mockMvc.perform(delete("/notification/token"))
-                    .andExpect(status().isNoContent());
-
-            verify(notificationSettingsService, never()).deactivateFcmToken(anyLong(), anyString());
         }
     }
 }

@@ -59,9 +59,6 @@ public enum ErrorCode {
 
     // Business Logic Errors - Notification
     NOTIFICATION_SETTINGS_NOT_FOUND("NOTIFICATION_SETTINGS_NOT_FOUND", "알림 설정을 찾을 수 없습니다."),
-    FCM_TOKEN_NOT_FOUND("FCM_TOKEN_NOT_FOUND", "FCM 토큰을 찾을 수 없습니다."),
-    FCM_SEND_FAILED("FCM_SEND_FAILED", "푸시 알림 전송에 실패했습니다."),
-    INVALID_DEVICE_TYPE("INVALID_DEVICE_TYPE", "유효하지 않은 디바이스 타입입니다."),
 
     // Authorization and Security Errors
     UNAUTHORIZED("UNAUTHORIZED", "인증이 필요합니다."),

@@ -16,7 +16,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 알림 설정 이벤트 핸들러
- * 캐시 무효화(동기)와 스케줄러 재등록(비동기)를 분리하여 처리
+ * 캐시 무효화(동기)와 감사·비즈니스 로깅(비동기)을 분리하여 처리
  */
 @Component
 @RequiredArgsConstructor
@@ -25,7 +25,6 @@ public class NotificationSettingsEventHandler {
 
     private final RedisTemplate<String, Object> redisTemplate;
     private final StructuredLogger structuredLogger;
-    private final NotificationSchedulerService notificationSchedulerService;
 
     /**
      * 알림 설정 변경 시 캐시 무효화 (동기 처리)
@@ -48,7 +47,7 @@ public class NotificationSettingsEventHandler {
     }
 
     /**
-     * 알림 설정 변경 시 스케줄러 재등록 및 후속 작업 (비동기)
+     * 알림 설정 변경 시 감사·비즈니스 로깅 (비동기)
      */
     @Async("eventExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -87,24 +86,6 @@ public class NotificationSettingsEventHandler {
                     .build();
 
             structuredLogger.business(businessEvent);
-
-            // 푸시 비활성화 시 예약된 알림 취소
-            if (event.isPushDisabled()) {
-                log.info("Push disabled for memberId: {} - Cancelling scheduled notifications",
-                        event.getMemberId());
-                notificationSchedulerService.cancelAllScheduledNotifications(event.getMemberId());
-            }
-
-            // 일기 알림 시간 변경 시 스케줄러 재등록
-            if (event.isDiaryReminderActive() && event.getDiaryReminderTime() != null) {
-                log.info("Diary reminder updated for memberId: {} at {}",
-                        event.getMemberId(), event.getDiaryReminderTime());
-                notificationSchedulerService.scheduleDiaryReminder(
-                        event.getMemberId(), event.getDiaryReminderTime());
-            } else if (!event.isDiaryReminderActive()) {
-                // 일기 알림 비활성화 시 스케줄 취소
-                notificationSchedulerService.cancelDiaryReminder(event.getMemberId());
-            }
 
             log.info("Completed async processing for NotificationSettingsUpdated: memberId={}",
                     event.getMemberId());

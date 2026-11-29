@@ -8,7 +8,6 @@ import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
-import com.Hamalog.repository.notification.FcmDeviceTokenRepository;
 import com.Hamalog.repository.notification.NotificationSettingsRepository;
 import com.Hamalog.repository.security.LoginHistoryRepository;
 import com.Hamalog.repository.security.RefreshTokenRepository;
@@ -44,8 +43,7 @@ public class MemberDataPurgeService {
     // 로그인 세션
     private final RefreshTokenRepository refreshTokenRepository;
     private final LoginHistoryRepository loginHistoryRepository;
-    // 알림·약관
-    private final FcmDeviceTokenRepository fcmDeviceTokenRepository;
+    // 알림 설정·약관
     private final NotificationSettingsRepository notificationSettingsRepository;
     private final MemberConsentRepository memberConsentRepository;
     // 하마씨
@@ -78,8 +76,7 @@ public class MemberDataPurgeService {
         refreshTokenRepository.deleteByMemberId(memberId);
         loginHistoryRepository.deleteByMemberId(memberId);
 
-        // 2. 알림 기기·알림 설정·약관 동의
-        fcmDeviceTokenRepository.deleteByMember_MemberId(memberId);
+        // 2. 알림 설정·약관 동의 (FCM 기기 토큰은 서버 푸시 제거로 테이블째 없음 — V18)
         notificationSettingsRepository.deleteByMember_MemberId(memberId);
         memberConsentRepository.deleteByMemberId(memberId);
 

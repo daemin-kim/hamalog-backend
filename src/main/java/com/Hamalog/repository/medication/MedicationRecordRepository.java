@@ -5,7 +5,6 @@ import com.Hamalog.dto.medication.projection.MedicationRecordProjection;
 import com.Hamalog.dto.medication.projection.ScheduleTakenCountProjection;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -118,18 +117,6 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "JOIN mr.medicationSchedule ms " +
            "WHERE ms.member.memberId = :memberId AND mr.isTakeMedication = true")
     long countTakenByMemberId(@Param("memberId") Long memberId);
-
-    // 회원별 기간 내 복용 완료 기록 수 조회
-    @Query("SELECT COUNT(mr) FROM MedicationRecord mr " +
-           "JOIN mr.medicationSchedule ms " +
-           "WHERE ms.member.memberId = :memberId " +
-           "AND mr.isTakeMedication = true " +
-           "AND mr.realTakeTime BETWEEN :startDateTime AND :endDateTime")
-    long countTakenByMemberIdAndDateRange(
-            @Param("memberId") Long memberId,
-            @Param("startDateTime") LocalDateTime startDateTime,
-            @Param("endDateTime") LocalDateTime endDateTime
-    );
 
     // 기간 내 복약 기록(먹음·안 먹음)이 있는 회차 날짜 (홈 캘린더·연속 기록일)
     @Query("SELECT DISTINCT mr.scheduledDate FROM MedicationRecord mr " +

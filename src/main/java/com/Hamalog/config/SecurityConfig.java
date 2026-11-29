@@ -212,7 +212,6 @@ public class SecurityConfig {
         config.addAllowedHeader("Accept");
         config.addAllowedHeader("X-Requested-With");
         config.addAllowedHeader("X-CSRF-TOKEN");  // CSRF 토큰 헤더 (SPA 필수)
-        config.addAllowedHeader("X-FCM-Token");   // FCM 토큰 비활성화 헤더
         config.addAllowedHeader("Idempotency-Key"); // 하마씨 아이템 구매 멱등 키
         config.addAllowedHeader("X-Client");      // 앱 식별 (로그인한 기기 이름, 예: hamalog-app/1.0 (iOS))
 

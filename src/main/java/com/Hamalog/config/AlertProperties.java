@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * 알림 설정 프로퍼티
- * 서버 에러 및 DLQ 알림의 Discord 웹훅 설정을 관리합니다.
+ * 서버 에러 알림의 Discord 웹훅 설정을 관리합니다.
  */
 @ConfigurationProperties(prefix = "hamalog.alert")
 public record AlertProperties(
@@ -17,7 +17,7 @@ public record AlertProperties(
      */
     public AlertProperties {
         if (discord == null) {
-            discord = new DiscordConfig(false, "", "", ErrorSeverity.HIGH);
+            discord = new DiscordConfig(false, "", ErrorSeverity.HIGH);
         }
         if (rateLimit == null) {
             rateLimit = new RateLimitConfig(10, 3600);
@@ -30,15 +30,11 @@ public record AlertProperties(
     public record DiscordConfig(
             boolean enabled,
             String errorWebhookUrl,
-            String dlqWebhookUrl,
             ErrorSeverity minSeverity
     ) {
         public DiscordConfig {
             if (errorWebhookUrl == null) {
                 errorWebhookUrl = "";
-            }
-            if (dlqWebhookUrl == null) {
-                dlqWebhookUrl = "";
             }
             if (minSeverity == null) {
                 minSeverity = ErrorSeverity.HIGH;
@@ -50,13 +46,6 @@ public record AlertProperties(
          */
         public boolean isErrorWebhookConfigured() {
             return enabled && errorWebhookUrl != null && !errorWebhookUrl.isBlank();
-        }
-
-        /**
-         * DLQ 웹훅 URL이 설정되었는지 확인
-         */
-        public boolean isDlqWebhookConfigured() {
-            return enabled && dlqWebhookUrl != null && !dlqWebhookUrl.isBlank();
         }
 
         /**

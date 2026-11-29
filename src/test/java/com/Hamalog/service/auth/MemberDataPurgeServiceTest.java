@@ -16,7 +16,6 @@ import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
-import com.Hamalog.repository.notification.FcmDeviceTokenRepository;
 import com.Hamalog.repository.notification.NotificationSettingsRepository;
 import com.Hamalog.repository.security.LoginHistoryRepository;
 import com.Hamalog.repository.security.RefreshTokenRepository;
@@ -43,7 +42,6 @@ class MemberDataPurgeServiceTest {
     @Mock private MemberRepository memberRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private LoginHistoryRepository loginHistoryRepository;
-    @Mock private FcmDeviceTokenRepository fcmDeviceTokenRepository;
     @Mock private NotificationSettingsRepository notificationSettingsRepository;
     @Mock private MemberConsentRepository memberConsentRepository;
     @Mock private HamaMemberDataService hamaMemberDataService;
@@ -89,7 +87,6 @@ class MemberDataPurgeServiceTest {
         order.verify(medicationScheduleRepository).deleteByMemberId(1L);
         order.verify(memberRepository).delete(member);
 
-        verify(fcmDeviceTokenRepository).deleteByMember_MemberId(1L);
         verify(notificationSettingsRepository).deleteByMember_MemberId(1L);
         verify(hamaMemberDataService).deleteAllByMemberId(1L);
         verify(sleepRecordRepository).deleteByMemberId(1L);

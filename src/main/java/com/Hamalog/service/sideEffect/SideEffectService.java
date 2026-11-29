@@ -1,8 +1,6 @@
 package com.Hamalog.service.sideEffect;
 
 import com.Hamalog.domain.activity.LogicalDateRange;
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffect;
@@ -63,7 +61,6 @@ public class SideEffectService {
     private final SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
-    private final DomainEventPublisher domainEventPublisher;
 
     /**
      * 증상 기록 생성
@@ -106,7 +103,6 @@ public class SideEffectService {
                 .build());
 
         List<SideEffectDetailResponse> details = new ArrayList<>();
-        List<SideEffectRecordCreated.SideEffectItem> eventItems = new ArrayList<>();
         for (SideEffectRecordRequest.SideEffectItem item : request.sideEffects()) {
             SideEffect sideEffect = sideEffectMap.get(item.sideEffectId());
             sideEffectSideEffectRecordRepository.save(SideEffectSideEffectRecord.builder()
@@ -117,19 +113,7 @@ public class SideEffectService {
                     .degree(item.degree())
                     .build());
             details.add(SideEffectDetailResponse.of(sideEffect, item.degree()));
-            eventItems.add(new SideEffectRecordCreated.SideEffectItem(
-                    sideEffect.getSideEffectId(), sideEffect.getName(), item.degree()));
         }
-
-        domainEventPublisher.publish(new SideEffectRecordCreated(
-                savedRecord.getSideEffectRecordId(),
-                member.getMemberId(),
-                member.getLoginId(),
-                linkedSchedule != null ? linkedSchedule.getMedicationScheduleId() : null,
-                createdAt,
-                eventItems
-        ));
-        log.debug("Published SideEffectRecordCreated event for record ID: {}", savedRecord.getSideEffectRecordId());
 
         return SideEffectRecordResponse.of(savedRecord, details);
     }

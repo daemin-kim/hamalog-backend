@@ -13,8 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.activity.LogicalDateRange;
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffect;
@@ -72,9 +70,6 @@ class SideEffectServiceTest {
     @Mock
     private MedicationScheduleRepository medicationScheduleRepository;
 
-    @Mock
-    private DomainEventPublisher domainEventPublisher;
-
     @InjectMocks
     private SideEffectService sideEffectService;
 
@@ -111,7 +106,7 @@ class SideEffectServiceTest {
     class CreateRecord {
 
         @Test
-        @DisplayName("성공: 토큰 회원·서버 시각으로 기록하고 항목·이벤트를 저장한다")
+        @DisplayName("성공: 토큰 회원·서버 시각으로 기록하고 항목을 저장한다")
         void success_withSystemSideEffects() {
             // given
             when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
@@ -135,11 +130,6 @@ class SideEffectServiceTest {
                     .containsExactly("HEADACHE", "NAUSEA");
             assertThat(response.sideEffects()).extracting(SideEffectRecordResponse.SideEffectDetailResponse::degree)
                     .containsExactly(3, 1);
-
-            ArgumentCaptor<SideEffectRecordCreated> eventCaptor = ArgumentCaptor.forClass(SideEffectRecordCreated.class);
-            verify(domainEventPublisher).publish(eventCaptor.capture());
-            assertThat(eventCaptor.getValue().getMemberId()).isEqualTo(MEMBER_ID);
-            assertThat(eventCaptor.getValue().getMaxDegree()).isEqualTo(3);
         }
 
         @Test

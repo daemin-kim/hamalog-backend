@@ -1,7 +1,5 @@
 package com.Hamalog.service.medication;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationRecordCreated;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationDose;
 import com.Hamalog.domain.medication.MedicationRecord;
@@ -61,7 +59,6 @@ public class MedicationDoseCommandService {
     private final MedicationDoseReader medicationDoseReader;
     private final MedicationDoseQueryService medicationDoseQueryService;
     private final DosePolicy dosePolicy;
-    private final DomainEventPublisher domainEventPublisher;
     private final MissionRewardService missionRewardService;
     private final MedicationScheduleGroupService medicationScheduleGroupService;
     private final Clock clock;
@@ -87,7 +84,7 @@ public class MedicationDoseCommandService {
 
         boolean taken = request.status() == DoseRecordRequest.Status.TAKEN;
         LocalDateTime takenAt = taken ? resolveTakenAt(request.takenAt(), now) : null;
-        MedicationRecord record = upsert(target, taken, takenAt, true);
+        MedicationRecord record = upsert(target, taken, takenAt);
 
         log.info("복용 회차 기록 - memberId: {}, scheduleId: {}, timeId: {}, date: {}, status: {}",
                 memberId, scheduleId, timeId, date, request.status());
@@ -135,7 +132,7 @@ public class MedicationDoseCommandService {
             LocalDateTime takenAt = request.usePlannedTime() && target.plannedAt().isBefore(now)
                     ? target.plannedAt()
                     : now;
-            upsert(target, true, takenAt, false);
+            upsert(target, true, takenAt);
         }
 
         log.info("복용 회차 일괄 기록 - memberId: {}, date: {}, count: {}, takenAt: {}",
@@ -207,7 +204,7 @@ public class MedicationDoseCommandService {
      * 낙관적 락 충돌(409)로 실패하지 않는다. 기록이 없던 회차를 정확히 동시에 처음 만들면 유니크 제약
      * (uk_medication_record_time_date) 으로 한쪽만 409 RESOURCE_CONFLICT 가 된다.
      */
-    private MedicationRecord upsert(DoseTarget target, boolean taken, LocalDateTime takenAt, boolean publishOnCreate) {
+    private MedicationRecord upsert(DoseTarget target, boolean taken, LocalDateTime takenAt) {
         Optional<MedicationRecord> existing = medicationRecordRepository
                 .findDoseRecordForUpdate(target.time().getMedicationTimeId(), target.date());
 
@@ -217,29 +214,8 @@ public class MedicationDoseCommandService {
             return record;
         }
 
-        MedicationRecord saved = medicationRecordRepository.save(new MedicationRecord(
+        return medicationRecordRepository.save(new MedicationRecord(
                 target.schedule(), target.time(), target.date(), taken, takenAt));
-
-        if (publishOnCreate) {
-            publishCreated(saved, target);
-        }
-        return saved;
-    }
-
-    /**
-     * 기존 POST /medication-record 와 같은 생성 이벤트 (통계 캐시 무효화, 부작용 기록 권유 알림 등)
-     */
-    private void publishCreated(MedicationRecord record, DoseTarget target) {
-        MedicationSchedule schedule = target.schedule();
-        domainEventPublisher.publish(new MedicationRecordCreated(
-                record.getMedicationRecordId(),
-                schedule.getMedicationScheduleId(),
-                target.time().getMedicationTimeId(),
-                schedule.getMember().getMemberId(),
-                schedule.getMember().getLoginId(),
-                record.getIsTakeMedication(),
-                record.getRealTakeTime()
-        ));
     }
 
     private record DoseTarget(

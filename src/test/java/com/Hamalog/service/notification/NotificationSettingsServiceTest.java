@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.notification.NotificationSettingsUpdated;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.notification.NotificationSettings;
 import com.Hamalog.dto.notification.request.NotificationSettingsUpdateRequest;
@@ -24,7 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -40,9 +37,6 @@ class NotificationSettingsServiceTest {
 
     @Mock
     private MemberRepository memberRepository;
-
-    @Mock
-    private DomainEventPublisher domainEventPublisher;
 
     @InjectMocks
     private NotificationSettingsService notificationSettingsService;
@@ -121,7 +115,6 @@ class NotificationSettingsServiceTest {
             assertThat(response.createdAt()).isNotNull();
             assertThat(response.updatedAt()).isNull();
             verify(notificationSettingsRepository).save(any(NotificationSettings.class));
-            verifyNoInteractions(domainEventPublisher);
         }
 
         @Test
@@ -231,31 +224,25 @@ class NotificationSettingsServiceTest {
         }
 
         @Test
-        @DisplayName("성공: 바뀐 설정 전체를 담아 NotificationSettingsUpdated 이벤트를 발행한다")
-        void success_publishesEvent() {
+        @DisplayName("성공: 보낸 항목만 바꾸고 나머지는 그대로 둔다")
+        void success_updatesOnlyGivenFields() {
             // given
             var request = new NotificationSettingsUpdateRequest(
                     null, null, true, true, LocalTime.of(21, 30), null, null, null, null);
 
             // when
-            notificationSettingsService.updateSettings(MEMBER_ID, request);
+            NotificationSettingsResponse response = notificationSettingsService.updateSettings(MEMBER_ID, request);
 
             // then
-            ArgumentCaptor<NotificationSettingsUpdated> captor = ArgumentCaptor.forClass(NotificationSettingsUpdated.class);
-            verify(domainEventPublisher).publish(captor.capture());
-            NotificationSettingsUpdated event = captor.getValue();
-            assertThat(event.getMemberId()).isEqualTo(MEMBER_ID);
-            assertThat(event.getMemberLoginId()).isEqualTo("user@example.com");
-            assertThat(event.getAggregateId()).isEqualTo("1");
-            assertThat(event.getDoseAlarmEnabled()).isTrue();
-            assertThat(event.getMedicationReminderEnabled()).isTrue();
-            assertThat(event.getShowMedicationName()).isTrue();
-            assertThat(event.getDiaryReminderEnabled()).isTrue();
-            assertThat(event.getDiaryReminderTime()).isEqualTo(LocalTime.of(21, 30));
-            assertThat(event.getSymptomReminderEnabled()).isFalse();
-            assertThat(event.getSymptomReminderTime()).isEqualTo(LocalTime.of(20, 0));
-            assertThat(event.getSleepReminderEnabled()).isFalse();
-            assertThat(event.getSleepReminderTime()).isEqualTo(LocalTime.of(9, 0));
+            assertThat(response.doseAlarmEnabled()).isTrue();
+            assertThat(response.medicationReminderEnabled()).isTrue();
+            assertThat(response.showMedicationName()).isTrue();
+            assertThat(response.diaryReminderEnabled()).isTrue();
+            assertThat(response.diaryReminderTime()).isEqualTo(LocalTime.of(21, 30));
+            assertThat(response.symptomReminderEnabled()).isFalse();
+            assertThat(response.symptomReminderTime()).isEqualTo(LocalTime.of(20, 0));
+            assertThat(response.sleepReminderEnabled()).isFalse();
+            assertThat(response.sleepReminderTime()).isEqualTo(LocalTime.of(9, 0));
         }
 
         @Test
@@ -289,7 +276,7 @@ class NotificationSettingsServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 설정도 회원도 없으면 MEMBER_NOT_FOUND, 이벤트 없음")
+        @DisplayName("실패: 설정도 회원도 없으면 MEMBER_NOT_FOUND")
         void fail_memberNotFound() {
             // given
             when(notificationSettingsRepository.findByMember_MemberId(MEMBER_ID)).thenReturn(Optional.empty());
@@ -299,7 +286,6 @@ class NotificationSettingsServiceTest {
             assertThatThrownBy(() -> notificationSettingsService.updateSettings(MEMBER_ID, emptyRequest()))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
-            verifyNoInteractions(domainEventPublisher);
         }
     }
 }

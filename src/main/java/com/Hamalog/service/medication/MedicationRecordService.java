@@ -1,7 +1,5 @@
 package com.Hamalog.service.medication;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationRecordCreated;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
@@ -38,7 +36,6 @@ public class MedicationRecordService {
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final MedicationTimeRepository medicationTimeRepository;
     private final MemberRepository memberRepository;
-    private final DomainEventPublisher domainEventPublisher;
     private final Clock clock;
 
     public List<MedicationRecord> getMedicationRecords(Long medicationScheduleId) {
@@ -75,24 +72,7 @@ public class MedicationRecordService {
             MedicationRecordCreateRequest medicationRecordCreateRequest
     ) {
         MedicationRecord medicationRecord = buildValidatedRecord(medicationRecordCreateRequest);
-        MedicationRecord savedRecord = medicationRecordRepository.save(medicationRecord);
-
-        MedicationSchedule medicationSchedule = medicationRecord.getMedicationSchedule();
-
-        // 도메인 이벤트 발행
-        MedicationRecordCreated event = new MedicationRecordCreated(
-                savedRecord.getMedicationRecordId(),
-                medicationSchedule.getMedicationScheduleId(),
-                medicationRecord.getMedicationTime().getMedicationTimeId(),
-                medicationSchedule.getMember().getMemberId(),
-                medicationSchedule.getMember().getLoginId(),
-                savedRecord.getIsTakeMedication(),
-                savedRecord.getRealTakeTime()
-        );
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationRecordCreated event for record ID: {}", savedRecord.getMedicationRecordId());
-
-        return savedRecord;
+        return medicationRecordRepository.save(medicationRecord);
     }
 
     @RequireResourceOwnership(

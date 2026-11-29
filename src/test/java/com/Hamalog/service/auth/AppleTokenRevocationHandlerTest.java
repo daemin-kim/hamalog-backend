@@ -45,7 +45,7 @@ class AppleTokenRevocationHandlerTest {
         given(memberRepository.findById(3L)).willReturn(Optional.of(member));
         given(appleAuthClient.revokeRefreshToken("apple-rt")).willReturn(true);
 
-        handler.revokeOnDeletionRequest(new MemberDeletedEvent(member.getLoginId(), null, 3L));
+        handler.revokeOnDeletionRequest(new MemberDeletedEvent(3L));
 
         assertThat(member.getAppleRefreshToken()).isNull();
     }
@@ -57,7 +57,7 @@ class AppleTokenRevocationHandlerTest {
         given(memberRepository.findById(3L)).willReturn(Optional.of(member));
         given(appleAuthClient.revokeRefreshToken(anyString())).willThrow(new IllegalStateException("apple down"));
 
-        assertThatCode(() -> handler.revokeOnDeletionRequest(new MemberDeletedEvent(member.getLoginId(), null, 3L)))
+        assertThatCode(() -> handler.revokeOnDeletionRequest(new MemberDeletedEvent(3L)))
                 .doesNotThrowAnyException();
         assertThat(member.getAppleRefreshToken()).isEqualTo("apple-rt");
     }
@@ -66,11 +66,11 @@ class AppleTokenRevocationHandlerTest {
     @DisplayName("보관한 토큰이 없거나(팀 키 미설정) Apple 회원이 아니면 호출하지 않는다")
     void skips() {
         given(memberRepository.findById(3L)).willReturn(Optional.of(appleMember(null)));
-        handler.revokeOnDeletionRequest(new MemberDeletedEvent("apple_x@oauth2.internal", null, 3L));
+        handler.revokeOnDeletionRequest(new MemberDeletedEvent(3L));
 
         Member emailMember = Member.builder().memberId(4L).loginId("a@b.com").nickName("하마").build();
         given(memberRepository.findById(4L)).willReturn(Optional.of(emailMember));
-        handler.revokeOnDeletionRequest(new MemberDeletedEvent("a@b.com", null, 4L));
+        handler.revokeOnDeletionRequest(new MemberDeletedEvent(4L));
 
         verifyNoInteractions(appleAuthClient);
         verify(memberRepository).findById(4L);

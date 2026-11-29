@@ -1,9 +1,5 @@
 package com.Hamalog.service.medication;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationScheduleCreated;
-import com.Hamalog.domain.events.medication.MedicationScheduleDeleted;
-import com.Hamalog.domain.events.medication.MedicationScheduleUpdated;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
@@ -36,7 +32,6 @@ public class MedicationScheduleService {
 
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
-    private final DomainEventPublisher domainEventPublisher;
     private final java.time.Clock clock;
     private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
@@ -132,27 +127,7 @@ public class MedicationScheduleService {
             medicationSchedule.updateImagePath(imagePath);
         }
 
-        MedicationSchedule savedSchedule = medicationScheduleRepository.save(medicationSchedule);
-        
-        // Publish domain event for decoupled business logic
-        MedicationScheduleCreated event = new MedicationScheduleCreated(
-                savedSchedule.getMedicationScheduleId(),
-                savedSchedule.getMember().getMemberId(),
-                savedSchedule.getMember().getLoginId(),
-                savedSchedule.getName(),
-                savedSchedule.getHospitalName(),
-                savedSchedule.getPrescriptionDate(),
-                savedSchedule.getMemo(),
-                savedSchedule.getStartOfAd(),
-                savedSchedule.getPrescriptionDays(),
-                savedSchedule.getPerDay(),
-                savedSchedule.getAlarmType()
-        );
-        
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationScheduleCreated event for schedule ID: {}", savedSchedule.getMedicationScheduleId());
-
-        return savedSchedule;
+        return medicationScheduleRepository.save(medicationSchedule);
     }
 
     @RequireResourceOwnership(
@@ -190,27 +165,7 @@ public class MedicationScheduleService {
                 medicationSchedule.alarmType()
         );
 
-        MedicationSchedule updatedSchedule = medicationScheduleRepository.save(existingMedicationSchedule);
-        
-        // Publish domain event for decoupled business logic
-        MedicationScheduleUpdated event = new MedicationScheduleUpdated(
-                updatedSchedule.getMedicationScheduleId(),
-                updatedSchedule.getMember().getMemberId(),
-                updatedSchedule.getMember().getLoginId(),
-                updatedSchedule.getName(),
-                updatedSchedule.getHospitalName(),
-                updatedSchedule.getPrescriptionDate(),
-                updatedSchedule.getMemo(),
-                updatedSchedule.getStartOfAd(),
-                updatedSchedule.getPrescriptionDays(),
-                updatedSchedule.getPerDay(),
-                updatedSchedule.getAlarmType()
-        );
-        
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationScheduleUpdated event for schedule ID: {}", updatedSchedule.getMedicationScheduleId());
-
-        return updatedSchedule;
+        return medicationScheduleRepository.save(existingMedicationSchedule);
     }
 
     /**
@@ -245,27 +200,10 @@ public class MedicationScheduleService {
         }
 
         MedicationSchedule medicationSchedule = getMedicationSchedule(medicationScheduleId);
-        
-        // Capture information before deletion for the event
-        Long scheduleId = medicationSchedule.getMedicationScheduleId();
-        Long memberId = medicationSchedule.getMember().getMemberId();
-        String memberLoginId = medicationSchedule.getMember().getLoginId();
-        String scheduleName = medicationSchedule.getName();
 
         // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
-        scheduleGroupLinkRepository.deleteByScheduleId(scheduleId);
+        scheduleGroupLinkRepository.deleteByScheduleId(medicationSchedule.getMedicationScheduleId());
         medicationScheduleRepository.delete(medicationSchedule);
-        
-        // Publish domain event for decoupled business logic
-        MedicationScheduleDeleted event = new MedicationScheduleDeleted(
-                scheduleId,
-                memberId,
-                memberLoginId,
-                scheduleName
-        );
-        
-        domainEventPublisher.publish(event);
-        log.debug("Published MedicationScheduleDeleted event for schedule ID: {}", scheduleId);
     }
 
     // ========== Private Validation Methods ==========

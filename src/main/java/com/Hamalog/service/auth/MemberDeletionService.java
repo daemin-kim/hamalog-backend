@@ -26,7 +26,6 @@ public class MemberDeletionService {
     private final MemberRepository memberRepository;
     private final AuthenticationService authenticationService;
     private final LoginSessionService loginSessionService;
-    private final MemberCacheService memberCacheService;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -60,19 +59,15 @@ public class MemberDeletionService {
         member.scheduleDeletion(now, 30);
 
         // 3-1. 모든 기기에서 로그아웃 (refresh token 폐기 + access token 즉시 차단)
-        loginSessionService.endAllSessions(member.getMemberId());
-
-        // 4. 캐시 무효화
         Long memberId = member.getMemberId();
-        memberCacheService.evictByLoginId(loginId, memberId);
-        memberCacheService.evictByMemberId(memberId);
+        loginSessionService.endAllSessions(memberId);
 
         log.info("[AUTH] Member deletion scheduled - loginId: {}, memberId: {}, dueAt: {}",
             SensitiveDataMasker.maskEmail(loginId),
             SensitiveDataMasker.maskUserId(memberId),
             member.getDeletionDueAt());
 
-        // 5. 이벤트 발행 (추가 후처리용)
-        eventPublisher.publishEvent(new MemberDeletedEvent(loginId, token, memberId));
+        // 4. 커밋 후 처리용 이벤트 (Apple 토큰 폐기 - AppleTokenRevocationHandler)
+        eventPublisher.publishEvent(new MemberDeletedEvent(memberId));
     }
 }

@@ -40,9 +40,6 @@ class MemberDeletionServiceTest {
     private LoginSessionService loginSessionService;
 
     @Mock
-    private MemberCacheService memberCacheService;
-
-    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
@@ -83,8 +80,6 @@ class MemberDeletionServiceTest {
 
             // then
             verify(authenticationService).blacklistToken(token);
-            verify(memberCacheService).evictByLoginId(loginId, testMember.getMemberId());
-            verify(memberCacheService).evictByMemberId(testMember.getMemberId());
             verify(memberRepository, never()).delete(testMember);
             verify(eventPublisher).publishEvent(any(MemberDeletedEvent.class));
             // 탈퇴를 접수하면 모든 기기에서 로그아웃
@@ -213,8 +208,8 @@ class MemberDeletionServiceTest {
     class EventPublishingTest {
 
         @Test
-        @DisplayName("회원 탈퇴 시 MemberDeletedEvent가 올바른 정보로 발행된다")
-        void deleteMember_EventPublishedWithCorrectInfo() {
+        @DisplayName("회원 탈퇴 시 MemberDeletedEvent가 회원 ID만 담아 발행된다")
+        void deleteMember_EventPublishedWithMemberIdOnly() {
             // given
             String loginId = "test@example.com";
             String token = "valid-jwt-token";
@@ -230,14 +225,14 @@ class MemberDeletionServiceTest {
             verify(eventPublisher).publishEvent(eventCaptor.capture());
 
             MemberDeletedEvent event = eventCaptor.getValue();
-            assertThat(event.getLoginId()).isEqualTo(loginId);
-            assertThat(event.getToken()).isEqualTo(token);
             assertThat(event.getMemberId()).isEqualTo(testMember.getMemberId());
+            // 이벤트에는 토큰·로그인 ID 를 싣지 않는다 (예전에는 이벤트 저장소에 액세스 토큰이 남았다)
+            assertThat(event.toString()).doesNotContain(token).doesNotContain(loginId);
         }
 
         @Test
-        @DisplayName("회원 탈퇴 시 null 토큰도 이벤트에 포함된다")
-        void deleteMember_NullTokenIncludedInEvent() {
+        @DisplayName("토큰이 없어도 탈퇴 이벤트는 발행된다")
+        void deleteMember_EventPublishedWithoutToken() {
             // given
             String loginId = "test@example.com";
             String token = null;
@@ -252,8 +247,7 @@ class MemberDeletionServiceTest {
             ArgumentCaptor<MemberDeletedEvent> eventCaptor = ArgumentCaptor.forClass(MemberDeletedEvent.class);
             verify(eventPublisher).publishEvent(eventCaptor.capture());
 
-            MemberDeletedEvent event = eventCaptor.getValue();
-            assertThat(event.getToken()).isNull();
+            assertThat(eventCaptor.getValue().getMemberId()).isEqualTo(testMember.getMemberId());
         }
     }
 }

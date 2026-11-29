@@ -6,10 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.lenient;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationScheduleCreated;
-import com.Hamalog.domain.events.medication.MedicationScheduleDeleted;
-import com.Hamalog.domain.events.medication.MedicationScheduleUpdated;
 import com.Hamalog.domain.medication.AlarmType;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
@@ -27,7 +23,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -45,9 +40,6 @@ class MedicationScheduleServiceTest {
     @Mock
     private MedicationScheduleRepository medicationScheduleRepository;
     
-    @Mock
-    private DomainEventPublisher domainEventPublisher;
-
     @Mock
     private com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
@@ -177,7 +169,7 @@ class MedicationScheduleServiceTest {
 
     @Test
     @DisplayName("Should create medication schedule successfully")
-    void createMedicationSchedule_WithValidRequest_ShouldCreateAndPublishEvent() {
+    void createMedicationSchedule_WithValidRequest_ShouldCreate() {
         // given
         when(memberRepository.findById(createRequest.memberId())).thenReturn(Optional.of(mockMember));
         when(medicationScheduleRepository.save(any(MedicationSchedule.class))).thenReturn(mockSchedule);
@@ -189,16 +181,6 @@ class MedicationScheduleServiceTest {
         assertThat(result).isEqualTo(mockSchedule);
         verify(memberRepository).findById(createRequest.memberId());
         verify(medicationScheduleRepository).save(any(MedicationSchedule.class));
-        
-        // Verify domain event publishing
-        ArgumentCaptor<MedicationScheduleCreated> eventCaptor = ArgumentCaptor.forClass(MedicationScheduleCreated.class);
-        verify(domainEventPublisher).publish(eventCaptor.capture());
-        
-        MedicationScheduleCreated publishedEvent = eventCaptor.getValue();
-        assertThat(publishedEvent.getMedicationScheduleId()).isEqualTo(mockSchedule.getMedicationScheduleId());
-        assertThat(publishedEvent.getMemberId()).isEqualTo(mockMember.getMemberId());
-        assertThat(publishedEvent.getMemberLoginId()).isEqualTo(mockMember.getLoginId());
-        assertThat(publishedEvent.getName()).isEqualTo(mockSchedule.getName());
     }
 
     @Test
@@ -213,12 +195,11 @@ class MedicationScheduleServiceTest {
         
         verify(memberRepository).findById(createRequest.memberId());
         verify(medicationScheduleRepository, never()).save(any());
-        verify(domainEventPublisher, never()).publish(any());
     }
 
     @Test
     @DisplayName("Should update medication schedule successfully")
-    void updateMedicationSchedule_WithValidRequest_ShouldUpdateAndPublishEvent() {
+    void updateMedicationSchedule_WithValidRequest_ShouldUpdate() {
         // given
         Long scheduleId = 1L;
         when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
@@ -241,16 +222,6 @@ class MedicationScheduleServiceTest {
                 updateRequest.alarmType()
         );
         verify(medicationScheduleRepository).save(mockSchedule);
-        
-        // Verify domain event publishing
-        ArgumentCaptor<MedicationScheduleUpdated> eventCaptor = ArgumentCaptor.forClass(MedicationScheduleUpdated.class);
-        verify(domainEventPublisher).publish(eventCaptor.capture());
-        
-        MedicationScheduleUpdated publishedEvent = eventCaptor.getValue();
-        assertThat(publishedEvent.getMedicationScheduleId()).isEqualTo(mockSchedule.getMedicationScheduleId());
-        assertThat(publishedEvent.getMemberId()).isEqualTo(mockMember.getMemberId());
-        assertThat(publishedEvent.getMemberLoginId()).isEqualTo(mockMember.getLoginId());
-        assertThat(publishedEvent.getName()).isEqualTo(mockSchedule.getName());
     }
 
     @Test
@@ -266,12 +237,11 @@ class MedicationScheduleServiceTest {
         
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository, never()).save(any());
-        verify(domainEventPublisher, never()).publish(any());
     }
 
     @Test
     @DisplayName("Should delete medication schedule successfully")
-    void deleteMedicationSchedule_WithValidId_ShouldDeleteAndPublishEvent() {
+    void deleteMedicationSchedule_WithValidId_ShouldDelete() {
         // given
         Long scheduleId = 1L;
         when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
@@ -282,16 +252,6 @@ class MedicationScheduleServiceTest {
         // then
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository).delete(mockSchedule);
-        
-        // Verify domain event publishing
-        ArgumentCaptor<MedicationScheduleDeleted> eventCaptor = ArgumentCaptor.forClass(MedicationScheduleDeleted.class);
-        verify(domainEventPublisher).publish(eventCaptor.capture());
-        
-        MedicationScheduleDeleted publishedEvent = eventCaptor.getValue();
-        assertThat(publishedEvent.getMedicationScheduleId()).isEqualTo(mockSchedule.getMedicationScheduleId());
-        assertThat(publishedEvent.getMemberId()).isEqualTo(mockMember.getMemberId());
-        assertThat(publishedEvent.getMemberLoginId()).isEqualTo(mockMember.getLoginId());
-        assertThat(publishedEvent.getName()).isEqualTo(mockSchedule.getName());
     }
 
     @Test
@@ -307,6 +267,5 @@ class MedicationScheduleServiceTest {
         
         verify(medicationScheduleRepository).findById(scheduleId);
         verify(medicationScheduleRepository, never()).delete(any());
-        verify(domainEventPublisher, never()).publish(any());
     }
 }

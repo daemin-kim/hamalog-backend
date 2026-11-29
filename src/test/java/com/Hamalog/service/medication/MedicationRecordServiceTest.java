@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
@@ -54,9 +53,6 @@ class MedicationRecordServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
-    @Mock
-    private DomainEventPublisher domainEventPublisher;
-
     private MedicationRecordService medicationRecordService;
 
     // 고정 시각: 2026-11-29 12:00 (Asia/Seoul)
@@ -78,7 +74,6 @@ class MedicationRecordServiceTest {
                 medicationScheduleRepository,
                 medicationTimeRepository,
                 memberRepository,
-                domainEventPublisher,
                 FIXED_CLOCK
         );
 
@@ -153,9 +148,6 @@ class MedicationRecordServiceTest {
         // Mock the relationship between MedicationTime and MedicationSchedule
         when(mockTime.getMedicationSchedule()).thenReturn(mockSchedule);
         when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getMemberId()).thenReturn(1L);
-        when(mockMember.getLoginId()).thenReturn("testUser");
 
         when(medicationRecordRepository.save(any(MedicationRecord.class))).thenReturn(mockRecord);
 

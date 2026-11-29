@@ -1,34 +1,26 @@
 package com.Hamalog.domain.events.member;
 
-import com.Hamalog.domain.events.DomainEvent;
-import lombok.Getter;
-
 /**
- * 회원 삭제 완료 이벤트
- * DB 트랜잭션 완료 후 후속 작업(Redis 토큰 블랙리스트 등)을 비동기로 처리하기 위한 이벤트
+ * 회원 탈퇴 접수 이벤트
+ *
+ * <p>탈퇴를 접수한 트랜잭션이 커밋된 뒤 할 일(Apple 토큰 폐기 - {@code AppleTokenRevocationHandler})을 위해
+ * {@code MemberDeletionService} 가 Spring 이벤트로 발행한다. 저장하지 않으며, 토큰·로그인 ID 같은 개인정보는 싣지 않는다.
+ * (액세스 토큰 차단·세션 종료는 {@code MemberDeletionService} 가 트랜잭션 안에서 바로 한다)
  */
-@Getter
-public class MemberDeletedEvent extends DomainEvent {
-    
-    private final String loginId;
-    private final String token;
+public final class MemberDeletedEvent {
+
     private final Long memberId;
-    
-    public MemberDeletedEvent(String loginId, String token, Long memberId) {
-        super();
-        this.loginId = loginId;
-        this.token = token;
+
+    public MemberDeletedEvent(Long memberId) {
         this.memberId = memberId;
     }
-    
-    @Override
-    public String getAggregateId() {
-        return loginId;
+
+    public Long getMemberId() {
+        return memberId;
     }
-    
+
     @Override
     public String toString() {
-        return String.format("MemberDeletedEvent{loginId='%s', memberId=%d, occurredOn=%s}", 
-                           loginId, memberId, getOccurredOn());
+        return "MemberDeletedEvent{memberId=" + memberId + "}";
     }
 }

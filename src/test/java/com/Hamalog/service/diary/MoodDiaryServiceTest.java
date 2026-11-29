@@ -9,7 +9,6 @@ import static org.mockito.Mockito.*;
 import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodDiary;
 import com.Hamalog.domain.diary.MoodType;
-import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.diary.request.MoodDiaryCreateRequest;
@@ -50,9 +49,6 @@ class MoodDiaryServiceTest {
 
     @Mock
     private MemberRepository memberRepository;
-
-    @Mock
-    private DomainEventPublisher domainEventPublisher;
 
     @Mock
     private MissionRewardService missionRewardService;
@@ -107,6 +103,8 @@ class MoodDiaryServiceTest {
 
         verify(moodDiaryRepository).save(any(MoodDiary.class));
         verify(missionRewardService).rewardMoodRecorded(1L, request.diaryDate());
+        // 중복 확인 한 번만 (예전에는 연속 작성일을 세느라 지난 날짜마다 최대 365번 더 조회했다)
+        verify(moodDiaryRepository, times(1)).existsByMemberAndDiaryDate(any(), any());
     }
 
     @Test

@@ -1,7 +1,5 @@
 package com.Hamalog.service.notification;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.notification.NotificationSettingsUpdated;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.notification.NotificationSettings;
 import com.Hamalog.dto.notification.request.NotificationSettingsUpdateRequest;
@@ -30,7 +28,6 @@ public class NotificationSettingsService {
 
     private final NotificationSettingsRepository notificationSettingsRepository;
     private final MemberRepository memberRepository;
-    private final DomainEventPublisher domainEventPublisher;
 
     /**
      * 알림 설정 조회
@@ -69,11 +66,6 @@ public class NotificationSettingsService {
         // 3. 저장
         NotificationSettings saved = notificationSettingsRepository.save(settings);
         log.info("알림 설정 업데이트 완료: memberId={}", memberId);
-
-        // 4. 도메인 이벤트 발행 (이벤트 저장소·감사 로그)
-        Member member = saved.getMember();
-        domainEventPublisher.publish(new NotificationSettingsUpdated(saved, memberId, member.getLoginId()));
-        log.debug("Published NotificationSettingsUpdated event for memberId: {}", memberId);
 
         return NotificationSettingsResponse.from(saved);
     }

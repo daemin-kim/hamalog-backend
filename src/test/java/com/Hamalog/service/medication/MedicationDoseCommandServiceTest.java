@@ -16,8 +16,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.Hamalog.domain.events.DomainEventPublisher;
-import com.Hamalog.domain.events.medication.MedicationRecordCreated;
 import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.DoseStatus;
@@ -69,9 +67,6 @@ class MedicationDoseCommandServiceTest {
     private MedicationDoseQueryService medicationDoseQueryService;
 
     @Mock
-    private DomainEventPublisher domainEventPublisher;
-
-    @Mock
     private MissionRewardService missionRewardService;
 
     @Mock
@@ -96,7 +91,6 @@ class MedicationDoseCommandServiceTest {
                 reader,
                 medicationDoseQueryService,
                 DosePolicy.defaultPolicy(),
-                domainEventPublisher,
                 missionRewardService,
                 medicationScheduleGroupService,
                 clockAt(NOW)
@@ -119,7 +113,7 @@ class MedicationDoseCommandServiceTest {
     class RecordDose {
 
         @Test
-        @DisplayName("성공: 기록이 없으면 생성하고 takenAt 생략 시 현재 시각, 생성 이벤트 발행")
+        @DisplayName("성공: 기록이 없으면 생성하고 takenAt 생략 시 현재 시각")
         void success_createWithNow() {
             // given
             when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
@@ -134,7 +128,6 @@ class MedicationDoseCommandServiceTest {
             assertThat(saved.getValue().getScheduledDate()).isEqualTo(TODAY);
             assertThat(saved.getValue().getIsTakeMedication()).isTrue();
             assertThat(saved.getValue().getRealTakeTime()).isEqualTo(NOW);
-            verify(domainEventPublisher).publish(any(MedicationRecordCreated.class));
 
             // 09:00 예정, 12:00 복용 → +2h 초과라 TAKEN_LATE
             assertThat(response.status()).isEqualTo(DoseStatus.TAKEN_LATE);
@@ -144,7 +137,7 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("성공: 같은 회차를 다시 기록하면 새로 만들지 않고 덮어쓴다 (이벤트 없음)")
+        @DisplayName("성공: 같은 회차를 다시 기록하면 새로 만들지 않고 덮어쓴다")
         void success_updateExisting() {
             // given
             MedicationRecord existing = record(503L, schedule, morning, TODAY, false, null);
@@ -156,7 +149,6 @@ class MedicationDoseCommandServiceTest {
 
             // then
             verify(medicationRecordRepository, never()).save(any());
-            verify(domainEventPublisher, never()).publish(any());
             assertThat(existing.getIsTakeMedication()).isTrue();
             assertThat(existing.getRealTakeTime()).isEqualTo(TODAY.atTime(9, 10));
             assertThat(response.recordId()).isEqualTo(503L);
@@ -221,7 +213,7 @@ class MedicationDoseCommandServiceTest {
                     medicationScheduleRepository, medicationRecordRepository,
                     new MedicationDoseReader(medicationScheduleRepository, medicationRecordRepository,
                             DosePolicy.defaultPolicy()),
-                    medicationDoseQueryService, DosePolicy.defaultPolicy(), domainEventPublisher,
+                    medicationDoseQueryService, DosePolicy.defaultPolicy(),
                     missionRewardService, medicationScheduleGroupService, clockAt(TODAY.plusDays(1).atTime(1, 30)));
             when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY))
                     .thenReturn(Optional.empty());
@@ -412,7 +404,6 @@ class MedicationDoseCommandServiceTest {
             assertThat(saved.getAllValues()).extracting(MedicationRecord::getRealTakeTime)
                     .containsExactly(TODAY.atTime(9, 0), NOW);
             assertThat(saved.getAllValues()).allMatch(MedicationRecord::isTaken);
-            verify(domainEventPublisher, never()).publish(any());
             assertThat(response.date()).isEqualTo(TODAY);
             assertThat(response.rewards()).isEmpty();
         }

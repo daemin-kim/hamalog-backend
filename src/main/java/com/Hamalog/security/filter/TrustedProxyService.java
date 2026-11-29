@@ -15,16 +15,39 @@ import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+/**
+ * 신뢰 프록시를 거친 요청의 실제 클라이언트 IP.
+ *
+ * <ul>
+ *   <li>직접 연결한 쪽(remoteAddr)이 신뢰 프록시가 아니면 그 주소를 쓴다 (헤더는 클라이언트가 마음대로 넣을 수 있다).</li>
+ *   <li>X-Forwarded-For 는 <b>오른쪽부터</b> 신뢰 프록시를 건너뛰고 처음 나오는 주소를 쓴다. 각 프록시는 받은 연결의 주소를
+ *       오른쪽에 덧붙이므로, 왼쪽 값은 클라이언트가 보낸 위조 값일 수 있다 (예전에는 맨 왼쪽을 써서 레이트 리밋 키·로그인 기록
+ *       IP 를 위조할 수 있었다).</li>
+ *   <li>{@code hamalog.security.trust-cf-connecting-ip=true} 면 신뢰 프록시가 넘긴 CF-Connecting-IP(Cloudflare 가 덮어쓰는
+ *       헤더)를 먼저 쓴다. 모든 요청이 Cloudflare 를 거치는 배포(운영: Cloudflare Tunnel)에서만 켠다.</li>
+ *   <li>그 밖의 대체 헤더는 X-Real-IP 만 본다 (X-Client-IP 등은 프록시가 지우지 않으면 클라이언트 값 그대로라 쓰지 않는다).</li>
+ * </ul>
+ */
 @Slf4j
 @Component
 public class TrustedProxyService {
 
+    static final String CF_CONNECTING_IP = "CF-Connecting-IP";
+
     private final List<IpAddressMatcher> trustedProxyMatchers;
     private final List<String> trustedProxyCidrs;
+    private final boolean trustCfConnectingIp;
 
+    public TrustedProxyService(String trustedProxiesProperty) {
+        this(trustedProxiesProperty, false);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public TrustedProxyService(
-            @Value("${hamalog.security.trusted-proxies:127.0.0.1/32,::1/128}") String trustedProxiesProperty
+            @Value("${hamalog.security.trusted-proxies:127.0.0.1/32,::1/128}") String trustedProxiesProperty,
+            @Value("${hamalog.security.trust-cf-connecting-ip:false}") boolean trustCfConnectingIp
     ) {
+        this.trustCfConnectingIp = trustCfConnectingIp;
         this.trustedProxyCidrs = parseProperty(trustedProxiesProperty);
         this.trustedProxyMatchers = trustedProxyCidrs.stream()
                 .map(this::createMatcher)
@@ -39,17 +62,29 @@ public class TrustedProxyService {
         return trustedProxyMatchers.stream().anyMatch(matcher -> matcher.matches(remoteAddress));
     }
 
+    /**
+     * X-Forwarded-For 에서 오른쪽부터 신뢰 프록시가 아닌 첫 주소. 그 전에 IP 가 아닌 값을 만나면 empty
+     * (그 왼쪽은 믿을 수 없다). 모두 신뢰 프록시면 맨 왼쪽.
+     */
     public Optional<String> extractClientIp(String xForwardedForHeader) {
         if (!StringUtils.hasText(xForwardedForHeader)) {
             return Optional.empty();
         }
 
-        return Stream.of(xForwardedForHeader.split(","))
+        List<String> hops = Stream.of(xForwardedForHeader.split(","))
                 .map(String::trim)
                 .filter(StringUtils::hasText)
-                .filter(candidate -> !"unknown".equalsIgnoreCase(candidate))
-                .filter(this::isValidIpLiteral)
-                .findFirst();
+                .toList();
+        for (int i = hops.size() - 1; i >= 0; i--) {
+            String hop = hops.get(i);
+            if ("unknown".equalsIgnoreCase(hop) || !isValidIpLiteral(hop)) {
+                return Optional.empty();
+            }
+            if (!isTrustedProxy(hop)) {
+                return Optional.of(hop);
+            }
+        }
+        return hops.isEmpty() ? Optional.empty() : Optional.of(hops.get(0));
     }
 
     public Optional<String> extractSingleIp(String headerValue) {
@@ -75,13 +110,14 @@ public class TrustedProxyService {
             return Optional.ofNullable(remoteAddr);
         }
 
+        if (trustCfConnectingIp) {
+            Optional<String> cloudflareClient = extractSingleIp(request.getHeader(CF_CONNECTING_IP));
+            if (cloudflareClient.isPresent()) {
+                return cloudflareClient;
+            }
+        }
         return extractClientIp(request.getHeader("X-Forwarded-For"))
                 .or(() -> extractSingleIp(request.getHeader("X-Real-IP")))
-                .or(() -> extractSingleIp(request.getHeader("X-Client-IP")))
-                .or(() -> extractSingleIp(request.getHeader("Proxy-Client-IP")))
-                .or(() -> extractSingleIp(request.getHeader("WL-Proxy-Client-IP")))
-                .or(() -> extractSingleIp(request.getHeader("X-Cluster-Client-IP")))
-                .or(() -> extractSingleIp(request.getHeader("X-Original-Forwarded-For")))
                 .or(() -> Optional.ofNullable(remoteAddr));
     }
 
@@ -107,7 +143,7 @@ public class TrustedProxyService {
 
     private boolean isValidIpLiteral(String candidate) {
         // Reject anything that contains non-IP characters to avoid DNS lookups
-        if (!candidate.matches("^[0-9a-fA-F:.,]+$")) {
+        if (!candidate.matches("^[0-9a-fA-F:.]+$")) {
             return false;
         }
         try {

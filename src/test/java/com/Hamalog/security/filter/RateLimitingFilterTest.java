@@ -31,8 +31,6 @@ class RateLimitingFilterTest {
     @Mock
     private RateLimitingService rateLimitingService;
 
-    @Mock
-    private ObjectMapper objectMapper;
 
     @Mock
     private TrustedProxyService trustedProxyService;
@@ -90,7 +88,6 @@ class RateLimitingFilterTest {
         when(request.getRequestURI()).thenReturn("/auth/login");
         when(response.getWriter()).thenReturn(printWriter);
         when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
-        when(objectMapper.writeValueAsString(any())).thenReturn("{\"error\":\"Too Many Requests\"}");
 
         // when
         rateLimitingFilter.doFilterInternal(request, response, filterChain);
@@ -99,7 +96,7 @@ class RateLimitingFilterTest {
         verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         verify(response).setContentType(MediaType.APPLICATION_JSON_VALUE);
         verify(response).setCharacterEncoding("UTF-8");
-        verify(printWriter).write("{\"error\":\"Too Many Requests\"}");
+        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"code\":\"TOO_MANY_REQUESTS\""));
         verify(filterChain, never()).doFilter(request, response);
     }
 
@@ -111,7 +108,6 @@ class RateLimitingFilterTest {
         when(request.getRequestURI()).thenReturn(uri);
         when(response.getWriter()).thenReturn(printWriter);
         when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
-        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
         // when
         rateLimitingFilter.doFilterInternal(request, response, filterChain);
@@ -152,7 +148,6 @@ class RateLimitingFilterTest {
         when(request.getRequestURI()).thenReturn("/medication-schedule/create");
         when(response.getWriter()).thenReturn(printWriter);
         when(rateLimitingService.tryConsumeApiRequest(anyString())).thenReturn(false);
-        when(objectMapper.writeValueAsString(any())).thenReturn("{\"error\":\"Too Many Requests\"}");
 
         // when
         rateLimitingFilter.doFilterInternal(request, response, filterChain);
@@ -160,7 +155,7 @@ class RateLimitingFilterTest {
         // then
         verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         verify(response).setContentType(MediaType.APPLICATION_JSON_VALUE);
-        verify(printWriter).write("{\"error\":\"Too Many Requests\"}");
+        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"code\":\"TOO_MANY_REQUESTS\""));
         verify(filterChain, never()).doFilter(request, response);
     }
 
@@ -422,16 +417,13 @@ class RateLimitingFilterTest {
         when(request.getRequestURI()).thenReturn("/auth/login");
         when(response.getWriter()).thenReturn(printWriter);
         when(rateLimitingService.tryConsumeAuthRequest(anyString())).thenReturn(false);
-        
-        String expectedJsonResponse = "{\"error\":\"Too Many Requests\",\"message\":\"인증 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.\"}";
-        when(objectMapper.writeValueAsString(any())).thenReturn(expectedJsonResponse);
 
         // when
         rateLimitingFilter.doFilterInternal(request, response, filterChain);
 
         // then
         verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(printWriter).write(expectedJsonResponse);
+        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("인증 요청이 너무 많아요"));
         verify(filterChain, never()).doFilter(request, response);
     }
 
@@ -442,16 +434,13 @@ class RateLimitingFilterTest {
         when(request.getRequestURI()).thenReturn("/medication-record/list");
         when(response.getWriter()).thenReturn(printWriter);
         when(rateLimitingService.tryConsumeApiRequest(anyString())).thenReturn(false);
-        
-        String expectedJsonResponse = "{\"error\":\"Too Many Requests\",\"message\":\"요청이 너무 많습니다. 잠시 후 다시 시도해주세요.\"}";
-        when(objectMapper.writeValueAsString(any())).thenReturn(expectedJsonResponse);
 
         // when
         rateLimitingFilter.doFilterInternal(request, response, filterChain);
 
         // then
         verify(response).setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        verify(printWriter).write(expectedJsonResponse);
+        verify(printWriter).write(org.mockito.ArgumentMatchers.contains("\"message\":\"요청이 너무 많아요"));
         verify(filterChain, never()).doFilter(request, response);
     }
 }

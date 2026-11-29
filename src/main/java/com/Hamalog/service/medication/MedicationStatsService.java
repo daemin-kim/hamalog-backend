@@ -8,11 +8,14 @@ import com.Hamalog.dto.medication.response.MedicationAdherenceResponse;
 import com.Hamalog.dto.medication.response.MedicationAdherenceResponse.DailyAdherenceStat;
 import com.Hamalog.dto.medication.response.MedicationSummaryResponse;
 import com.Hamalog.dto.medication.response.MedicationSummaryResponse.ScheduleSummary;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -37,16 +40,25 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class MedicationStatsService {
 
+    /** 이행률 조회 최대 기간 (양 끝 포함). 날짜마다 통계 객체를 만들므로 범위를 묶는다 (수면·증상 목록과 같은 366일) */
+    public static final int MAX_ADHERENCE_DAYS = 366;
+
+    /** 스케줄별 누적 통계를 계산할 최대 과거 기간 (오늘 포함). 오래전에 시작한 스케줄도 이 기간만 펼친다 */
+    public static final int MAX_SUMMARY_DAYS = 366;
+
     private final MemberRepository memberRepository;
     private final MedicationDoseReader medicationDoseReader;
     private final Clock clock;
 
     /**
      * 기간별 복약 이행률 조회
+     *
+     * @throws CustomException INVALID_QUERY_RANGE(400) - startDate > endDate 이거나 {@value #MAX_ADHERENCE_DAYS}일 초과
      */
     public MedicationAdherenceResponse getAdherence(Long memberId, LocalDate startDate, LocalDate endDate) {
         log.info("복약 이행률 조회 - memberId: {}, period: {} ~ {}", memberId, startDate, endDate);
 
+        validateRange(startDate, endDate);
         validateMemberExists(memberId);
 
         LocalDateTime now = LocalDateTime.now(clock);
@@ -97,11 +109,14 @@ public class MedicationStatsService {
                 .sorted(Comparator.comparing(MedicationSchedule::getMedicationScheduleId))
                 .toList();
 
-        // 스케줄별 누적 통계까지 한 번에 계산하도록 가장 이른 복약 시작일부터 오늘까지 회차를 펼친다
+        // 스케줄별 누적 통계까지 한 번에 계산하도록 가장 이른 복약 시작일부터 오늘까지 회차를 펼친다.
+        // 시작일은 사용자가 정하므로(아주 먼 과거도 가능) 최근 MAX_SUMMARY_DAYS 일로 묶는다
+        LocalDate oldestAllowed = today.minusDays(MAX_SUMMARY_DAYS - 1L);
         LocalDate earliestStart = schedules.stream()
                 .map(MedicationSchedule::getStartOfAd)
                 .min(Comparator.naturalOrder())
-                .orElse(today);
+                .filter(start -> start.isAfter(oldestAllowed))
+                .orElse(schedules.isEmpty() ? today : oldestAllowed);
         List<MedicationDose> doses = medicationDoseReader.readDoses(memberId, schedules, earliestStart, today, now);
 
         DoseTally todayTally = tally(doses, dose -> dose.date().equals(today));
@@ -141,6 +156,13 @@ public class MedicationStatsService {
 
     private DoseTally tally(List<MedicationDose> doses, Predicate<MedicationDose> filter) {
         return DoseTally.of(doses.stream().filter(filter).toList());
+    }
+
+    private static void validateRange(LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)
+                || ChronoUnit.DAYS.between(startDate, endDate) + 1 > MAX_ADHERENCE_DAYS) {
+            throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+        }
     }
 
     private void validateMemberExists(Long memberId) {

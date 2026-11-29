@@ -6,11 +6,14 @@ import com.Hamalog.dto.diary.response.MoodDiaryCalendarResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryCalendarResponse.CalendarDayRecord;
 import com.Hamalog.dto.diary.response.MoodDiaryStatsResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryStatsResponse.DailyMoodRecord;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.diary.MoodDiaryRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -27,15 +30,27 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class MoodDiaryStatsService {
 
+    /** 통계 조회 최대 기간 (양 끝 포함, 다른 기간 조회와 같은 366일) */
+    public static final int MAX_STATS_DAYS = 366;
+    /** 캘린더로 조회할 수 있는 연도 범위 */
+    static final int MIN_CALENDAR_YEAR = 1900;
+    static final int MAX_CALENDAR_YEAR = 2999;
+
     private final MoodDiaryRepository moodDiaryRepository;
     private final MemberRepository memberRepository;
 
     /**
      * 기간별 마음 일기 통계 조회
+     *
+     * @throws CustomException INVALID_QUERY_RANGE(400) - startDate > endDate 이거나 {@value #MAX_STATS_DAYS}일 초과
      */
     public MoodDiaryStatsResponse getStats(Long memberId, LocalDate startDate, LocalDate endDate) {
         log.info("마음 일기 통계 조회 - memberId: {}, period: {} ~ {}", memberId, startDate, endDate);
 
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)
+                || ChronoUnit.DAYS.between(startDate, endDate) + 1 > MAX_STATS_DAYS) {
+            throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+        }
         validateMemberExists(memberId);
 
         // 기간 내 일기 조회
@@ -73,10 +88,15 @@ public class MoodDiaryStatsService {
 
     /**
      * 월별 캘린더 조회
+     *
+     * @throws CustomException INVALID_QUERY_RANGE(400) - month 가 1~12 가 아니거나 year 가 1900~2999 밖 (예전엔 500)
      */
     public MoodDiaryCalendarResponse getCalendar(Long memberId, int year, int month) {
         log.info("마음 일기 캘린더 조회 - memberId: {}, year: {}, month: {}", memberId, year, month);
 
+        if (month < 1 || month > 12 || year < MIN_CALENDAR_YEAR || year > MAX_CALENDAR_YEAR) {
+            throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+        }
         validateMemberExists(memberId);
 
         YearMonth yearMonth = YearMonth.of(year, month);

@@ -166,6 +166,18 @@ class MedicationStatsServiceTest {
         }
 
         @Test
+        @DisplayName("실패: 시작일 > 종료일, 366일 초과는 INVALID_QUERY_RANGE (회원 조회 전에 거절)")
+        void fail_invalidRange() {
+            assertThatThrownBy(() -> medicationStatsService.getAdherence(MEMBER_ID, TODAY, TODAY.minusDays(1)))
+                    .hasFieldOrPropertyWithValue("errorCode", com.Hamalog.exception.ErrorCode.INVALID_QUERY_RANGE);
+            assertThatThrownBy(() -> medicationStatsService.getAdherence(MEMBER_ID, TODAY.minusDays(366), TODAY))
+                    .hasFieldOrPropertyWithValue("errorCode", com.Hamalog.exception.ErrorCode.INVALID_QUERY_RANGE);
+            assertThatThrownBy(() -> medicationStatsService.getAdherence(MEMBER_ID, LocalDate.of(1, 1, 1), TODAY))
+                    .hasFieldOrPropertyWithValue("errorCode", com.Hamalog.exception.ErrorCode.INVALID_QUERY_RANGE);
+            org.mockito.Mockito.verifyNoInteractions(memberRepository, medicationRecordRepository);
+        }
+
+        @Test
         @DisplayName("실패: 존재하지 않는 회원")
         void fail_memberNotFound() {
             when(memberRepository.existsById(999L)).thenReturn(false);
@@ -234,6 +246,21 @@ class MedicationStatsServiceTest {
             assertThat(result.todayScheduled()).isZero();
             assertThat(result.weeklyAdherenceRate()).isEqualTo(0.0);
             assertThat(result.scheduleSummaries()).extracting(ScheduleSummary::totalRecords).containsExactly(0L);
+        }
+
+        @Test
+        @DisplayName("성공: 아주 오래전에 시작한 스케줄도 최근 366일만 펼친다 (DoS 방지)")
+        void success_oldScheduleIsBoundedTo366Days() {
+            MedicationSchedule ancient = schedule(103L, member(MEMBER_ID), "오래된 약", LocalDate.of(1, 1, 1), 1_000_000);
+            time(ancient, 31L, LocalTime.of(8, 0));
+            when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID)).thenReturn(List.of(ancient));
+
+            MedicationSummaryResponse result = medicationStatsService.getSummary(MEMBER_ID);
+
+            org.mockito.Mockito.verify(medicationRecordRepository)
+                    .findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY.minusDays(365), TODAY);
+            assertThat(result.scheduleSummaries()).extracting(ScheduleSummary::totalRecords).containsExactly(366L);
         }
 
         @Test

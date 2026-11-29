@@ -5,6 +5,7 @@ import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.dto.auth.response.TokenRefreshResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.member.AccountDeletionScheduledException;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.LoginClient;
@@ -19,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -50,6 +52,7 @@ public class AuthenticationService {
     private final AuthenticationManager authenticationManager;
     private final MemberConsentService memberConsentService;
     private final SecurityContextUtils securityContextUtils;
+    private final AccountRestoreTokenStore accountRestoreTokenStore;
 
     /**
      * 사용자 인증 후 JWT 토큰을 생성합니다. 비밀번호가 틀리면 로그인 실패 기록을 남깁니다.
@@ -58,6 +61,7 @@ public class AuthenticationService {
      * @param password 비밀번호
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간)
      * @throws CustomException 회원을 찾을 수 없는 경우
+     * @throws AccountDeletionScheduledException 403 — 비밀번호는 맞지만 탈퇴 유예 중 (details 에 restoreToken)
      */
     @Transactional(rollbackFor = {Exception.class})
     public LoginResponse authenticateAndGenerateToken(String loginId, String password) {
@@ -70,6 +74,11 @@ public class AuthenticationService {
             // 따로 커밋된다 (REQUIRES_NEW). 없는 이메일은 기록하지 않는다.
             loginHistoryService.recordLoginFailure(loginId, securityContextUtils.currentLoginClient(), "BAD_CREDENTIALS");
             throw e;
+        } catch (DisabledException e) {
+            // 비밀번호 확인 뒤에만 계정 상태를 본다 (SecurityConfig). 비활성 = 탈퇴 유예 중
+            Member member = memberRepository.findByLoginId(loginId)
+                    .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+            throw deletionScheduled(member);
         }
 
         Member member = memberRepository.findByLoginId(loginId)
@@ -92,6 +101,10 @@ public class AuthenticationService {
     }
 
     private LoginResponse issueLoginTokens(Member member, String subject) {
+        if (member.isDeletionScheduled()) {
+            // 카카오·Apple 은 토큰 검증으로 본인 확인을 마친 뒤 여기 온다 (이메일은 위에서 먼저 걸린다)
+            throw deletionScheduled(member);
+        }
         IssuedSession session = loginSessionService.startSession(member, securityContextUtils.currentLoginClient(), true);
         String accessToken = jwtTokenProvider.createAccessToken(subject, member.getMemberId(), session.sessionId());
 
@@ -106,6 +119,18 @@ public class AuthenticationService {
             member.getMemberId(),
             memberConsentService.isTermsConsentRequired(member.getMemberId())
         );
+    }
+
+    /**
+     * 탈퇴 유예 중인 회원이 본인 확인을 마친 로그인: 세션을 만들지 않고 1회용 복구 토큰을 담은 403 을 돌려준다.
+     * 앱은 "탈퇴를 취소할까요?" 를 묻고 {@code POST /auth/account/restore} 로 그 토큰을 보낸다.
+     */
+    private AccountDeletionScheduledException deletionScheduled(Member member) {
+        String restoreToken = accountRestoreTokenStore.issue(member.getMemberId());
+        log.info("[AUTH] 탈퇴 유예 중 로그인 시도 - 복구 토큰 발급 - memberId: {}",
+                SensitiveDataMasker.maskUserId(member.getMemberId()));
+        return AccountDeletionScheduledException.withRestoreToken(
+                member.getDeletionDueAt(), restoreToken, AccountRestoreTokenStore.TTL.toSeconds());
     }
 
     /**

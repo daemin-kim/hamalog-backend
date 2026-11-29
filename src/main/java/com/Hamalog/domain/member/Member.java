@@ -166,4 +166,13 @@ public class Member {
         this.deletionRequestedAt = now;
         this.deletionDueAt = now.plusDays(daysUntilDeletion);
     }
+
+    /**
+     * 탈퇴 예약 취소 (유예 기간 중 본인 확인을 마친 회원이 복구를 요청했을 때)
+     */
+    public void cancelDeletion() {
+        this.deletionScheduled = false;
+        this.deletionRequestedAt = null;
+        this.deletionDueAt = null;
+    }
 }

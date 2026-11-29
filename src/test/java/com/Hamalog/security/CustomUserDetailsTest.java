@@ -141,13 +141,27 @@ class CustomUserDetailsTest {
     }
 
     @Test
-    @DisplayName("Should return true for enabled")
-    void isEnabled_Always_ReturnsTrue() {
+    @DisplayName("탈퇴 예약이 없으면 활성")
+    void isEnabled_NotScheduledForDeletion_ReturnsTrue() {
         // when
         boolean isEnabled = customUserDetails.isEnabled();
 
         // then
         assertThat(isEnabled).isTrue();
+    }
+
+    @Test
+    @DisplayName("탈퇴 유예 중이면 비활성 (로그인·기존 토큰 차단), 탈퇴를 취소하면 다시 활성")
+    void isEnabled_DeletionScheduled_ReturnsFalse() {
+        Member member = Member.builder().memberId(9L).loginId("bye@example.com").nickName("하마").build();
+        member.scheduleDeletion(java.time.LocalDateTime.now(), 30);
+
+        assertThat(new CustomUserDetails(member).isEnabled()).isFalse();
+
+        member.cancelDeletion();
+        assertThat(new CustomUserDetails(member).isEnabled()).isTrue();
+        assertThat(member.getDeletionDueAt()).isNull();
+        assertThat(member.getDeletionRequestedAt()).isNull();
     }
 
     @Test

@@ -69,6 +69,9 @@ class AuthenticationServiceTest {
     @Mock
     private SecurityContextUtils securityContextUtils;
 
+    @Mock
+    private AccountRestoreTokenStore accountRestoreTokenStore;
+
     @InjectMocks
     private AuthenticationService authenticationService;
 
@@ -98,6 +101,53 @@ class AuthenticationServiceTest {
             .build();
 
         lenient().when(securityContextUtils.currentLoginClient()).thenReturn(CLIENT);
+    }
+
+    @Nested
+    @DisplayName("탈퇴 유예 중 로그인 (403 ACCOUNT_DELETION_SCHEDULED)")
+    class DeletionScheduledLoginTest {
+
+        private Member scheduledMember() {
+            Member member = Member.builder().memberId(1L).loginId("test@example.com").password("encoded")
+                    .nickName("하마").build();
+            member.scheduleDeletion(LocalDateTime.of(2026, 11, 29, 10, 0, 0, 123_000_000), 30);
+            return member;
+        }
+
+        @Test
+        @DisplayName("이메일: 비밀번호가 맞으면(DisabledException) 세션 없이 복구 토큰을 담은 403")
+        void emailLoginWithCorrectPassword() {
+            Member member = scheduledMember();
+            given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                    .willThrow(new org.springframework.security.authentication.DisabledException("disabled"));
+            given(memberRepository.findByLoginId("test@example.com")).willReturn(Optional.of(member));
+            given(accountRestoreTokenStore.issue(1L)).willReturn("restore-token");
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))
+                    .isInstanceOfSatisfying(com.Hamalog.exception.member.AccountDeletionScheduledException.class, e -> {
+                        assertThat(e.getStatus()).isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACCOUNT_DELETION_SCHEDULED);
+                        assertThat(e.getDetails())
+                                .containsEntry("deletionDueAt", "2026-12-29T10:00:00")
+                                .containsEntry("restoreToken", "restore-token")
+                                .containsEntry("restoreTokenExpiresIn", 300L);
+                    });
+            verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
+            verify(loginHistoryService, never()).recordLoginFailure(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("카카오·Apple: issueLoginTokens 에 온 탈퇴 예약 회원은 세션 없이 403 + 복구 토큰")
+        void socialLogin() {
+            Member member = scheduledMember();
+            given(accountRestoreTokenStore.issue(1L)).willReturn("restore-token");
+
+            assertThatThrownBy(() -> authenticationService.issueLoginTokens(member))
+                    .isInstanceOf(com.Hamalog.exception.member.AccountDeletionScheduledException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ACCOUNT_DELETION_SCHEDULED);
+            verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
+            verify(jwtTokenProvider, never()).createAccessToken(any(), any(), any());
+        }
     }
 
     @Nested

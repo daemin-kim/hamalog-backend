@@ -3,8 +3,10 @@ package com.Hamalog.security.oauth2;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.exception.member.AccountDeletionScheduledException;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.LoginClient;
+import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.auth.LoginSessionService;
@@ -135,6 +137,12 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
 
         Member member = memberRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+        if (member.isDeletionScheduled()) {
+            // 탈퇴 유예 중 → 세션·쿠키 없이 403 (웹은 복구 토큰을 주지 않는다. 앱 로그인에서 복구)
+            SecurityErrorResponseWriter.write(request, response,
+                    AccountDeletionScheduledException.of(member.getDeletionDueAt()));
+            return;
+        }
 
         // 웹 로그인도 세션을 만든다 (refresh token 없이 access token 수명만큼). 로그인한 기기 목록·세션 종료 대상이 된다.
         LoginClient client = LoginClient.of(request, trustedProxyService.resolveClientIp(request).orElse(request.getRemoteAddr()));

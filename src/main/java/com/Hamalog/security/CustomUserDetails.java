@@ -66,8 +66,11 @@ public class CustomUserDetails implements UserDetails {
         return true;
     }
 
+    /**
+     * 탈퇴 유예 중인 계정은 비활성. 이메일 로그인(비밀번호 확인 뒤)·JWT 필터가 403 ACCOUNT_DELETION_SCHEDULED 로 막는다.
+     */
     @Override
     public boolean isEnabled() {
-        return true;
+        return !member.isDeletionScheduled();
     }
 }

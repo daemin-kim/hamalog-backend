@@ -589,4 +589,57 @@ class JwtAuthenticationFilterTest {
         verify(filterChain).doFilter(request, response);
         verify(jwtTokenProvider, never()).validateToken(anyString());
     }
+
+    @org.junit.jupiter.api.Nested
+    @DisplayName("탈퇴 유예 중인 회원의 access token")
+    class DeletionScheduledMember {
+
+        private final org.springframework.mock.web.MockHttpServletResponse servletResponse =
+                new org.springframework.mock.web.MockHttpServletResponse();
+
+        private org.springframework.mock.web.MockHttpServletRequest requestTo(String uri) {
+            org.springframework.mock.web.MockHttpServletRequest servletRequest =
+                    new org.springframework.mock.web.MockHttpServletRequest("GET", uri);
+            servletRequest.addHeader("Authorization", "Bearer scheduled-token");
+            return servletRequest;
+        }
+
+        @BeforeEach
+        void scheduledMember() {
+            com.Hamalog.domain.member.Member member = com.Hamalog.domain.member.Member.builder()
+                    .memberId(3L).loginId("bye@example.com").nickName("하마").build();
+            member.scheduleDeletion(java.time.LocalDateTime.of(2026, 11, 29, 8, 30), 30);
+            when(jwtTokenProvider.validateToken("scheduled-token")).thenReturn(true);
+            when(jwtTokenProvider.getLoginIdFromToken("scheduled-token")).thenReturn("bye@example.com");
+            when(userDetailsService.loadUserByUsername("bye@example.com"))
+                    .thenReturn(new com.Hamalog.security.CustomUserDetails(member));
+        }
+
+        @Test
+        @DisplayName("보호 API 는 체인을 멈추고 403 ACCOUNT_DELETION_SCHEDULED (deletionDueAt, 복구 토큰 없음)")
+        void protectedApiIsForbidden() throws Exception {
+            var servletRequest = requestTo("/member/profile");
+
+            jwtAuthenticationFilter.doFilterInternal(servletRequest, servletResponse, filterChain);
+
+            assertThat(servletResponse.getStatus()).isEqualTo(403);
+            assertThat(servletResponse.getContentAsString())
+                    .contains("\"code\":\"ACCOUNT_DELETION_SCHEDULED\"")
+                    .contains("\"deletionDueAt\":\"2026-12-29T08:30:00\"")
+                    .doesNotContain("restoreToken");
+            verify(filterChain, never()).doFilter(any(), any());
+            verify(securityContext, never()).setAuthentication(any());
+        }
+
+        @Test
+        @DisplayName("로그인·복구 API 는 인증 없이 그대로 통과 (오래된 Authorization 헤더가 붙어 와도)")
+        void publicAuthApiPassesUnauthenticated() throws Exception {
+            var servletRequest = requestTo("/auth/account/restore");
+
+            jwtAuthenticationFilter.doFilterInternal(servletRequest, servletResponse, filterChain);
+
+            verify(filterChain).doFilter(servletRequest, servletResponse);
+            verify(securityContext, never()).setAuthentication(any());
+        }
+    }
 }

@@ -130,6 +130,23 @@ class LoginSessionServiceTest {
         }
 
         @Test
+        @DisplayName("탈퇴 유예 중인 회원의 refresh 는 403 ACCOUNT_DELETION_SCHEDULED(복구 토큰 없음), 그 세션은 끝낸다")
+        void deletionScheduledMemberCannotRefresh() {
+            member.scheduleDeletion(LocalDateTime.of(2026, 11, 29, 9, 0), 30);
+            RefreshToken token = liveToken("sid-A");
+            when(refreshTokenService.findByTokenValue("old-token")).thenReturn(Optional.of(token));
+
+            assertThatThrownBy(() -> service.rotate("old-token", APP_CLIENT))
+                    .isInstanceOfSatisfying(com.Hamalog.exception.member.AccountDeletionScheduledException.class, e -> {
+                        assertThat(e.getDetails()).containsEntry("deletionDueAt", "2026-12-29T09:00:00");
+                        assertThat(e.getDetails()).doesNotContainKey("restoreToken");
+                    });
+            verify(refreshTokenService).revokeBySessionIds(eq(List.of("sid-A")), any());
+            verify(revokedSessionRegistry).revokeAfterCommit(List.of("sid-A"));
+            verify(refreshTokenService, never()).createRefreshToken(any(), any(), any());
+        }
+
+        @Test
         @DisplayName("동시 갱신에서 compare-and-set 에 지면 401 REFRESH_TOKEN_REVOKED, 세션은 유지")
         void lostRaceIsRejectedWithoutEndingSession() {
             RefreshToken token = liveToken("sid-A");

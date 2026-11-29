@@ -328,4 +328,27 @@ class OAuth2AuthenticationSuccessHandlerTest {
         verify(response).setStatus(HttpServletResponse.SC_FOUND);
         verify(response).setHeader("Location", validRedirectUri);
     }
+
+    @Test
+    @DisplayName("탈퇴 유예 중인 카카오 회원의 웹 로그인은 세션·쿠키 없이 403 ACCOUNT_DELETION_SCHEDULED")
+    void onAuthenticationSuccess_DeletionScheduled_Forbidden() throws Exception {
+        OAuth2AuthenticationSuccessHandler successHandler = new OAuth2AuthenticationSuccessHandler(
+                jwtTokenProvider, memberRepository, loginSessionService, trustedProxyService, validRedirectUri, allowedOrigins);
+        Member member = buildMember("kakao_5@oauth2.internal");
+        member.scheduleDeletion(java.time.LocalDateTime.of(2026, 11, 1, 0, 0), 30);
+        when(authentication.getPrincipal()).thenReturn(oAuth2User);
+        when(oAuth2User.getAttributes()).thenReturn(java.util.Map.of("id", 5L));
+        when(memberRepository.findByLoginId("kakao_5@oauth2.internal")).thenReturn(java.util.Optional.of(member));
+        java.io.StringWriter body = new java.io.StringWriter();
+        when(response.getWriter()).thenReturn(new java.io.PrintWriter(body));
+        when(request.getRequestURI()).thenReturn("/login/oauth2/code/kakao");
+
+        successHandler.onAuthenticationSuccess(request, response, authentication);
+
+        verify(response).setStatus(403);
+        org.assertj.core.api.Assertions.assertThat(body.toString())
+                .contains("ACCOUNT_DELETION_SCHEDULED").contains("2026-12-01T00:00:00");
+        verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
+        verify(response, never()).addCookie(any());
+    }
 }

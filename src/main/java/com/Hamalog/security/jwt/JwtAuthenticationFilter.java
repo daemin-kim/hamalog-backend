@@ -1,12 +1,16 @@
 package com.Hamalog.security.jwt;
 
+import com.Hamalog.exception.member.AccountDeletionScheduledException;
 import com.Hamalog.security.CustomUserDetails;
+import com.Hamalog.security.RequestPaths;
+import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.filter.TrustedProxyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -18,6 +22,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(
+            "/auth/login", "/auth/signup", "/auth/check-email", "/auth/refresh", "/auth/account/restore",
+            "/oauth2/kakao/token", "/oauth2/apple/token");
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
@@ -43,6 +51,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String requestUri = request.getRequestURI();
         String method = request.getMethod();
 
+        AccountDeletionScheduledException blockedResponse = null;
+
         // Add security context to MDC
         MDC.put("security.clientIp", clientIp);
         MDC.put("security.userAgent", sanitizeForLogging(userAgent, 50));
@@ -56,6 +66,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     String loginId = jwtTokenProvider.getLoginIdFromToken(token);
                     UserDetails userDetails = userDetailsService.loadUserByUsername(loginId);
                     if (userDetails instanceof CustomUserDetails customUserDetails) {
+                        if (!customUserDetails.isEnabled()) {
+                            blockedResponse = AccountDeletionScheduledException.of(
+                                    customUserDetails.getMember().getDeletionDueAt());
+                            return;
+                        }
                         // 컨트롤러가 "이 기기" 세션을 알 수 있게 sid 를 주체에 싣는다
                         userDetails = customUserDetails.withSessionId(jwtTokenProvider.getSessionIdFromToken(token));
                     }
@@ -85,7 +100,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 method, requestUri, clientIp, ex.getMessage(), ex);
         } finally {
             try {
-                filterChain.doFilter(request, response);
+                if (blockedResponse != null && !isPublicAuthPath(request)) {
+                    // 탈퇴 유예 중인 회원의 기존 access token → 403 (복구 토큰 없음). 로그인·복구 API 는 인증 없이 그대로 통과
+                    SecurityContextHolder.clearContext();
+                    SecurityErrorResponseWriter.write(request, response, blockedResponse);
+                } else {
+                    filterChain.doFilter(request, response);
+                }
             } finally {
                 // Clean up security MDC
                 MDC.remove("security.clientIp");
@@ -113,6 +134,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 .or(() -> trustedProxyService.extractSingleIp(request.getHeader("X-Real-IP")))
                 .or(() -> trustedProxyService.extractSingleIp(request.getHeader("X-Client-IP")))
                 .orElse(remoteAddr);
+    }
+
+    /** 인증 없이 부르는 로그인·복구 API (탈퇴 유예 회원의 오래된 Authorization 헤더가 붙어 와도 막지 않는다) */
+    private static boolean isPublicAuthPath(HttpServletRequest request) {
+        return RequestPaths.lookupPath(request).map(PUBLIC_AUTH_PATHS::contains).orElse(false);
     }
 
     private boolean requiresAuthentication(HttpServletRequest request) {

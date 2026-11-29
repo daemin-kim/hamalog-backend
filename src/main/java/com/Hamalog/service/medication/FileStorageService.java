@@ -45,7 +45,9 @@ public class FileStorageService {
     private static final long MAX_FILE_SIZE = 5L * 1024 * 1024;
 
     public FileStorageService(@Value("${hamalog.upload.image-dir:/data/hamalog/images}") String uploadDir) {
-        this.uploadDir = uploadDir.endsWith(File.separator) ? uploadDir : uploadDir + File.separator;
+        // 상대 경로를 그대로 두면 MultipartFile.transferTo() 가 서블릿 컨테이너 임시 폴더 기준으로 해석한다
+        String absolute = Paths.get(uploadDir).toAbsolutePath().normalize().toString();
+        this.uploadDir = absolute.endsWith(File.separator) ? absolute : absolute + File.separator;
         log.info("FileStorageService initialized with upload directory: {}", this.uploadDir);
     }
 

@@ -16,6 +16,7 @@ import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -39,6 +41,9 @@ class MedicationTimeServiceTest {
 
     @Mock
     private MedicationScheduleRepository medicationScheduleRepository;
+
+    @Mock
+    private com.Hamalog.repository.medication.MedicationRecordRepository medicationRecordRepository;
 
     private MedicationTimeService medicationTimeService;
 
@@ -54,6 +59,7 @@ class MedicationTimeServiceTest {
         medicationTimeService = new MedicationTimeService(
                 medicationTimeRepository,
                 medicationScheduleRepository,
+                medicationRecordRepository,
                 Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE)
         );
 
@@ -195,23 +201,63 @@ class MedicationTimeServiceTest {
     @DisplayName("알림 시간 수정")
     class UpdateMedicationTime {
 
+        private MedicationTime oldTime;
+
+        @BeforeEach
+        void givenOldTime() {
+            oldTime = new MedicationTime(mockSchedule, LocalTime.of(9, 0), LocalDate.of(2026, 11, 1));
+            org.springframework.test.util.ReflectionTestUtils.setField(oldTime, "medicationTimeId", 1L);
+            lenient().when(medicationTimeRepository.findByIdWithScheduleAndMember(1L)).thenReturn(Optional.of(oldTime));
+            lenient().when(medicationTimeRepository.save(any(MedicationTime.class))).thenAnswer(invocation -> {
+                MedicationTime saved = invocation.getArgument(0);
+                org.springframework.test.util.ReflectionTestUtils.setField(saved, "medicationTimeId", 2L);
+                return saved;
+            });
+        }
+
         @Test
-        @DisplayName("성공: 유효한 요청으로 수정")
-        void success() {
-            // given
-            Long timeId = 1L;
-            MedicationTimeUpdateRequest request = new MedicationTimeUpdateRequest(LocalTime.of(14, 0));
+        @DisplayName("성공: 옛 시각을 끝내고 새 시각을 만든다 - 오늘 옛 시각에 기록이 없으면 새 시각은 오늘부터, 옛 시각은 오늘 회차부터 없음")
+        void success_replacesTimeFromToday() {
+            when(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(1L, NOW.toLocalDate()))
+                    .thenReturn(false);
 
-            when(medicationTimeRepository.findByIdWithScheduleAndMember(timeId))
-                    .thenReturn(Optional.of(mockTime));
-            when(mockTime.getTakeTime()).thenReturn(LocalTime.of(14, 0));
+            MedicationTimeResponse result = medicationTimeService.updateMedicationTime(
+                    1L, new MedicationTimeUpdateRequest(LocalTime.of(14, 0)));
 
-            // when
-            MedicationTimeResponse result = medicationTimeService.updateMedicationTime(timeId, request);
+            assertThat(result.medicationTimeId()).as("새 시각 ID").isEqualTo(2L);
+            assertThat(result.takeTime()).isEqualTo(LocalTime.of(14, 0));
+            assertThat(result.effectiveFrom()).isEqualTo(NOW.toLocalDate());
+            // 옛 시각은 그대로 (지난 회차의 예정 시각·늦게 먹음 판정이 바뀌지 않음)
+            assertThat(oldTime.getTakeTime()).isEqualTo(LocalTime.of(9, 0));
+            assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
+            ArgumentCaptor<MedicationTime> saved = ArgumentCaptor.forClass(MedicationTime.class);
+            verify(medicationTimeRepository).save(saved.capture());
+            assertThat(saved.getValue().getCreatedAt()).isEqualTo(NOW);
+        }
 
-            // then
-            assertThat(result).isNotNull();
-            verify(mockTime).updateTime(LocalTime.of(14, 0));
+        @Test
+        @DisplayName("성공: 오늘 옛 시각에 기록이 있으면 그 회차는 남기고 새 시각은 내일부터 (같은 날 회차 중복 없음)")
+        void success_recordedTodayKeepsOldDose() {
+            when(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(1L, NOW.toLocalDate()))
+                    .thenReturn(true);
+
+            MedicationTimeResponse result = medicationTimeService.updateMedicationTime(
+                    1L, new MedicationTimeUpdateRequest(LocalTime.of(8, 0)));
+
+            assertThat(result.effectiveFrom()).isEqualTo(NOW.toLocalDate().plusDays(1));
+            assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().plusDays(1).atTime(4, 0));
+            assertThat(oldTime.isDeletedAt(NOW.toLocalDate().atTime(9, 0))).as("오늘 09:00 회차는 남음").isFalse();
+        }
+
+        @Test
+        @DisplayName("같은 시각으로 바꾸면 아무것도 하지 않는다 (ID 그대로)")
+        void sameTimeIsNoop() {
+            MedicationTimeResponse result = medicationTimeService.updateMedicationTime(
+                    1L, new MedicationTimeUpdateRequest(LocalTime.of(9, 0)));
+
+            assertThat(result.medicationTimeId()).isEqualTo(1L);
+            assertThat(oldTime.isDeleted()).isFalse();
+            verify(medicationTimeRepository, never()).save(any());
         }
 
         @Test
@@ -235,7 +281,7 @@ class MedicationTimeServiceTest {
     class DeleteMedicationTime {
 
         @Test
-        @DisplayName("성공: 행을 지우지 않고 삭제 시각만 기록한다 (과거 복약 기록 보존)")
+        @DisplayName("성공: 행을 지우지 않는다. 오늘 기록이 없으면 오늘 회차부터 없음 (삭제 시각 = 오늘 04:00)")
         void success_softDelete() {
             // given
             Long timeId = 1L;
@@ -247,9 +293,25 @@ class MedicationTimeServiceTest {
 
             // then
             assertThat(time.isDeleted()).isTrue();
-            assertThat(time.getDeletedAt()).isEqualTo(NOW);
+            assertThat(time.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
+            assertThat(time.isDeletedAt(NOW.toLocalDate().minusDays(1).atTime(9, 0))).as("어제 회차는 그대로").isFalse();
             verify(medicationTimeRepository, never()).deleteById(any());
             verify(medicationTimeRepository, never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("오늘 이미 기록한 회차(예: 안 먹음)는 삭제해도 남는다 - 복용률이 바뀌지 않음 (QA-019)")
+        void recordedTodayDoseSurvivesDelete() {
+            MedicationTime time = new MedicationTime(mockSchedule, LocalTime.of(20, 0));
+            org.springframework.test.util.ReflectionTestUtils.setField(time, "medicationTimeId", 1L);
+            when(medicationTimeRepository.findByIdWithScheduleAndMember(1L)).thenReturn(Optional.of(time));
+            when(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(1L, NOW.toLocalDate()))
+                    .thenReturn(true);
+
+            medicationTimeService.deleteMedicationTime(1L);
+
+            assertThat(time.isDeletedAt(NOW.toLocalDate().atTime(20, 0))).as("오늘 20:00 회차는 남음").isFalse();
+            assertThat(time.isDeletedAt(NOW.toLocalDate().plusDays(1).atTime(20, 0))).as("내일부터 없음").isTrue();
         }
 
         @Test

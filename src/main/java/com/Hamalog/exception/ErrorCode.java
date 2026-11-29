@@ -95,6 +95,16 @@ public enum ErrorCode {
     TERMS_CONSENT_REQUIRED(HttpStatus.FORBIDDEN, "TERMS_CONSENT_REQUIRED", "약관에 동의한 뒤 건강 기록을 저장할 수 있어요."),
     // ===== (로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 끝) =====
 
+    // ===== 계정 보호 (2026-11 보안 점검). details·헤더가 필요한 코드는 StatusCustomException 으로 던진다 =====
+    RESERVED_EMAIL_DOMAIN(HttpStatus.BAD_REQUEST, "RESERVED_EMAIL_DOMAIN", "사용할 수 없는 이메일 주소입니다."),
+    SOCIAL_ACCOUNT_CONFLICT(HttpStatus.CONFLICT, "SOCIAL_ACCOUNT_CONFLICT", "이 소셜 계정으로는 로그인할 수 없어요. 고객센터에 문의해 주세요."),
+    ACCOUNT_DELETION_SCHEDULED(HttpStatus.FORBIDDEN, "ACCOUNT_DELETION_SCHEDULED", "탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요."),
+    RESTORE_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "RESTORE_TOKEN_INVALID", "탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요."),
+    LOGIN_TEMPORARILY_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "LOGIN_TEMPORARILY_LOCKED", "로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요."),
+    INVALID_REQUEST_PATH(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PATH", "요청 경로가 올바르지 않습니다."),
+    SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요."),
+    // ===== (계정 보호 끝) =====
+
     // Validation Errors
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "잘못된 요청입니다."),
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값이 유효하지 않습니다."),

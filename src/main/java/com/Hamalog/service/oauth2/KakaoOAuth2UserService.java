@@ -1,5 +1,6 @@
 package com.Hamalog.service.oauth2;
 
+import com.Hamalog.exception.CustomException;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -10,7 +11,6 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 웹 OAuth2 로그인(Spring Security oauth2Login)용 카카오 사용자 로더
@@ -27,8 +27,11 @@ public class KakaoOAuth2UserService extends DefaultOAuth2UserService {
         this.kakaoMemberService = kakaoMemberService;
     }
 
+    /**
+     * 트랜잭션을 열지 않는다: 카카오 사용자 정보 API 를 기다리는 동안 DB 커넥션을 잡지 않고,
+     * 회원 조회·생성은 {@link KakaoMemberService#findOrCreate} 가 단계마다 짧은 트랜잭션으로 한다.
+     */
     @Override
-    @Transactional(rollbackFor = {Exception.class})
     public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
         if (!"kakao".equalsIgnoreCase(userRequest.getClientRegistration().getRegistrationId())) {
             throw new OAuth2AuthenticationException(new OAuth2Error("invalid_request"),
@@ -56,7 +59,12 @@ public class KakaoOAuth2UserService extends DefaultOAuth2UserService {
     }
 
     protected void createOrUpdateMember(Long kakaoId, String nickname) {
-        kakaoMemberService.findOrCreate(kakaoId, nickname);
+        try {
+            kakaoMemberService.findOrCreate(kakaoId, nickname);
+        } catch (CustomException e) {
+            // 이어받을 수 없는 기존 계정 등 — 웹 로그인 실패로 처리한다 (500 이 아니라 로그인 실패 화면)
+            throw new OAuth2AuthenticationException(new OAuth2Error("account_conflict"), e.getErrorCode().getMessage());
+        }
     }
 
     protected Map<String, Object> safeAsMap(Object obj, String fieldName) {

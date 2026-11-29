@@ -4,8 +4,8 @@ import com.Hamalog.domain.member.AccountType;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.LoginIds;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -19,9 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>회원은 Apple sub 로 식별한다 (이메일은 가림 주소일 수 있고 첫 인증 이후엔 오지 않는다).
  * 이름·이메일은 Apple 이 첫 인증 때만 주므로 비어 있을 때만 채운다 (G-A3).
+ *
+ * <p>클래스 단위 트랜잭션을 두지 않는다: {@link #findOrCreate} 는 {@link SocialMemberResolver} 가 단계마다 짧은
+ * 트랜잭션을 연다 (바깥에서 트랜잭션·영속성 컨텍스트를 열어 두면 단계마다 커넥션을 하나 더 잡아 동시 요청 때 풀이 바닥난다).
  */
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class AppleMemberService {
@@ -34,6 +36,7 @@ public class AppleMemberService {
     private static final int NAME_MAX_LENGTH = 15;
 
     private final MemberRepository memberRepository;
+    private final SocialMemberResolver socialMemberResolver;
 
     /**
      * Apple sub 로 만든 내부 로그인 ID (카카오와 같은 형식)
@@ -44,7 +47,7 @@ public class AppleMemberService {
         if (appleSub == null || !SUB_PATTERN.matcher(appleSub).matches()) {
             throw new CustomException(ErrorCode.APPLE_TOKEN_INVALID);
         }
-        return "apple_" + appleSub + "@oauth2.internal";
+        return "apple_" + appleSub + "@" + LoginIds.SOCIAL_INTERNAL_DOMAIN;
     }
 
     /**
@@ -52,17 +55,14 @@ public class AppleMemberService {
      *
      * @param identity 검증된 identity token 정보
      * @param fullName 앱이 첫 인증에서 받은 이름 (없으면 null)
+     * @throws com.Hamalog.exception.StatusCustomException 409 SOCIAL_ACCOUNT_CONFLICT (이어받을 수 없는 기존 계정)
      */
-    @Transactional(rollbackFor = {Exception.class})
     public Member findOrCreate(AppleIdentity identity, String fullName) {
         String loginId = toLoginId(identity.sub());
         String name = normalizeName(fullName);
-        Optional<Member> existing = memberRepository.findByLoginId(loginId);
-        if (existing.isPresent()) {
-            existing.get().fillSocialProfileIfAbsent(name, identity.email());
-            return existing.get();
-        }
-        return create(loginId, name, identity.email());
+        return socialMemberResolver.findOrCreate(
+                loginId, AccountType.APPLE, () -> newMember(loginId, name, identity.email()),
+                member -> member.fillSocialProfileIfAbsent(name, identity.email()));
     }
 
     /**
@@ -84,6 +84,7 @@ public class AppleMemberService {
     /**
      * Apple sub 로 회원 조회. 형식이 이상한 sub 는 우리 회원일 수 없으므로 empty.
      */
+    @Transactional(readOnly = true)
     public Optional<Member> findBySub(String appleSub) {
         if (appleSub == null || !SUB_PATTERN.matcher(appleSub).matches()) {
             return Optional.empty();
@@ -100,18 +101,15 @@ public class AppleMemberService {
         return trimmed.length() > NAME_MAX_LENGTH ? trimmed.substring(0, NAME_MAX_LENGTH) : trimmed;
     }
 
-    private Member create(String loginId, String name, String email) {
-        Member member = Member.builder()
+    private static Member newMember(String loginId, String name, String email) {
+        return Member.builder()
                 .loginId(loginId)
-                .password(KakaoMemberService.OAUTH2_PASSWORD_MARKER)
+                .password(SocialMemberResolver.OAUTH2_PASSWORD_MARKER)
                 .accountType(AccountType.APPLE)
                 .nickName(DEFAULT_NICKNAME)
                 .name(name)
                 .email(email)
                 .createdAt(LocalDateTime.now())
                 .build();
-        Member saved = memberRepository.save(member);
-        log.info("[APPLE] 새 Apple 회원 생성 - loginId: {}", SensitiveDataMasker.maskEmail(loginId));
-        return saved;
     }
 }

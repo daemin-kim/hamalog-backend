@@ -104,6 +104,94 @@ class KakaoLoginE2ETest extends BaseE2ETest {
         }
     }
 
+    @Nested
+    @DisplayName("카카오 계정 가로채기 방지 (실제 요청처럼 트랜잭션 없이)")
+    class PreHijackWithoutTestTransaction {
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("공격자가 kakao_<id>@oauth2.internal 로 이메일 가입하려 하면 400 RESERVED_EMAIL_DOMAIN, check-email 도 400")
+        void signupWithKakaoInternalLoginIdRejected() throws Exception {
+            long kakaoId = stubKakaoUser("victim-token", "피해자");
+            String loginId = "kakao_" + kakaoId + "@oauth2.internal";
+
+            mockMvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content(String.format("""
+                            {"loginId":"%s","password":"Attacker1!","name":"공격자","nickName":"공격자",
+                             "phoneNumber":"01055556666","birth":"1995-05-05",
+                             "agreements":{"required":{"ageOver14":true,"termsOfService":true,"privacyPolicy":true,
+                             "sensitiveInfo":true},"version":"v2"}}
+                            """, loginId.toUpperCase())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("RESERVED_EMAIL_DOMAIN"));
+            mockMvc.perform(post("/auth/check-email").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"loginId\":\"" + loginId + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("RESERVED_EMAIL_DOMAIN"));
+            assertThat(memberRepository.findByLoginId(loginId)).isEmpty();
+
+            // 피해자의 첫 카카오 로그인은 새 KAKAO 계정이 된다
+            kakaoLogin("victim-token").andExpect(status().isOk());
+            assertThat(memberRepository.findByLoginId(loginId)).get()
+                    .satisfies(member -> {
+                        assertThat(member.getAccountType()).isEqualTo(com.Hamalog.domain.member.AccountType.KAKAO);
+                        assertThat(member.getPassword()).isEqualTo("{oauth2}");
+                    });
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("이미 같은 loginId 의 이메일 계정(비밀번호 있음)이 있으면 이어받지 않고 409 SOCIAL_ACCOUNT_CONFLICT")
+        void existingPasswordAccountIsNotAdopted() throws Exception {
+            long kakaoId = stubKakaoUser("squatted-token", "피해자");
+            String loginId = "kakao_" + kakaoId + "@oauth2.internal";
+            // 수정 전 가입 API 로 만들어졌을 수 있는 계정 (공격자가 비밀번호를 안다)
+            createTestMember(loginId, "Attacker1!", "공격자");
+
+            kakaoLogin("squatted-token")
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("SOCIAL_ACCOUNT_CONFLICT"))
+                    .andExpect(jsonPath("$.access_token").doesNotExist());
+
+            assertThat(memberRepository.findByLoginId(loginId)).get()
+                    .satisfies(member -> assertThat(member.getAccountType())
+                            .isEqualTo(com.Hamalog.domain.member.AccountType.EMAIL));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("같은 카카오 사용자의 첫 로그인이 동시에 와도 모두 200 이고 회원은 하나만 생긴다")
+        void concurrentFirstLoginsCreateOneMember() throws Exception {
+            long kakaoId = stubKakaoUser("race-token", "하마");
+            int requests = 6;
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(requests);
+            try {
+                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+                java.util.List<java.util.concurrent.Future<org.springframework.mock.web.MockHttpServletResponse>> results =
+                        new java.util.ArrayList<>();
+                for (int i = 0; i < requests; i++) {
+                    results.add(pool.submit(() -> {
+                        start.await();
+                        return kakaoLogin("race-token").andReturn().getResponse();
+                    }));
+                }
+                start.countDown();
+
+                java.util.Set<Long> memberIds = new java.util.HashSet<>();
+                for (var result : results) {
+                    var response = result.get();
+                    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+                    memberIds.add(objectMapper.readTree(response.getContentAsString()).get("member_id").asLong());
+                }
+                assertThat(memberIds).hasSize(1);
+                assertThat(memberRepository.findAll().stream()
+                        .filter(member -> member.getLoginId().equals("kakao_" + kakaoId + "@oauth2.internal")))
+                        .hasSize(1);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+
     @Test
     @DisplayName("카카오 닉네임이 규칙에 안 맞으면 기본 닉네임(카카오유저)으로 가입된다")
     void invalidKakaoNicknameFallsBackToDefault() throws Exception {

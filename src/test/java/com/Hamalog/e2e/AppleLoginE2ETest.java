@@ -121,6 +121,18 @@ class AppleLoginE2ETest extends BaseE2ETest {
     }
 
     @Test
+    @DisplayName("같은 내부 loginId 의 이메일 계정(비밀번호 있음)이 있으면 이어받지 않고 409 SOCIAL_ACCOUNT_CONFLICT")
+    void existingPasswordAccountIsNotAdopted() throws Exception {
+        String sub = newSub();
+        createTestMember("apple_" + sub + "@oauth2.internal", "Attacker1!", "공격자");
+
+        appleLogin(String.format("{\"identityToken\":\"%s\",\"nonce\":\"n-1\"}",
+                AppleTestTokens.identityToken(sub, "victim@example.com", "n-1")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOCIAL_ACCOUNT_CONFLICT"));
+    }
+
+    @Test
     @DisplayName("nonce 가 다르면 401 APPLE_TOKEN_INVALID")
     void nonceMismatch() throws Exception {
         String token = AppleTestTokens.identityToken(newSub(), null, "server-nonce");

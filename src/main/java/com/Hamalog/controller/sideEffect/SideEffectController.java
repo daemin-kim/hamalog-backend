@@ -25,8 +25,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -145,11 +147,14 @@ public class SideEffectController {
     }
 
     @Operation(summary = "부작용 기록 목록 조회",
-            description = "회원의 부작용 기록 목록을 페이징하여 조회합니다.")
+            description = "회원의 부작용 기록 목록을 최신순으로 페이징하여 조회합니다. "
+                    + "date(하루) 또는 from·to(기간, 최대 366일)를 주면 그 기간(04:00 ~ 다음날 04:00 기준) 기록만 돌려줍니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "부작용 기록 목록 조회 성공",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = SideEffectRecordListResponse.class))),
+            @ApiResponse(responseCode = "400",
+                    description = "date 와 from·to 를 함께 보냄, from·to 중 하나만 보냄, from > to, 366일 초과 (INVALID_QUERY_RANGE)"),
             @ApiResponse(responseCode = "401", description = "인증 실패"),
             @ApiResponse(responseCode = "403", description = "권한 없음"),
             @ApiResponse(responseCode = "404", description = "사용자를 찾을 수 없음")
@@ -167,10 +172,17 @@ public class SideEffectController {
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지 크기 (최대 100)", example = "20")
             @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "(선택) 이 날짜(04:00 기준) 기록만 (yyyy-MM-dd)", example = "2026-11-29")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Parameter(description = "(선택) 기간 시작 날짜, to 와 함께 (yyyy-MM-dd)", example = "2026-11-23")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @Parameter(description = "(선택) 기간 끝 날짜, from 과 함께 (yyyy-MM-dd)", example = "2026-11-29")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
 
         validateMemberAccess(memberId, userDetails);
-        SideEffectRecordListResponse response = sideEffectService.getSideEffectRecords(memberId, page, size);
+        SideEffectRecordListResponse response = sideEffectService.getSideEffectRecords(
+                memberId, page, size, SideEffectService.listRangeOf(date, from, to));
         return ResponseEntity.ok(response);
     }
 

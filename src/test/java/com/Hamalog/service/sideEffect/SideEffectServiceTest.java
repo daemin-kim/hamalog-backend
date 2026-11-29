@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.Hamalog.domain.activity.LogicalDateRange;
 import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
 import com.Hamalog.domain.medication.MedicationSchedule;
@@ -24,6 +25,7 @@ import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest;
 import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest.SideEffectItem;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
+import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse.SideEffectDetailResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
@@ -33,6 +35,7 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -308,7 +311,7 @@ class SideEffectServiceTest {
             when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
             when(sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtDesc(MEMBER_ID, PageRequest.of(0, 100)))
                     .thenReturn(new PageImpl<>(List.of(record), PageRequest.of(0, 100), 1));
-            when(sideEffectSideEffectRecordRepository.findBySideEffectRecordIdWithSideEffect(100L))
+            when(sideEffectSideEffectRecordRepository.findByRecordIdsWithSideEffect(List.of(100L)))
                     .thenReturn(List.of(item(record, nausea, 1)));
 
             // when
@@ -317,6 +320,53 @@ class SideEffectServiceTest {
             // then
             assertThat(response.records()).hasSize(1);
             assertThat(response.pageSize()).isEqualTo(100);
+            assertThat(response.records().get(0).sideEffects()).extracting(SideEffectDetailResponse::code)
+                    .containsExactly("NAUSEA");
+        }
+
+        @Test
+        @DisplayName("성공: 날짜를 주면 그날 04:00 ~ 다음날 04:00 기록만 조회한다")
+        void success_listFilteredByLogicalDate() {
+            // given
+            LocalDate date = LocalDate.of(2026, 11, 29);
+            SideEffectRecord record = savedRecord(100L);
+            when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
+            when(sideEffectRecordRepository.findByMemberIdAndCreatedAtRange(
+                    MEMBER_ID, date.atTime(4, 0), date.plusDays(1).atTime(4, 0), PageRequest.of(0, 20)))
+                    .thenReturn(new PageImpl<>(List.of(record), PageRequest.of(0, 20), 1));
+            when(sideEffectSideEffectRecordRepository.findByRecordIdsWithSideEffect(List.of(100L)))
+                    .thenReturn(List.of(item(record, headache, 3)));
+
+            // when
+            SideEffectRecordListResponse response = sideEffectService.getSideEffectRecords(
+                    MEMBER_ID, 0, 20, SideEffectService.listRangeOf(date, null, null));
+
+            // then
+            assertThat(response.records()).singleElement()
+                    .satisfies(r -> assertThat(r.sideEffects()).extracting(SideEffectDetailResponse::degree)
+                            .containsExactly(3));
+            verify(sideEffectRecordRepository, never()).findByMember_MemberIdOrderByCreatedAtDesc(any(), any());
+        }
+
+        @Test
+        @DisplayName("기간 해석: 없음 → 전체, from·to → 기간, 잘못된 조합·366일 초과 → INVALID_QUERY_RANGE")
+        void listRangeOf() {
+            LocalDate d = LocalDate.of(2026, 11, 29);
+
+            assertThat(SideEffectService.listRangeOf(null, null, null)).isNull();
+            assertThat(SideEffectService.listRangeOf(null, d.minusDays(6), d))
+                    .isEqualTo(LogicalDateRange.of(d.minusDays(6), d));
+            assertThat(SideEffectService.listRangeOf(null, d.minusDays(365), d).days()).isEqualTo(366);
+
+            for (Runnable invalid : List.<Runnable>of(
+                    () -> SideEffectService.listRangeOf(d, d, d),
+                    () -> SideEffectService.listRangeOf(null, d, null),
+                    () -> SideEffectService.listRangeOf(null, d, d.minusDays(1)),
+                    () -> SideEffectService.listRangeOf(null, d.minusDays(366), d))) {
+                assertThatThrownBy(invalid::run)
+                        .isInstanceOf(CustomException.class)
+                        .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_QUERY_RANGE);
+            }
         }
 
         @Test

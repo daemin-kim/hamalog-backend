@@ -1,5 +1,6 @@
 package com.Hamalog.service.sideEffect;
 
+import com.Hamalog.domain.activity.LogicalDateRange;
 import com.Hamalog.domain.events.DomainEventPublisher;
 import com.Hamalog.domain.events.sideEffect.SideEffectRecordCreated;
 import com.Hamalog.domain.medication.MedicationSchedule;
@@ -11,6 +12,7 @@ import com.Hamalog.dto.sideEffect.request.SideEffectRecordRequest;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse.SideEffectDetailResponse;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.exception.sideEffect.SideEffectNotFoundException;
@@ -20,7 +22,9 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +54,9 @@ public class SideEffectService {
 
     /** 한 번에 기록할 수 있는 증상 최대 개수 (DoS 방지) */
     private static final int MAX_ITEMS_PER_RECORD = 50;
+
+    /** 목록 기간 조회 최대 일수 */
+    public static final int MAX_LIST_RANGE_DAYS = 366;
 
     private final SideEffectRepository sideEffectRepository;
     private final SideEffectRecordRepository sideEffectRecordRepository;
@@ -140,7 +147,16 @@ public class SideEffectService {
      * 부작용 기록 목록 조회 (페이징)
      */
     public SideEffectRecordListResponse getSideEffectRecords(Long memberId, int page, int size) {
-        log.info("부작용 기록 목록 조회 - memberId: {}, page: {}, size: {}", memberId, page, size);
+        return getSideEffectRecords(memberId, page, size, null);
+    }
+
+    /**
+     * 부작용 기록 목록 조회 (페이징, 최신순, 기간 선택)
+     *
+     * @param range 논리적 날짜 구간 (04:00 기준). null 이면 전체
+     */
+    public SideEffectRecordListResponse getSideEffectRecords(Long memberId, int page, int size, LogicalDateRange range) {
+        log.info("부작용 기록 목록 조회 - memberId: {}, page: {}, size: {}, range: {}", memberId, page, size, range);
 
         if (!memberRepository.existsById(memberId)) {
             throw new MemberNotFoundException();
@@ -151,11 +167,17 @@ public class SideEffectService {
         }
 
         Pageable pageable = PageRequest.of(page, size);
-        Page<SideEffectRecord> recordPage = sideEffectRecordRepository
-                .findByMember_MemberIdOrderByCreatedAtDesc(memberId, pageable);
+        Page<SideEffectRecord> recordPage = range == null
+                ? sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId, pageable)
+                : sideEffectRecordRepository.findByMemberIdAndCreatedAtRange(
+                        memberId, range.startAt(), range.endBefore(), pageable);
 
+        // 페이지의 증상 항목을 한 번에 조회 (기록마다 조회하지 않음)
+        Map<Long, List<SideEffectDetailResponse>> detailsByRecordId = findDetailsByRecordIds(
+                recordPage.getContent().stream().map(SideEffectRecord::getSideEffectRecordId).toList());
         List<SideEffectRecordResponse> records = recordPage.getContent().stream()
-                .map(this::toSideEffectRecordResponse)
+                .map(record -> SideEffectRecordResponse.of(
+                        record, detailsByRecordId.getOrDefault(record.getSideEffectRecordId(), List.of())))
                 .collect(Collectors.toList());
 
         return new SideEffectRecordListResponse(
@@ -198,6 +220,39 @@ public class SideEffectService {
         sideEffectRecordRepository.deleteById(recordId);
 
         log.info("부작용 기록 삭제 완료 - recordId: {}", recordId);
+    }
+
+    /**
+     * 목록 조회 기간 해석 - date(하루) 또는 from·to(기간, 최대 {@value #MAX_LIST_RANGE_DAYS}일), 아무것도 없으면 null(전체)
+     *
+     * @throws CustomException INVALID_QUERY_RANGE(400) - date 와 from·to 를 함께 보냄, from·to 중 하나만 보냄,
+     *                         from > to, 최대 일수 초과
+     */
+    public static LogicalDateRange listRangeOf(LocalDate date, LocalDate from, LocalDate to) {
+        if (date != null) {
+            if (from != null || to != null) {
+                throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+            }
+            return LogicalDateRange.single(date);
+        }
+        if (from == null && to == null) {
+            return null;
+        }
+        if (from == null || to == null || from.isAfter(to)
+                || ChronoUnit.DAYS.between(from, to) + 1 > MAX_LIST_RANGE_DAYS) {
+            throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
+        }
+        return LogicalDateRange.of(from, to);
+    }
+
+    private Map<Long, List<SideEffectDetailResponse>> findDetailsByRecordIds(List<Long> recordIds) {
+        if (recordIds.isEmpty()) {
+            return Map.of();
+        }
+        return sideEffectSideEffectRecordRepository.findByRecordIdsWithSideEffect(recordIds).stream()
+                .collect(Collectors.groupingBy(
+                        SideEffectSideEffectRecord::getSideEffectRecordId,
+                        Collectors.mapping(SideEffectDetailResponse::from, Collectors.toList())));
     }
 
     private SideEffectRecordResponse toSideEffectRecordResponse(SideEffectRecord record) {

@@ -6,6 +6,7 @@ import com.Hamalog.dto.sleep.request.SleepRecordCreateRequest;
 import com.Hamalog.dto.sleep.request.SleepRecordUpdateRequest;
 import com.Hamalog.dto.sleep.response.SleepRecordResponse;
 import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.DataIntegrityViolations;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.member.MemberRepository;
@@ -145,13 +146,17 @@ public class SleepRecordService {
     }
 
     /**
-     * 저장 후 즉시 flush - 동시에 같은 날짜로 저장되면 유니크 제약 위반을 409 로 바꾼다
+     * 저장 후 즉시 flush - 동시에 같은 날짜로 저장되면(연타·두 기기) 유니크 제약 위반을 SLEEP_RECORD_ALREADY_EXISTS 로 바꾼다.
+     * sleep_record 의 유니크 제약은 (member_id, record_date) 하나뿐이다. 그 밖의 무결성 위반은 서버 오류로 그대로 둔다.
      */
     private SleepRecord saveAndFlush(SleepRecord sleepRecord) {
         try {
             return sleepRecordRepository.saveAndFlush(sleepRecord);
         } catch (DataIntegrityViolationException e) {
-            throw new CustomException(ErrorCode.SLEEP_RECORD_ALREADY_EXISTS);
+            if (DataIntegrityViolations.isUniqueViolation(e)) {
+                throw new CustomException(ErrorCode.SLEEP_RECORD_ALREADY_EXISTS);
+            }
+            throw e;
         }
     }
 }

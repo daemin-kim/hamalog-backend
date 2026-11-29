@@ -7,11 +7,16 @@ import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodType;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.dto.diary.request.MoodDiaryCreateRequest;
+import com.Hamalog.dto.sleep.request.SleepRecordCreateRequest;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.diary.DiaryAlreadyExistsException;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.service.diary.MoodDiaryService;
 import com.Hamalog.service.notification.NotificationSettingsService;
 import com.Hamalog.service.sideEffect.RecentSideEffectService;
+import com.Hamalog.service.sleep.SleepRecordService;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
@@ -47,6 +52,9 @@ class FirstWriteConcurrencyTest extends BaseE2ETest {
 
     @Autowired
     private MoodDiaryService moodDiaryService;
+
+    @Autowired
+    private SleepRecordService sleepRecordService;
 
     @Autowired
     private SideEffectRepository sideEffectRepository;
@@ -134,6 +142,24 @@ class FirstWriteConcurrencyTest extends BaseE2ETest {
 
     @Autowired
     private com.Hamalog.service.medication.MedicationScheduleGroupService medicationScheduleGroupService;
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("같은 날 수면 기록을 동시에 만들면 하나만 저장되고 나머지는 SLEEP_RECORD_ALREADY_EXISTS")
+    void concurrentSleepRecordCreate() throws Exception {
+        Long memberId = testMember.getMemberId();
+        LocalDateTime wakeAt = TestClockConfig.NOW.toLocalDate().minusDays(3).atTime(7, 30);
+        var request = new SleepRecordCreateRequest(wakeAt.minusHours(8), wakeAt, true);
+
+        List<Object> outcomes = runConcurrently(() -> sleepRecordService.createSleepRecord(memberId, request));
+
+        assertThat(outcomes).filteredOn(o -> !(o instanceof Throwable)).hasSize(1);
+        assertThat(outcomes).filteredOn(Throwable.class::isInstance)
+                .hasSize(THREADS - 1)
+                .allSatisfy(t -> assertThat(t).isInstanceOfSatisfying(CustomException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.SLEEP_RECORD_ALREADY_EXISTS)));
+        assertThat(count("sleep_record", memberId)).isEqualTo(1);
+    }
 
     private List<Object> runConcurrently(Callable<Object> task) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(THREADS);

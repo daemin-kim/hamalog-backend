@@ -32,6 +32,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -127,12 +128,25 @@ class SleepRecordServiceTest {
             when(sleepRecordRepository.existsByMember_MemberIdAndRecordDate(MEMBER_ID, RECORD_DATE)).thenReturn(false);
             when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
             when(sleepRecordRepository.saveAndFlush(any(SleepRecord.class)))
-                    .thenThrow(new DataIntegrityViolationException("uk_sleep_record_member_date"));
+                    .thenThrow(new DuplicateKeyException("uk_sleep_record_member_date"));
 
             assertThatThrownBy(() -> sleepRecordService.createSleepRecord(MEMBER_ID,
                     new SleepRecordCreateRequest(SLEEP_AT, WAKE_AT, null)))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_ALREADY_EXISTS);
+        }
+
+        @Test
+        @DisplayName("실패: 유니크 위반이 아닌 무결성 위반(값이 김·FK)은 409 로 바꾸지 않고 그대로 던진다")
+        void fail_otherIntegrityViolationIsNotConflict() {
+            when(sleepRecordRepository.existsByMember_MemberIdAndRecordDate(MEMBER_ID, RECORD_DATE)).thenReturn(false);
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            DataIntegrityViolationException fkViolation = new DataIntegrityViolationException("fk_sleep_record_member");
+            when(sleepRecordRepository.saveAndFlush(any(SleepRecord.class))).thenThrow(fkViolation);
+
+            assertThatThrownBy(() -> sleepRecordService.createSleepRecord(MEMBER_ID,
+                    new SleepRecordCreateRequest(SLEEP_AT, WAKE_AT, null)))
+                    .isSameAs(fkViolation);
         }
 
         @Test

@@ -244,7 +244,10 @@ public class BotProtectionFilter extends OncePerRequestFilter {
         // 헬스체크와 정적 리소스는 필터 제외
         return requestUri.equals("/actuator/health") ||
             requestUri.startsWith("/static/") ||
-            requestUri.equals("/favicon.ico");
+            requestUri.equals("/favicon.ico") ||
+            // Apple 서버 간 알림: User-Agent 를 알 수 없어 차단 패턴(java/, httpclient 등)에 걸릴 수 있음.
+            // 본문 JWT 를 Apple 공개키로 검증하므로 UA 검사를 건너뛴다.
+            requestUri.equals("/oauth2/apple/notifications");
     }
 
     /**

@@ -32,7 +32,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "/auth/signup",
         "/auth/check-email",
         "/auth/logout",
-        "/oauth2/kakao/token"
+        "/oauth2/kakao/token",
+        "/oauth2/apple/token"
     );
 
     private static final Set<String> PROTECTED_ENDPOINTS = Set.of(

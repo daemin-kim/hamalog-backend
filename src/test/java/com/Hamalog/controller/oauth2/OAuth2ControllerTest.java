@@ -1,6 +1,8 @@
 package com.Hamalog.controller.oauth2;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,6 +19,9 @@ import com.Hamalog.handler.GlobalExceptionHandler;
 import com.Hamalog.logging.StructuredLogger;
 import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.validation.InputValidationUtil;
+import com.Hamalog.dto.auth.request.AppleTokenLoginRequest;
+import com.Hamalog.service.auth.AppleNotificationService;
+import com.Hamalog.service.auth.AppleOAuth2AuthService;
 import com.Hamalog.service.auth.KakaoOAuth2AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +41,12 @@ class OAuth2ControllerTest {
 
     @Mock
     private KakaoOAuth2AuthService kakaoOAuth2AuthService;
+
+    @Mock
+    private AppleOAuth2AuthService appleOAuth2AuthService;
+
+    @Mock
+    private AppleNotificationService appleNotificationService;
 
     @Mock
     private StructuredLogger structuredLogger;
@@ -124,6 +135,68 @@ class OAuth2ControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"kakaoAccessToken\":\"b\"}"))
                     .andExpect(status().isServiceUnavailable());
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /oauth2/apple/token")
+    class AppleTokenLogin {
+
+        @Test
+        @DisplayName("성공: identityToken·fullName·nonce 를 받아 로그인 응답(약관 플래그 포함)을 준다")
+        void success() throws Exception {
+            given(appleOAuth2AuthService.login(any(AppleTokenLoginRequest.class)))
+                    .willReturn(new LoginResponse("access", "refresh", 1800L, 3L, true));
+
+            mockMvc.perform(post("/oauth2/apple/token")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"identityToken":"eyJ...","authorizationCode":"c1",
+                                     "fullName":{"givenName":"하마","familyName":"김"},"nonce":"n"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").value("access"))
+                    .andExpect(jsonPath("$.member_id").value(3))
+                    .andExpect(jsonPath("$.terms_consent_required").value(true));
+
+            verify(appleOAuth2AuthService).login(new AppleTokenLoginRequest("eyJ...", "c1",
+                    new AppleTokenLoginRequest.FullName("하마", "김"), "n"));
+        }
+
+        @Test
+        @DisplayName("실패: identityToken 이 없으면 400, 검증 실패는 401")
+        void errors() throws Exception {
+            mockMvc.perform(post("/oauth2/apple/token").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.violations.identityToken").exists());
+
+            given(appleOAuth2AuthService.login(any(AppleTokenLoginRequest.class)))
+                    .willThrow(new CustomException(ErrorCode.APPLE_TOKEN_INVALID));
+            mockMvc.perform(post("/oauth2/apple/token").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"identityToken\":\"forged\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("APPLE_TOKEN_INVALID"));
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /oauth2/apple/notifications")
+    class AppleNotifications {
+
+        @Test
+        @DisplayName("처리되면 200, 검증 실패는 400")
+        void handle() throws Exception {
+            mockMvc.perform(post("/oauth2/apple/notifications").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"payload\":\"signed\"}"))
+                    .andExpect(status().isOk());
+            verify(appleNotificationService).handle("signed");
+
+            doThrow(new CustomException(ErrorCode.APPLE_NOTIFICATION_INVALID))
+                    .when(appleNotificationService).handle("forged");
+            mockMvc.perform(post("/oauth2/apple/notifications").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"payload\":\"forged\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("APPLE_NOTIFICATION_INVALID"));
         }
     }
 

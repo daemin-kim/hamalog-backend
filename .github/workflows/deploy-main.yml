@@ -71,6 +71,7 @@ jobs:
       KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
       KAKAO_REDIRECT_URI: ${{ secrets.KAKAO_REDIRECT_URI }}
       KAKAO_APP_ID: ${{ secrets.KAKAO_APP_ID }}
+      APPLE_CLIENT_ID: ${{ secrets.APPLE_CLIENT_ID }}
       CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
       SPRING_DATA_REDIS_PASSWORD: ${{ secrets.SPRING_DATA_REDIS_PASSWORD }}
       HAMALOG_ENCRYPTION_KEY: ${{ secrets.HAMALOG_ENCRYPTION_KEY }}
@@ -137,6 +138,7 @@ jobs:
                 - KAKAO_CLIENT_SECRET=${{ secrets.KAKAO_CLIENT_SECRET }}
                 - KAKAO_REDIRECT_URI=${{ secrets.KAKAO_REDIRECT_URI }}
                 - KAKAO_APP_ID=${{ secrets.KAKAO_APP_ID }}
+                - APPLE_CLIENT_ID=${{ secrets.APPLE_CLIENT_ID }}
                 - FRONTEND_URL=https://api.hamalog.shop
                 - ALLOWED_ORIGINS=https://api.hamalog.shop,http://localhost:3000
               volumes:

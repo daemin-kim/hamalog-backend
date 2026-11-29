@@ -14,8 +14,12 @@ public record MemberProfileResponse(
         @Schema(description = "로그인 ID (이메일). 카카오 계정은 내부 식별자라 화면에 보여주지 않는다", example = "user@example.com")
         String loginId,
 
-        @Schema(description = "계정 종류 (EMAIL: 이메일 가입, KAKAO: 카카오 가입)", example = "EMAIL")
+        @Schema(description = "계정 종류 (EMAIL: 이메일 가입, KAKAO: 카카오 가입, APPLE: Apple로 로그인)", example = "EMAIL")
         AccountType accountType,
+
+        @Schema(description = "계정 이메일. EMAIL=loginId, APPLE=Apple 이 준 이메일(가림 주소 …@privaterelay.appleid.com 포함, 없으면 null), KAKAO=null",
+                example = "user@example.com")
+        String email,
 
         @Schema(description = "이름 (카카오 계정은 null)", example = "홍길동")
         String name,
@@ -50,6 +54,7 @@ public record MemberProfileResponse(
                 member.getMemberId(),
                 member.getLoginId(),
                 member.getAccountType(),
+                member.getAccountType() == AccountType.EMAIL ? member.getLoginId() : member.getEmail(),
                 member.getName(),
                 member.getNickName(),
                 member.getPhoneNumber(),

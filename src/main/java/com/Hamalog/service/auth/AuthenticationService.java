@@ -58,7 +58,7 @@ public class AuthenticationService {
 
     /**
      * 인증을 마친 회원에게 AccessToken·RefreshToken 을 발급합니다.
-     * 이메일 로그인과 카카오 앱 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
+     * 이메일 로그인·카카오 앱 로그인·Apple로 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
      *
      * @param member 인증된 회원
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간, 회원 ID, 약관 동의 필요 여부)

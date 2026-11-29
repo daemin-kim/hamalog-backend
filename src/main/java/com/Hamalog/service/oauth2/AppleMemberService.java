@@ -1,0 +1,117 @@
+package com.Hamalog.service.oauth2;
+
+import com.Hamalog.domain.member.AccountType;
+import com.Hamalog.domain.member.Member;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
+import com.Hamalog.logging.SensitiveDataMasker;
+import com.Hamalog.repository.member.MemberRepository;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Apple 계정 회원 조회·생성·상태 변경
+ *
+ * <p>회원은 Apple sub 로 식별한다 (이메일은 가림 주소일 수 있고 첫 인증 이후엔 오지 않는다).
+ * 이름·이메일은 Apple 이 첫 인증 때만 주므로 비어 있을 때만 채운다 (G-A3).
+ */
+@Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
+@Slf4j
+public class AppleMemberService {
+
+    /** Apple 회원의 기본 닉네임. 앱은 이 값이면 닉네임 설정 화면을 띄운다 (Apple 이 준 이름을 기본값으로) */
+    public static final String DEFAULT_NICKNAME = "애플유저";
+
+    /** Apple sub 형식 (예: 001234.0b1c2d...e5f.0123). 내부 loginId 의 이메일 local-part(64자) 안에 들어가야 한다 */
+    private static final Pattern SUB_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,58}$");
+    private static final int NAME_MAX_LENGTH = 15;
+
+    private final MemberRepository memberRepository;
+
+    /**
+     * Apple sub 로 만든 내부 로그인 ID (카카오와 같은 형식)
+     *
+     * @throws CustomException APPLE_TOKEN_INVALID (예상하지 못한 sub 형식)
+     */
+    public static String toLoginId(String appleSub) {
+        if (appleSub == null || !SUB_PATTERN.matcher(appleSub).matches()) {
+            throw new CustomException(ErrorCode.APPLE_TOKEN_INVALID);
+        }
+        return "apple_" + appleSub + "@oauth2.internal";
+    }
+
+    /**
+     * Apple 회원을 찾고, 없으면 만든다. 이름·이메일은 비어 있을 때만 채운다.
+     *
+     * @param identity 검증된 identity token 정보
+     * @param fullName 앱이 첫 인증에서 받은 이름 (없으면 null)
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public Member findOrCreate(AppleIdentity identity, String fullName) {
+        String loginId = toLoginId(identity.sub());
+        String name = normalizeName(fullName);
+        Optional<Member> existing = memberRepository.findByLoginId(loginId);
+        if (existing.isPresent()) {
+            existing.get().fillSocialProfileIfAbsent(name, identity.email());
+            return existing.get();
+        }
+        return create(loginId, name, identity.email());
+    }
+
+    /**
+     * 탈퇴 때 폐기할 Apple refresh token 보관
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public void saveAppleRefreshToken(Long memberId, String appleRefreshToken) {
+        memberRepository.findById(memberId).ifPresent(member -> member.updateAppleRefreshToken(appleRefreshToken));
+    }
+
+    /**
+     * Apple 이메일 전달 상태 변경 (email-disabled / email-enabled 알림)
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public void updateEmailDelivery(Long memberId, boolean enabled) {
+        memberRepository.findById(memberId).ifPresent(member -> member.updateEmailDelivery(enabled, LocalDateTime.now()));
+    }
+
+    /**
+     * Apple sub 로 회원 조회. 형식이 이상한 sub 는 우리 회원일 수 없으므로 empty.
+     */
+    public Optional<Member> findBySub(String appleSub) {
+        if (appleSub == null || !SUB_PATTERN.matcher(appleSub).matches()) {
+            return Optional.empty();
+        }
+        return memberRepository.findByLoginId(toLoginId(appleSub));
+    }
+
+    /** "  김 하마  " → "김 하마", 15자 초과는 자른다, 비면 null */
+    static String normalizeName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return null;
+        }
+        String trimmed = fullName.strip().replaceAll("\\s+", " ");
+        return trimmed.length() > NAME_MAX_LENGTH ? trimmed.substring(0, NAME_MAX_LENGTH) : trimmed;
+    }
+
+    private Member create(String loginId, String name, String email) {
+        Member member = Member.builder()
+                .loginId(loginId)
+                .password(KakaoMemberService.OAUTH2_PASSWORD_MARKER)
+                .accountType(AccountType.APPLE)
+                .nickName(DEFAULT_NICKNAME)
+                .name(name)
+                .email(email)
+                .createdAt(LocalDateTime.now())
+                .build();
+        Member saved = memberRepository.save(member);
+        log.info("[APPLE] 새 Apple 회원 생성 - loginId: {}", SensitiveDataMasker.maskEmail(loginId));
+        return saved;
+    }
+}

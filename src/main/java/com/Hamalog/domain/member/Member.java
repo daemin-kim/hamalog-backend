@@ -17,7 +17,7 @@ import lombok.*;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @EqualsAndHashCode(of = "memberId")
-@ToString(exclude = "password")
+@ToString(exclude = {"password", "appleRefreshToken"})
 public class Member {
 
     /** 2026-11 이전 카카오 가입자에게 넣던 가짜 값 ({@link #normalizeKakaoAccount()} 에서 정리) */
@@ -59,6 +59,19 @@ public class Member {
     @Column(name = "birthday", length = 255)
     @Convert(converter = EncryptedLocalDateConverter.class)
     private LocalDate birth;
+
+    /** 소셜 계정이 준 연락 이메일 (Apple 은 '이메일 가리기' 주소일 수 있음). 이메일 가입은 loginId 가 이메일이라 null */
+    @Column(name = "email", length = 255)
+    private String email;
+
+    /** Apple 이 이메일 전달 중단(email-disabled)을 알린 시각. null 이면 정상 */
+    @Column(name = "email_disabled_at")
+    private LocalDateTime emailDisabledAt;
+
+    /** 탈퇴 시 폐기할 Apple refresh token (authorizationCode 교환 결과, 암호화 저장) */
+    @Column(name = "apple_refresh_token", length = 1024)
+    @Convert(converter = EncryptedStringConverter.class)
+    private String appleRefreshToken;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
@@ -115,6 +128,30 @@ public class Member {
             this.phoneNumber = null;
             this.birth = null;
         }
+    }
+
+    /**
+     * 소셜 로그인이 준 이름·이메일을 비어 있을 때만 채운다.
+     * Apple 은 이름·이메일을 첫 인증에만 주므로 이후 요청 값으로 덮어쓰지 않는다.
+     */
+    public void fillSocialProfileIfAbsent(String name, String email) {
+        if (this.name == null && name != null && !name.isBlank()) {
+            this.name = name;
+        }
+        if (this.email == null && email != null && !email.isBlank()) {
+            this.email = email;
+        }
+    }
+
+    /**
+     * Apple 이메일 전달 상태 변경 (email-disabled / email-enabled 알림)
+     */
+    public void updateEmailDelivery(boolean enabled, LocalDateTime now) {
+        this.emailDisabledAt = enabled ? null : now;
+    }
+
+    public void updateAppleRefreshToken(String appleRefreshToken) {
+        this.appleRefreshToken = appleRefreshToken;
     }
 
     public boolean isDeletionScheduled() {

@@ -54,14 +54,9 @@ public class ResourceOwnershipValidator {
             return false;
         }
 
-        try {
-            return moodDiaryRepository.findById(moodDiaryId)
-                    .map(diary -> diary.getMember().getLoginId().equals(loginId))
-                    .orElse(false);
-        } catch (Exception e) {
-            log.warn("마음 일기 소유권 검증 중 오류 발생 - moodDiaryId: {}, loginId: {}", moodDiaryId, loginId, e);
-            return false;
-        }
+        // 이 클래스는 트랜잭션 밖에서 호출되므로(open-in-view=false) 지연 로딩 연관을 따라가면
+        // LazyInitializationException 이 난다. 이전 구현은 그 예외를 삼켜 본인 일기도 403 이 됐다.
+        return moodDiaryRepository.existsByMoodDiaryIdAndMember_LoginId(moodDiaryId, loginId);
     }
 
     /**

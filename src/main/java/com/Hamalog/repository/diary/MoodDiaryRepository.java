@@ -23,6 +23,9 @@ public interface MoodDiaryRepository extends JpaRepository<MoodDiary, Long> {
 
     boolean existsByMemberAndDiaryDate(Member member, LocalDate diaryDate);
 
+    /** 소유권 검증용. 연관 엔티티를 로딩하지 않고 한 번의 쿼리로 확인한다. */
+    boolean existsByMoodDiaryIdAndMember_LoginId(Long moodDiaryId, String loginId);
+
     @EntityGraph(attributePaths = {"member"})
     Page<MoodDiary> findByMemberOrderByDiaryDateDesc(Member member, Pageable pageable);
 

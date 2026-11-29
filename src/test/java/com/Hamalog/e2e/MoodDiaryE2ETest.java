@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.LocalDate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,61 @@ class MoodDiaryE2ETest extends BaseE2ETest {
                 .andDo(print())
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.moodDiaryId").exists());
+        }
+    }
+
+    @Nested
+    @DisplayName("시나리오 3: ID 기반 조회·삭제 소유권 (실제 요청처럼 트랜잭션 없이)")
+    class OwnershipWithoutTestTransaction {
+
+        // BaseE2ETest 는 테스트 전체를 트랜잭션으로 감싸 지연 로딩이 항상 성공한다.
+        // 운영(open-in-view=false)에서는 소유권 검증이 트랜잭션 밖에서 돌기 때문에 여기서는 꺼서 재현한다.
+
+        private long createDiary() throws Exception {
+            String createJson = String.format("""
+                {
+                    "memberId": %d,
+                    "diaryDate": "%s",
+                    "moodType": "PEACEFUL",
+                    "diaryType": "FREE_FORM",
+                    "freeContent": "소유권 검증 회귀 테스트"
+                }
+                """, testMember.getMemberId(), LocalDate.now().toString());
+            String body = mockMvc.perform(post("/mood-diary")
+                    .header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createJson))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+            return objectMapper.readTree(body).get("moodDiaryId").asLong();
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("본인 일기는 ID 로 조회·삭제할 수 있다")
+        void ownerCanReadAndDelete() throws Exception {
+            loginAsTestMember();
+            long diaryId = createDiary();
+
+            mockMvc.perform(get("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
+                .andExpect(status().isOk());
+            mockMvc.perform(delete("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
+                .andExpect(status().isNoContent());
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("다른 회원의 일기는 403")
+        void otherMemberIsForbidden() throws Exception {
+            loginAsTestMember();
+            long diaryId = createDiary();
+
+            String otherLoginId = "other" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
+            createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
+            login(otherLoginId, TEST_PASSWORD);
+
+            mockMvc.perform(get("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
+                .andExpect(status().isForbidden());
         }
     }
 

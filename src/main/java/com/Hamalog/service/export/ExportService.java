@@ -364,11 +364,21 @@ public class ExportService {
         return str != null ? str : "";
     }
 
-    private String escapeCsv(String value) {
-        if (value == null) return "";
-        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
+    /**
+     * CSV 셀 값. 사용자가 입력한 값(약 이름 등)이 = + - @ 탭 CR 로 시작하면 앞에 ' 를 붙여 스프레드시트가 수식으로
+     * 실행하지 않게 한다 (CSV/수식 주입, OWASP). 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다.
+     */
+    static String escapeCsv(String value) {
+        if (value == null) {
+            return "";
         }
-        return value;
+        String cell = value;
+        if (!cell.isEmpty() && "=+-@\t\r".indexOf(cell.charAt(0)) >= 0) {
+            cell = "'" + cell;
+        }
+        if (cell.contains(",") || cell.contains("\"") || cell.contains("\n") || cell.contains("\r")) {
+            return "\"" + cell.replace("\"", "\"\"") + "\"";
+        }
+        return cell;
     }
 }

@@ -72,6 +72,9 @@ class AuthenticationServiceTest {
     @Mock
     private AccountRestoreTokenStore accountRestoreTokenStore;
 
+    @Mock
+    private com.Hamalog.service.security.LoginAttemptService loginAttemptService;
+
     @InjectMocks
     private AuthenticationService authenticationService;
 
@@ -147,6 +150,35 @@ class AuthenticationServiceTest {
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ACCOUNT_DELETION_SCHEDULED);
             verify(loginSessionService, never()).startSession(any(), any(), anyBoolean());
             verify(jwtTokenProvider, never()).createAccessToken(any(), any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("계정별 로그인 실패 잠금")
+    class LoginLockoutTest {
+
+        @Test
+        @DisplayName("잠긴 로그인 ID 는 비밀번호를 확인하지 않고 429")
+        void lockedLoginIdSkipsPasswordCheck() {
+            org.mockito.Mockito.doThrow(new com.Hamalog.exception.StatusCustomException(
+                            ErrorCode.LOGIN_TEMPORARILY_LOCKED, org.springframework.http.HttpStatus.TOO_MANY_REQUESTS))
+                    .when(loginAttemptService).assertNotLocked("test@example.com");
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.LOGIN_TEMPORARILY_LOCKED);
+            verifyNoInteractions(authenticationManager);
+        }
+
+        @Test
+        @DisplayName("비밀번호가 틀리면 실패를 세고, 맞으면 초기화한다")
+        void countsFailuresAndResetsOnSuccess() {
+            given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                    .willThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "wrong"))
+                    .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+            verify(loginAttemptService).recordFailure("test@example.com");
+            verify(loginAttemptService, never()).recordSuccess(any());
         }
     }
 

@@ -23,6 +23,7 @@ public class MemberProfileService {
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
     private final MemberConsentService memberConsentService;
+    private final LoginSessionService loginSessionService;
 
     /**
      * 회원 프로필 조회
@@ -40,7 +41,7 @@ public class MemberProfileService {
      * 로그인 ID로 회원 프로필 조회
      */
     public MemberProfileResponse getProfileByLoginId(String loginId) {
-        log.info("회원 프로필 조회 - loginId: {}", loginId);
+        log.debug("회원 프로필 조회 - loginId: {}", com.Hamalog.logging.SensitiveDataMasker.maskEmail(loginId));
 
         Member member = memberRepository.findByLoginId(loginId)
                 .orElseThrow(MemberNotFoundException::new);
@@ -74,10 +75,12 @@ public class MemberProfileService {
     }
 
     /**
-     * 비밀번호 변경
+     * 비밀번호 변경. 바꾸면 이 기기(currentSessionId)만 남기고 다른 기기의 세션을 모두 끝낸다.
+     *
+     * @param currentSessionId 요청을 보낸 세션 (access token 의 sid)
      */
     @Transactional(rollbackFor = {Exception.class})
-    public void changePassword(Long memberId, PasswordChangeRequest request) {
+    public void changePassword(Long memberId, String currentSessionId, PasswordChangeRequest request) {
         log.info("비밀번호 변경 시작 - memberId: {}", memberId);
 
         // 새 비밀번호 확인 일치 검증
@@ -101,7 +104,8 @@ public class MemberProfileService {
         // 비밀번호 변경
         String encodedNewPassword = passwordEncoder.encode(request.newPassword());
         member.changePassword(encodedNewPassword);
+        int endedSessions = loginSessionService.endOtherSessionsAfterCredentialChange(memberId, currentSessionId);
 
-        log.info("비밀번호 변경 완료 - memberId: {}", memberId);
+        log.info("비밀번호 변경 완료 - memberId: {}, 종료한 다른 세션: {}", memberId, endedSessions);
     }
 }

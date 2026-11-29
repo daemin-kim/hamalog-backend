@@ -38,6 +38,9 @@ class MemberProfileServiceTest {
     @Mock
     private MemberConsentService memberConsentService;
 
+    @Mock
+    private LoginSessionService loginSessionService;
+
     @InjectMocks
     private MemberProfileService memberProfileService;
 
@@ -191,10 +194,12 @@ class MemberProfileServiceTest {
             when(passwordEncoder.encode("newPassword123!")).thenReturn("newEncodedPassword");
 
             // when
-            memberProfileService.changePassword(1L, request);
+            memberProfileService.changePassword(1L, "sid-current", request);
 
             // then
             verify(passwordEncoder).encode("newPassword123!");
+            // 이 기기만 남기고 다른 기기의 세션을 모두 끝낸다
+            verify(loginSessionService).endOtherSessionsAfterCredentialChange(1L, "sid-current");
         }
 
         @Test
@@ -206,7 +211,7 @@ class MemberProfileServiceTest {
             );
 
             // when & then
-            assertThatThrownBy(() -> memberProfileService.changePassword(1L, request))
+            assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current", request))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PASSWORD_CONFIRM_MISMATCH);
         }
@@ -222,7 +227,7 @@ class MemberProfileServiceTest {
             when(passwordEncoder.matches("wrongPassword", "encodedPassword")).thenReturn(false);
 
             // when & then
-            assertThatThrownBy(() -> memberProfileService.changePassword(1L, request))
+            assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current", request))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_CURRENT_PASSWORD);
         }
@@ -239,7 +244,7 @@ class MemberProfileServiceTest {
             when(passwordEncoder.matches("currentPassword", "encodedPassword")).thenReturn(true);
 
             // when & then
-            assertThatThrownBy(() -> memberProfileService.changePassword(1L, request))
+            assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current", request))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SAME_AS_CURRENT_PASSWORD);
         }
@@ -254,7 +259,7 @@ class MemberProfileServiceTest {
             when(memberRepository.findById(99L)).thenReturn(Optional.empty());
 
             // when & then
-            assertThatThrownBy(() -> memberProfileService.changePassword(99L, request))
+            assertThatThrownBy(() -> memberProfileService.changePassword(99L, "sid-current", request))
                     .isInstanceOf(MemberNotFoundException.class);
         }
     }

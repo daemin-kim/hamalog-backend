@@ -14,6 +14,7 @@ import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
 import com.Hamalog.service.auth.LoginSessionService.IssuedSession;
 import com.Hamalog.service.auth.LoginSessionService.RotatedSession;
+import com.Hamalog.service.security.LoginAttemptService;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -53,18 +54,24 @@ public class AuthenticationService {
     private final MemberConsentService memberConsentService;
     private final SecurityContextUtils securityContextUtils;
     private final AccountRestoreTokenStore accountRestoreTokenStore;
+    private final LoginAttemptService loginAttemptService;
 
     /**
      * 사용자 인증 후 JWT 토큰을 생성합니다. 비밀번호가 틀리면 로그인 실패 기록을 남깁니다.
+     *
+     * <p>로그인 ID 별로 실패를 센다 ({@link LoginAttemptService}, 기본 15분 10회 → 15분 잠금). 잠긴 동안은 비밀번호를
+     * 확인하지 않고 429 LOGIN_TEMPORARILY_LOCKED. 없는 이메일도 같은 방식으로 센다.
      *
      * @param loginId 로그인 ID (이메일)
      * @param password 비밀번호
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간)
      * @throws CustomException 회원을 찾을 수 없는 경우
      * @throws AccountDeletionScheduledException 403 — 비밀번호는 맞지만 탈퇴 유예 중 (details 에 restoreToken)
+     * @throws com.Hamalog.exception.StatusCustomException 429 LOGIN_TEMPORARILY_LOCKED (details.retryAfterMinutes)
      */
     @Transactional(rollbackFor = {Exception.class})
     public LoginResponse authenticateAndGenerateToken(String loginId, String password) {
+        loginAttemptService.assertNotLocked(loginId);
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
@@ -73,14 +80,17 @@ public class AuthenticationService {
         } catch (BadCredentialsException e) {
             // 따로 커밋된다 (REQUIRES_NEW). 없는 이메일은 기록하지 않는다.
             loginHistoryService.recordLoginFailure(loginId, securityContextUtils.currentLoginClient(), "BAD_CREDENTIALS");
+            loginAttemptService.recordFailure(loginId);
             throw e;
         } catch (DisabledException e) {
             // 비밀번호 확인 뒤에만 계정 상태를 본다 (SecurityConfig). 비활성 = 탈퇴 유예 중
+            loginAttemptService.recordSuccess(loginId);
             Member member = memberRepository.findByLoginId(loginId)
                     .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
             throw deletionScheduled(member);
         }
 
+        loginAttemptService.recordSuccess(loginId);
         Member member = memberRepository.findByLoginId(loginId)
             .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
 

@@ -224,6 +224,19 @@ public class LoginSessionService {
     }
 
     /**
+     * 비밀번호 변경 뒤: 이 기기만 남기고 다른 세션을 모두 끝내고, 세션 도입 전(sid 없는) refresh token 도 폐기한다.
+     * 비밀번호를 바꾼 이유가 계정 도용이면 공격자의 기기도 여기서 끊긴다.
+     *
+     * @return 종료한 세션 수
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public int endOtherSessionsAfterCredentialChange(Long memberId, String currentSessionId) {
+        int ended = endOtherSessions(memberId, currentSessionId);
+        refreshTokenService.revokeLegacyTokens(memberId, LocalDateTime.now());
+        return ended;
+    }
+
+    /**
      * 모든 세션 종료 (모든 기기 로그아웃, Apple 연결 해제·계정 삭제, 회원 탈퇴). 세션 도입 전 토큰도 폐기한다.
      *
      * @return 종료한 세션 수

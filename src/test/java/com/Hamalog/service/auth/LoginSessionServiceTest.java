@@ -311,6 +311,19 @@ class LoginSessionServiceTest {
         }
 
         @Test
+        @DisplayName("비밀번호 변경 뒤: 이 기기만 남기고 끝내고, 세션 도입 전(sid 없는) 토큰도 폐기")
+        void endOtherSessionsAfterCredentialChange() {
+            when(loginHistoryRepository.findOpenSessionIdsByMemberId(1L)).thenReturn(List.of("sid-A", "sid-current"));
+
+            int ended = service.endOtherSessionsAfterCredentialChange(1L, "sid-current");
+
+            assertThat(ended).isEqualTo(1);
+            verify(refreshTokenService).revokeBySessionIds(eq(List.of("sid-A")), any());
+            verify(revokedSessionRegistry).revokeAfterCommit(List.of("sid-A"));
+            verify(refreshTokenService).revokeLegacyTokens(eq(1L), any());
+        }
+
+        @Test
         @DisplayName("모든 세션 종료: 세션 도입 전 토큰까지 폐기")
         void endAllSessions() {
             when(loginHistoryRepository.findOpenSessionIdsByMemberId(1L)).thenReturn(List.of("sid-A", "sid-B"));

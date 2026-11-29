@@ -346,7 +346,7 @@ class MedicationRecordRepositoryTest {
 
     @Test
     @DisplayName("회차 기준으로 기록을 찾고, 스케줄별 누적 복용 횟수를 센다")
-    void findByTimeAndDate_AndCountTakenByScheduleIds() {
+    void findByTimeAndDate_AndTakenDosesByScheduleIds() {
         // given
         LocalDate date = LocalDate.of(2026, 11, 28);
         MedicationRecord dose = entityManager.persistAndFlush(
@@ -359,13 +359,15 @@ class MedicationRecordRepositoryTest {
         assertThat(medicationRecordRepository.findDoseRecordForUpdate(
                 morningTime.getMedicationTimeId(), date))
                 .get().extracting(MedicationRecord::getMedicationRecordId).isEqualTo(dose.getMedicationRecordId());
-        assertThat(medicationRecordRepository.countTakenByScheduleIds(List.of(
+        // 복용 완료 + 회차 날짜가 있는 기록만 (안 먹음·날짜 모르는 과거 기록 제외)
+        assertThat(medicationRecordRepository.findTakenDosesByScheduleIds(List.of(
                 testSchedule.getMedicationScheduleId(), anotherSchedule.getMedicationScheduleId())))
-                .singleElement()
-                .satisfies(row -> {
-                    assertThat(row.scheduleId()).isEqualTo(testSchedule.getMedicationScheduleId());
-                    assertThat(row.takenCount()).isEqualTo(2L);
-                });
+                .extracting("scheduleId", "timeId", "scheduledDate")
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(testSchedule.getMedicationScheduleId(),
+                                morningTime.getMedicationTimeId(), date),
+                        org.assertj.core.groups.Tuple.tuple(testSchedule.getMedicationScheduleId(),
+                                eveningTime.getMedicationTimeId(), date));
     }
 
     private Member createTestMember(String loginId) {

@@ -38,13 +38,14 @@ class MedicationScheduleDoseTest {
     }
 
     @Test
-    @DisplayName("전체 회차 수는 현재 복용 시각 기준 (D22: 시각이 바뀌면 다시 계산)")
+    @DisplayName("전체 회차 수는 실제 회차 기준: 지운 시각은 지우기 전 회차까지 센다")
     void totalDoseCountWithDeletedTime() {
         MedicationSchedule schedule = schedule(7);
         schedule.addMedicationTime(LocalTime.of(9, 0));
         MedicationTime evening = schedule.addMedicationTime(LocalTime.of(21, 0));
         evening.delete(LocalDate.of(2026, 11, 27).atTime(15, 0));
 
-        assertThat(schedule.getTotalDoseCount()).isEqualTo(7);
+        // 아침 7 + 저녁은 삭제 전 25·26일 2회
+        assertThat(schedule.getTotalDoseCount()).isEqualTo(9);
     }
 }

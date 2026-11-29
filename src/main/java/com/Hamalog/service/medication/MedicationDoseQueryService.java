@@ -2,15 +2,16 @@ package com.Hamalog.service.medication;
 
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationDose;
+import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.dto.medication.projection.ScheduleGroupProjection;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -43,10 +44,10 @@ public class MedicationDoseQueryService {
         log.debug("하루 복용 회차 조회 - memberId: {}, date: {}", memberId, targetDate);
 
         List<MedicationDose> doses = medicationDoseReader.readDoses(memberId, targetDate, targetDate, now);
-        Set<Long> scheduleIds = doses.stream()
-                .map(dose -> dose.schedule().getMedicationScheduleId())
-                .collect(Collectors.toSet());
-        Map<Long, Long> takenCounts = medicationDoseReader.countTakenBySchedule(scheduleIds);
+        Map<Long, MedicationSchedule> schedules = new LinkedHashMap<>();
+        doses.forEach(dose -> schedules.putIfAbsent(dose.schedule().getMedicationScheduleId(), dose.schedule()));
+        Set<Long> scheduleIds = schedules.keySet();
+        Map<Long, Long> takenCounts = medicationDoseReader.countTakenBySchedule(schedules.values());
         // 홈 약 줄의 그룹 색 점·이름 (스케줄 ID 로 한 번에)
         Map<Long, ScheduleGroupProjection> groups = medicationScheduleGroupService.findGroupsBySchedules(scheduleIds);
 

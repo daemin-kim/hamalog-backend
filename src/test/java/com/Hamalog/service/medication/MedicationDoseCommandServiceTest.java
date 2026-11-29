@@ -99,7 +99,7 @@ class MedicationDoseCommandServiceTest {
         lenient().when(medicationScheduleRepository.findById(101L)).thenReturn(Optional.of(schedule));
         lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        lenient().when(medicationRecordRepository.countTakenByScheduleIds(anyCollection())).thenReturn(List.of());
+        lenient().when(medicationRecordRepository.findTakenDosesByScheduleIds(anyCollection())).thenReturn(List.of());
         lenient().when(medicationDoseQueryService.getDailyDoses(eq(MEMBER_ID), any()))
                 .thenAnswer(invocation -> new DailyDoseResponse(invocation.getArgument(1), null, List.of(), null));
     }
@@ -284,6 +284,57 @@ class MedicationDoseCommandServiceTest {
                     .isInstanceOf(MedicationTimeNotFoundException.class);
             assertThat(service.recordDose(MEMBER_ID, 101L, 12L, TODAY.minusDays(1), taken(null)).status())
                     .isEqualTo(DoseStatus.TAKEN_LATE);
+        }
+
+        @Test
+        @DisplayName("실패: 복용을 끝낸 뒤의 회차는 INVALID_DOSE_DATE (끝내기 전 회차는 가능) - 취소도 같다")
+        void fail_afterFinish() {
+            // 오늘 10:00 에 복용 끝 → 오늘 09:00 회차는 유효, 19:00 회차는 없음
+            schedule.finish(TODAY.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 12L, TODAY, taken(null)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
+            assertThatThrownBy(() -> service.cancelDose(MEMBER_ID, 101L, 12L, TODAY))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
+            assertThat(service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null)).status())
+                    .isEqualTo(DoseStatus.TAKEN_LATE);
+        }
+
+        @Test
+        @DisplayName("실패: 복용 중에 추가한 시각은 적용일 전 회차를 기록할 수 없다 (INVALID_DOSE_DATE)")
+        void fail_beforeEffectiveFrom() {
+            MedicationTime added = new MedicationTime(schedule, LocalTime.of(13, 0), TODAY);
+            org.springframework.test.util.ReflectionTestUtils.setField(added, "medicationTimeId", 13L);
+            schedule.getMedicationTimes().add(added);
+
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 13L, TODAY.minusDays(1), taken(null)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
+            verify(medicationRecordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("누적 복용 횟수는 회차가 있는 기록만 센다 (끝낸 뒤로 미리 기록해 둔 회차·기간 밖 기록 제외)")
+        void takenCountUsesDoseRule() {
+            schedule.finish(TODAY.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
+            when(medicationRecordRepository.findTakenDosesByScheduleIds(anyCollection())).thenReturn(List.of(
+                    new com.Hamalog.dto.medication.projection.TakenDoseProjection(101L, 11L, TODAY.minusDays(1)),
+                    new com.Hamalog.dto.medication.projection.TakenDoseProjection(101L, 11L, TODAY),
+                    // 끝내기 전에 미리 기록한 오늘 19:00 (끝낸 뒤라 회차 없음)
+                    new com.Hamalog.dto.medication.projection.TakenDoseProjection(101L, 12L, TODAY),
+                    // 기간 밖 (시작 전)
+                    new com.Hamalog.dto.medication.projection.TakenDoseProjection(101L, 11L, TODAY.minusDays(30))));
+
+            var dose = service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null));
+
+            assertThat(dose.takenCount()).isEqualTo(2);
+            assertThat(dose.takenCount()).isLessThanOrEqualTo(dose.totalCount());
+            // 시작 20일 전부터 오늘 아침까지: 하루 2회 × 20일 + 오늘 아침 1회
+            assertThat(dose.totalCount()).isEqualTo(41);
+            assertThat(dose.doseIndex()).isEqualTo(41);
         }
     }
 

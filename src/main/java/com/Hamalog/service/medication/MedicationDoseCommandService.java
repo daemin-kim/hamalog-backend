@@ -92,7 +92,8 @@ public class MedicationDoseCommandService {
         List<MissionRewardResponse> rewards = missionRewardService.rewardDoseRecorded(memberId, date);
 
         MedicationDose dose = MedicationDose.of(target.schedule(), target.time(), date, record, dosePolicy, now);
-        long takenCount = medicationDoseReader.countTakenBySchedule(List.of(scheduleId)).getOrDefault(scheduleId, 0L);
+        long takenCount = medicationDoseReader.countTakenBySchedule(List.of(target.schedule()))
+                .getOrDefault(scheduleId, 0L);
         return DoseResponse.from(dose, takenCount, medicationScheduleGroupService.findGroupOfSchedule(scheduleId))
                 .withRewards(rewards);
     }
@@ -145,7 +146,8 @@ public class MedicationDoseCommandService {
     // ========== Private Methods ==========
 
     /**
-     * 회차 검증: 스케줄 존재 → 소유권 → 복용 시각 소속 → 날짜 범위 → 삭제 전 회차
+     * 회차 검증: 스케줄 존재 → 소유권 → 복용 시각 소속 → 날짜 범위 → 삭제 전 회차 → 회차가 있는지
+     * (하루 회차 조회와 같은 규칙 {@link MedicationSchedule#hasDose} - 복용을 끝낸 뒤·시각 적용 전 회차는 없다)
      */
     private DoseTarget loadTarget(Long memberId, Long scheduleId, Long timeId, LocalDate date, LocalDateTime now) {
         MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId)
@@ -166,6 +168,11 @@ public class MedicationDoseCommandService {
         LocalDateTime plannedAt = DosePolicy.plannedAt(date, time.getTakeTime());
         if (time.isDeletedAt(plannedAt)) {
             throw new MedicationTimeNotFoundException();
+        }
+        if (!schedule.hasDose(time, date)) {
+            // 복용을 끝낸 뒤, 나중에 추가한 시각의 적용일 전, 복용 끝(비활성) 스케줄 - 예전에는 기록돼 누적 횟수·연속 기록에 섞였다
+            log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, date: {}", scheduleId, timeId, date);
+            throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
         }
 
         return new DoseTarget(schedule, time, date, plannedAt);

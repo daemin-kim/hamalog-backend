@@ -234,6 +234,11 @@ public class SecurityConfig {
         config.addAllowedMethod("DELETE");
         config.addAllowedMethod("OPTIONS");
 
+        // 웹 앱이 읽어야 하는 응답 헤더 (기본으로는 CORS 단순 응답 헤더만 보인다)
+        // Retry-After: 429·503 대기 시간 배너 "42초 뒤에" (QA R2-006), Content-Disposition: 내보내기·사진 파일 이름
+        config.addExposedHeader("Retry-After");
+        config.addExposedHeader("Content-Disposition");
+
         // ✅ Preflight 캐시 시간 설정 (1시간)
         config.setMaxAge(3600L);
 

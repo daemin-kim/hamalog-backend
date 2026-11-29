@@ -188,6 +188,8 @@ class SecurityConfigTest {
 
         UrlBasedCorsConfigurationSource source = (UrlBasedCorsConfigurationSource) corsConfigurationSource;
         CorsConfiguration config = source.getCorsConfigurations().get("/**");
+        assertThat(config.getExposedHeaders()).as("웹 앱이 429·503 대기 시간을 읽게 (QA R2-006)")
+                .contains("Retry-After", "Content-Disposition");
         
         assertThat(config).isNotNull();
         assertThat(config.getAllowedOriginPatterns()).contains("http://localhost:3000");

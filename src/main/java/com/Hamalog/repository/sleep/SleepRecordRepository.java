@@ -37,4 +37,8 @@ public interface SleepRecordRepository extends JpaRepository<SleepRecord, Long> 
 
     // 회원의 수면 기록이 하나라도 있는지 (홈 첫 방문 판단)
     boolean existsByMember_MemberId(Long memberId);
+
+    // 내 데이터 내보내기: 회원의 수면 기록을 날짜 순으로 나눠 읽기
+    org.springframework.data.domain.Slice<SleepRecord> findByMember_MemberIdOrderByRecordDateAsc(
+            Long memberId, org.springframework.data.domain.Pageable pageable);
 }

@@ -74,6 +74,9 @@ public interface MoodDiaryRepository extends JpaRepository<MoodDiary, Long> {
             @Param("endDate") LocalDate endDate
     );
 
+    // 내 데이터 내보내기: 회원의 일기를 날짜 순으로 나눠 읽기
+    org.springframework.data.domain.Slice<MoodDiary> findByMember_MemberIdOrderByDiaryDateAsc(Long memberId, Pageable pageable);
+
     // 회원의 일기가 하나라도 있는지 (홈 첫 방문 판단)
     boolean existsByMember_MemberId(Long memberId);
 

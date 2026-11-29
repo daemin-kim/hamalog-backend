@@ -1874,26 +1874,59 @@ formData.append('image', imageFile); // 선택
 
 - 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
 
-**내보내기 응답**
+**내보내기 응답** (`GET /export/my-data`, `GET /export/my-data/download` 파일 내용 - 형식 `2.0`, 2026-11 변경)
+
+개인정보 이동권용 **전체** 데이터입니다. 예전(1.0)에는 마음 일기 최근 1년·증상 최근 1000건만 담고 수면·직접 입력 증상·동의·그룹·회차 상태가 빠져 있었습니다.
+기간·건수 제한 없이 모두 담고, 목록은 오래된 것부터입니다. 예전 필드는 그대로 두고 필드를 더했습니다.
 
 ```json
 {
-  "meta": {
-    "exportedAt": "2025-12-23T15:30:00",
-    "format": "JSON",
-    "version": "1.0"
-  },
-  "member": {
-    "memberId": 1,
-    "name": "홍길동",
-    "nickName": "길동이"
-  },
-  "medicationSchedules": [...],
-  "medicationRecords": [...],
-  "moodDiaries": [...],
-  "sideEffectRecords": [...]
+  "meta": { "exportedAt": "2026-11-29T12:00:00", "format": "JSON", "version": "2.0" },
+  "member": { "memberId": 1, "loginId": "me@hamalog.com", "accountType": "EMAIL", "name": "홍길동", "nickName": "길동이",
+              "phoneNumber": "01012345678", "birth": "1990-01-01", "email": null, "createdAt": "2026-11-01T10:00:00" },
+  "consent": { "termsVersion": "v2", "termsAgreedAt": "…", "ageOver14AgreedAt": "…", "termsOfServiceAgreedAt": "…",
+               "privacyPolicyAgreedAt": "…", "sensitiveInfoAgreedAt": "…", "nightNotificationAgreedAt": null,
+               "marketingAgreedAt": null, "marketingThirdPartyAgreedAt": null },
+  "notificationSettings": { "doseAlarmEnabled": true, "…": "알림 설정 응답과 같음" },
+  "medicationSchedules": [
+    { "scheduleId": 101, "name": "혈압약", "hospitalName": null, "prescriptionDate": null, "memo": null,
+      "startOfAd": "2026-11-20", "prescriptionDays": 30, "perDay": 2, "alarmType": "SOUND",
+      "isActive": true, "finishedAt": null, "createdAt": "2026-11-20T09:00:00", "hasImage": true, "groupId": 3,
+      "times": [ { "timeId": 2, "takeTime": "09:00:00", "effectiveFrom": null, "deletedAt": null, "createdAt": "…" } ] }
+  ],
+  "medicationGroups": [ { "groupId": 3, "name": "병원 처방약", "description": null, "color": "BLUE", "createdAt": "…", "scheduleIds": [101] } ],
+  "medicationRecords": [
+    { "recordId": 503, "scheduleId": 101, "medicationName": "혈압약", "timeId": 2, "scheduledDate": "2026-11-28",
+      "plannedAt": "2026-11-28T09:00:00", "status": "SKIPPED", "isTakeMedication": false, "realTakeTime": null }
+  ],
+  "moodDiaries": [ { "diaryId": 7, "diaryDate": "2025-10-01", "moodType": "SAD", "diaryType": "FREE_FORM", "content": "…",
+                     "templateAnswer1": null, "templateAnswer2": null, "templateAnswer3": null, "templateAnswer4": null,
+                     "freeContent": "…", "createdAt": "…" } ],
+  "sideEffectRecords": [ { "recordId": 9, "createdAt": "…", "sideEffects": ["두통(심각도: 2)"], "linkedScheduleId": 101,
+                           "items": [ { "sideEffectId": 9, "name": "두통", "category": "PHYSICAL", "custom": false, "degree": 2 } ] } ],
+  "customSideEffects": [ { "sideEffectId": 41, "name": "손톱 깨짐", "createdAt": "…" } ],
+  "sleepRecords": [ { "recordId": 5, "recordDate": "2026-11-29", "sleepAt": "2026-11-28T23:40:00", "wakeAt": "2026-11-29T07:30:00",
+                      "durationMinutes": 470, "refreshed": true } ]
 }
 ```
+
+- `medicationSchedules[].times` 에는 삭제·변경된 복용 시각도 있습니다 (`deletedAt`). 지난 기록의 `timeId` 가 가리킵니다.
+- `medicationRecords[].status`: `TAKEN`·`TAKEN_LATE`·`SKIPPED` (회차 날짜를 모르는 아주 예전 기록은 `null`). 기록 없는 회차(놓침)는 JSON 에 넣지 않고 CSV 에 있습니다.
+- `consent`·`notificationSettings` 는 없으면 `null`. 하마씨(코인·아이템)는 넣지 않습니다.
+
+**진료용 복약 CSV** (`GET /export/medication-records?startDate=&endDate=`, UTF-8 BOM, 2026-11 변경)
+
+```
+날짜,예정 시각,약 이름,상태,복용 시각
+2026-11-27,09:00,혈압약,놓침,
+2026-11-27,01:00,수면제,복용,2026-11-28 01:10:00
+2026-11-28,09:00,혈압약,안 먹음,
+```
+
+- 한 줄 = 기간 안의 **회차** 하나. `날짜` 는 회차 날짜(04:00 기준 - 새벽 1시 회차는 전날), 날짜·예정 시각 순.
+- `상태`: `복용`·`늦게 복용`(예정 + 2시간 뒤)·`안 먹음`·`놓침`·`기록 전`(오늘 예정 시각 ~ 2시간). 아직 오지 않은 회차와 기록하지 않은 등록 전 회차는 넣지 않습니다.
+- 예전에는 실제 복용 시각의 날짜로 걸러 새벽 회차가 다른 날로 가고, `안 먹음` 기록이 빠지고, 순서가 없었습니다. 머리글도 `날짜,약 이름,복용 여부,복용 시간` 에서 바뀌었습니다.
+- 시작일이 종료일보다 늦으면 `400 INVALID_QUERY_RANGE`.
 
 ---
 

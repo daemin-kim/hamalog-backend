@@ -61,6 +61,13 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
            "WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds AND mr.scheduledDate IS NOT NULL")
     List<RecordedDoseProjection> findRecordedDosesByScheduleIds(@Param("scheduleIds") Collection<Long> scheduleIds);
 
+    // 내 데이터 내보내기: 회원의 복약 기록을 회차 날짜 순으로 나눠 읽기
+    @Query("SELECT mr FROM MedicationRecord mr JOIN FETCH mr.medicationTime " +
+           "WHERE mr.medicationSchedule.member.memberId = :memberId " +
+           "ORDER BY mr.scheduledDate ASC, mr.medicationRecordId ASC")
+    org.springframework.data.domain.Slice<MedicationRecord> findForExportByMemberId(
+            @Param("memberId") Long memberId, org.springframework.data.domain.Pageable pageable);
+
     // Efficient batch delete for member deletion (by schedule IDs)
     @Modifying
     @Query("DELETE FROM MedicationRecord mr WHERE mr.medicationSchedule.medicationScheduleId IN :scheduleIds")

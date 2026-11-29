@@ -103,6 +103,10 @@ public class DataEncryptionUtil {
             return new KeyInitializationResult(new SecretKeySpec(randomKey, ALGORITHM), false);
         }
         
+        // 저장소에 공개된 개발·테스트 키나 자리표시자는 local·test 프로필에서만 쓸 수 있다
+        com.Hamalog.security.KnownDevelopmentKeys.rejectOutsideDevelopment(
+                encryptionKey, environment, "HAMALOG_ENCRYPTION_KEY(hamalog.encryption.key)");
+
         try {
             byte[] decodedKey = Base64.getDecoder().decode(encryptionKey);
             if (decodedKey.length != 32) {

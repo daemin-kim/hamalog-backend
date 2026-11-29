@@ -10,8 +10,6 @@ import io.jsonwebtoken.Claims;
 import java.lang.reflect.Method;
 import java.util.Base64;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -166,7 +164,7 @@ class JwtTokenProviderTest {
         initMethod.invoke(providerWithEmptySecret);
         
         // then - should be able to create and validate tokens
-        String token = providerWithEmptySecret.createToken("testuser", TEST_MEMBER_ID);
+        String token = providerWithEmptySecret.createAccessToken("testuser", TEST_MEMBER_ID, "sid-dev");
         assertThat(token).isNotNull();
         assertThat(providerWithEmptySecret.validateToken(token)).isTrue();
     }
@@ -190,42 +188,34 @@ class JwtTokenProviderTest {
     }
 
     @Test
-    @DisplayName("Should create token with extra claims")
-    void createToken_WithExtraClaims_ShouldIncludeClaims() throws Exception {
+    @DisplayName("access token 에는 subject·memberId·sid·issuer 클레임이 들어간다")
+    void createAccessToken_ContainsSessionClaims() throws Exception {
         // given
         initializeProvider();
-        String loginId = "testuser";
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put("role", "USER");
-        extraClaims.put("department", "IT");
-        extraClaims.put("level", 1);
-        
+
         // when
-        String token = jwtTokenProvider.createToken(loginId, TEST_MEMBER_ID, extraClaims);
+        String token = jwtTokenProvider.createAccessToken("testuser", TEST_MEMBER_ID, "sid-claims");
 
         // then
-        assertThat(token).isNotNull();
         Claims claims = jwtTokenProvider.getAllClaims(token);
-        assertThat(claims.get("role")).isEqualTo("USER");
-        assertThat(claims.get("department")).isEqualTo("IT");
-        assertThat(claims.get("level")).isEqualTo(1);
-        assertThat(claims.getSubject()).isEqualTo(loginId);
+        assertThat(claims.getSubject()).isEqualTo("testuser");
+        assertThat(claims.get("memberId", Long.class)).isEqualTo(TEST_MEMBER_ID);
+        assertThat(claims.get(JwtTokenProvider.SESSION_ID_CLAIM)).isEqualTo("sid-claims");
+        assertThat(claims.getIssuer()).isEqualTo("test-issuer");
     }
 
     @Test
-    @DisplayName("Should create token without extra claims when null")
-    void createToken_NullExtraClaims_ShouldCreateTokenWithoutExtraClaims() throws Exception {
-        // given
+    @DisplayName("peekMemberId: 서명이 맞는 토큰만 회원 ID 를 준다 (블랙리스트·세션 종료는 보지 않음)")
+    void peekMemberId_OnlyForSignedTokens() throws Exception {
         initializeProvider();
-        String loginId = "testuser";
-        
-        // when
-        String token = jwtTokenProvider.createToken(loginId, TEST_MEMBER_ID, null);
+        String token = jwtTokenProvider.createAccessToken("testuser", TEST_MEMBER_ID, "sid-peek");
 
-        // then
-        assertThat(token).isNotNull();
-        assertThat(jwtTokenProvider.validateToken(token)).isTrue();
-        assertThat(jwtTokenProvider.getLoginIdFromToken(token)).isEqualTo(loginId);
+        assertThat(jwtTokenProvider.peekMemberId(token)).contains(TEST_MEMBER_ID);
+        assertThat(jwtTokenProvider.peekMemberId(token.substring(0, token.length() - 2) + "xx")).isEmpty();
+        assertThat(jwtTokenProvider.peekMemberId("garbage")).isEmpty();
+        assertThat(jwtTokenProvider.peekMemberId(null)).isEmpty();
+        assertThat(jwtTokenProvider.peekMemberId(
+                tokenWithoutSid(io.jsonwebtoken.Jwts.builder().subject("x").issuer("test-issuer")))).isEmpty();
     }
 
     @Test
@@ -274,13 +264,14 @@ class JwtTokenProviderTest {
     }
 
     @Test
-    @DisplayName("세션 도입 전 토큰(sid 없음)은 세션 검사를 건너뛴다")
-    void validateToken_LegacyTokenWithoutSid_ShouldSkipSessionCheck() throws Exception {
+    @DisplayName("sid 없는 토큰(세션 도입 전·위조)은 서명이 맞아도 거부한다 — 세션 종료로 막을 수 없으므로")
+    void validateToken_TokenWithoutSid_ShouldReturnFalse() throws Exception {
         initializeProvider();
-        String token = createTokenWithMemberId("testuser");
+        String token = tokenWithoutSid(io.jsonwebtoken.Jwts.builder()
+                .subject("testuser").issuer("test-issuer").claim("memberId", TEST_MEMBER_ID));
 
-        assertThat(jwtTokenProvider.getSessionIdFromToken(token)).isNull();
-        assertThat(jwtTokenProvider.validateToken(token)).isTrue();
+        assertThat(jwtTokenProvider.getLoginIdFromToken(token)).isEqualTo("testuser");
+        assertThat(jwtTokenProvider.validateToken(token)).isFalse();
         org.mockito.Mockito.verifyNoInteractions(revokedSessionRegistry);
     }
 
@@ -358,19 +349,14 @@ class JwtTokenProviderTest {
         // given
         initializeProvider();
         String loginId = "testuser";
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put("role", "ADMIN");
-        extraClaims.put("permissions", "READ_WRITE");
-        
-        String token = jwtTokenProvider.createToken(loginId, TEST_MEMBER_ID, extraClaims);
+        String token = jwtTokenProvider.createAccessToken(loginId, TEST_MEMBER_ID, "sid-all-claims");
 
         // when
         Claims claims = jwtTokenProvider.getAllClaims(token);
-        
+
         // then
         assertThat(claims.getSubject()).isEqualTo(loginId);
-        assertThat(claims.get("role")).isEqualTo("ADMIN");
-        assertThat(claims.get("permissions")).isEqualTo("READ_WRITE");
+        assertThat(claims.get(JwtTokenProvider.SESSION_ID_CLAIM)).isEqualTo("sid-all-claims");
         assertThat(claims.getIssuedAt()).isBeforeOrEqualTo(new Date());
         assertThat(claims.getExpiration()).isAfter(new Date());
     }
@@ -456,34 +442,6 @@ class JwtTokenProviderTest {
         }
     }
 
-    @Test
-    @DisplayName("Should handle token with large claims payload")
-    void createToken_LargeClaims_ShouldHandleGracefully() throws Exception {
-        // given
-        initializeProvider();
-        String loginId = "testuser";
-        Map<String, Object> largeClaims = new HashMap<>();
-        
-        // Add many claims
-        for (int i = 0; i < 50; i++) {
-            largeClaims.put("claim" + i, "value" + i + "_".repeat(100));
-        }
-        
-        // when
-        String token = jwtTokenProvider.createToken(loginId, TEST_MEMBER_ID, largeClaims);
-
-        // then
-        assertThat(token).isNotNull();
-        assertThat(jwtTokenProvider.validateToken(token)).isTrue();
-        
-        Claims claims = jwtTokenProvider.getAllClaims(token);
-        assertThat(claims.getSubject()).isEqualTo(loginId);
-        // Token should include registered claims; size is at least the number of custom claims
-        assertThat(claims.entrySet().stream()
-                .filter(entry -> entry.getKey().startsWith("claim")))
-                .hasSize(50);
-    }
-
     private void initializeProvider() throws Exception {
         initializeProvider(jwtTokenProvider);
     }
@@ -494,7 +452,15 @@ class JwtTokenProviderTest {
         initMethod.invoke(provider);
     }
 
+    /** 같은 키로 서명했지만 sid 클레임이 없는 토큰 (createAccessToken 으로는 만들 수 없다) */
+    private String tokenWithoutSid(io.jsonwebtoken.JwtBuilder builder) {
+        return builder
+                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(java.util.Base64.getDecoder().decode(validBase64Secret)))
+                .compact();
+    }
+
     private String createTokenWithMemberId(String loginId) throws Exception {
-        return jwtTokenProvider.createToken(loginId, TEST_MEMBER_ID, null);
+        return jwtTokenProvider.createAccessToken(loginId, TEST_MEMBER_ID, "sid-" + loginId.hashCode());
     }
 }

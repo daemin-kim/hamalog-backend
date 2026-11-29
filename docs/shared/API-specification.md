@@ -829,7 +829,7 @@ formData.append('image', imageFile); // 선택
 | 최근 & MY 증상 | `/side-effect/recent` | `GET` | 오늘 포함 최근 14일, 최신순 배열. `?userId=` 는 호환용(생략 권장) |
 | 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임 |
 | 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
-| 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 (본인만) |
+| 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 (본인만), 선택 필터 `date` 또는 `from`·`to` |
 | 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
 | 삭제 | `/side-effect/{record-id}` | `DELETE` | 204 No Content |
 
@@ -967,6 +967,17 @@ formData.append('image', imageFile); // 선택
   ]
 }
 ```
+
+**목록 조회 (`GET /side-effect/list/{member-id}?page=0&size=20`)** — 최신순, 응답은 `records[]`(위 기록 응답) + 페이지 정보
+
+| **쿼리** | **설명** |
+| --- | --- |
+| `page`, `size` | 페이지 번호(0부터), 크기(최대 100) |
+| `date` (선택) | 그날 기록만. 하루 = `[date 04:00, 다음날 04:00)` (복용 회차와 같은 기준) |
+| `from`, `to` (선택) | 기간 기록만 (양 끝 포함, 최대 366일, 같은 04:00 기준). 둘 다 보내야 함 |
+
+- `date` 와 `from`·`to` 를 함께 보내거나, `from`·`to` 중 하나만 보내거나, `from > to`·366일 초과면 400 `INVALID_QUERY_RANGE`.
+- 필터가 없으면 전체 기록.
 
 ---
 
@@ -1131,6 +1142,286 @@ formData.append('image', imageFile); // 선택
   ]
 }
 ```
+
+---
+
+**홈 캘린더 API (`/home/calendar`)**
+
+> 홈 주간 캘린더(날짜별 복약 이행률·증상 표시)와 인사 문구용 연속 기록일을 한 번에 돌려준다. 회원은 토큰 기준(경로에 회원 ID 없음).
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 홈 캘린더 | `/home/calendar?from={yyyy-MM-dd}&to={yyyy-MM-dd}` | `GET` | 양 끝 포함, 최대 62일 (월간 6주 42일 포함) |
+
+**응답** (`GET /home/calendar?from=2026-11-23&to=2026-11-30`, 현재 2026-11-29 12:00)
+
+```json
+{
+  "from": "2026-11-23",
+  "to": "2026-11-30",
+  "today": "2026-11-29",
+  "streakDays": 11,
+  "hasAnyRecord": true,
+  "days": [
+    { "date": "2026-11-23", "doseRate": 50.0, "hasSymptom": false, "hasSleep": false, "hasDiary": false, "isFuture": false },
+    { "date": "2026-11-24", "doseRate": 50.0, "hasSymptom": false, "hasSleep": false, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-25", "doseRate": 100.0, "hasSymptom": true, "hasSleep": true, "hasDiary": false, "isFuture": false },
+    { "date": "2026-11-26", "doseRate": 33.3, "hasSymptom": false, "hasSleep": true, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-27", "doseRate": 100.0, "hasSymptom": true, "hasSleep": true, "hasDiary": false, "isFuture": false },
+    { "date": "2026-11-28", "doseRate": 33.3, "hasSymptom": true, "hasSleep": true, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-29", "doseRate": 100.0, "hasSymptom": true, "hasSleep": true, "hasDiary": true, "isFuture": false },
+    { "date": "2026-11-30", "doseRate": 0.0, "hasSymptom": false, "hasSleep": false, "hasDiary": false, "isFuture": true }
+  ]
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `today` | 오늘 (04:00 기준 논리적 날짜). 새벽 04:00 전에는 전날 |
+| `streakDays` | 연속 기록일 = 오늘(오늘 기록이 아직 없으면 어제)부터 거꾸로 "기록한 날"이 끊기지 않은 일수. 오늘·어제 모두 없으면 `0` |
+| `hasAnyRecord` | 기록이 한 번이라도 있는지 (기간과 무관) |
+| `days[].doseRate` | `GET /medication-doses?date=` 의 `summary.rate` 와 **같은 계산** (UPCOMING·DUE 제외). 그날 예정 회차가 없으면 `null`. 미래 날짜는 예정 회차가 있으면 `0.0` 이므로 `isFuture` 로 구분 |
+| `days[].hasSymptom` | 증상 기록 시각이 `[D 04:00, D+1 04:00)` 안 |
+| `days[].hasSleep` | 수면 기록 날짜(= 기상 날짜)가 D |
+| `days[].hasDiary` | 마음 일기 날짜가 D |
+| `days[].isFuture` | D > `today` |
+
+- **기록한 날** = 복약 체크(먹음·안 먹음, 회차 날짜 기준) · 증상(기록 시각 04:00 기준) · 수면(기상 날짜) · 마음 일기(일기 날짜) 중 하나라도 있는 날. 지난 회차를 소급 기록하면(최근 7일) 그 날짜도 기록한 날이 된다.
+- 홈 인사 문구 고르기 (ux home.md): `hasAnyRecord=false` → 첫 방문 / `streakDays ≥ 2` → "연속으로 N일째" / `streakDays = 1` → 시작 / `streakDays = 0 && hasAnyRecord` → 복귀 5종.
+- `from > to` 또는 62일 초과는 400 `INVALID_QUERY_RANGE`.
+
+---
+
+**하루 로그 API (`/daily-log`)**
+
+> 홈 [하루 로그] 탭용. 그날의 증상·수면·마음 일기 기록을 한 번에 돌려준다. 회원은 토큰 기준.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 하루 로그 | `/daily-log?date={yyyy-MM-dd}` | `GET` | `date` 생략 시 오늘 (04:00 기준) |
+
+**응답** (`GET /daily-log?date=2026-11-29`)
+
+```json
+{
+  "date": "2026-11-29",
+  "symptoms": [
+    {
+      "recordId": 4,
+      "createdAt": "2026-11-29T09:12:00",
+      "items": [
+        { "sideEffectId": 9, "name": "두통", "degree": 3, "code": "HEADACHE", "isCustom": false },
+        { "sideEffectId": 10, "name": "어지러움", "degree": 2, "code": "DIZZINESS", "isCustom": false }
+      ]
+    },
+    {
+      "recordId": 5,
+      "createdAt": "2026-11-30T01:30:00",
+      "items": [
+        { "sideEffectId": 1, "name": "우울감", "degree": 1, "code": "DEPRESSED", "isCustom": false }
+      ]
+    }
+  ],
+  "sleep": {
+    "sleepRecordId": 5,
+    "memberId": 1,
+    "recordDate": "2026-11-29",
+    "sleepAt": "2026-11-28T23:40:00",
+    "wakeAt": "2026-11-29T07:30:00",
+    "durationMinutes": 470,
+    "evaluation": "GOOD",
+    "refreshed": true,
+    "createdAt": "2026-11-29T07:35:12",
+    "updatedAt": null
+  },
+  "diary": {
+    "moodDiaryId": 4,
+    "moodType": "PEACEFUL",
+    "diaryType": "FREE_FORM",
+    "preview": "산책하고 와서 기분이 좋아졌다"
+  }
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `symptoms` | 기록 시각이 `[date 04:00, 다음날 04:00)` 인 증상 기록 (기록 시각 오름차순). 새벽 01:30 기록은 전날 하루에 들어간다. 없으면 `[]` |
+| `symptoms[].items` | 증상 기록 응답의 `sideEffects` 와 같은 형식. 심각도 높은 순 → 증상 ID 순 |
+| `sleep` | 그날(기상 날짜) 수면 기록 = 수면 기록 응답과 같은 형식. 없으면 `null` |
+| `diary` | 그날 마음 일기 요약. 없으면 `null` |
+| `diary.preview` | 본문 첫 줄(앞뒤 공백 제거, 템플릿 형식은 처음으로 답한 문항), 최대 40자 넘으면 40자 + `…`. 기분만 기록(`MOOD_ONLY`)이면 `null` → 앱이 "기분만 기록했어요" |
+
+---
+
+**리포트 API (`/report`)**
+
+> 리포트 탭의 [종합 · 수면 · 증상 · 마음] 세그먼트를 **한 번의 응답**으로 돌려준다. 기간은 오늘(04:00 기준)로 끝나는 7·30·60일. 변화 문장을 위해 바로 앞의 같은 길이 기간과 비교한다. 회원은 토큰 기준.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 리포트 | `/report?days={7\|30\|60}` | `GET` | `days` 생략 시 7. 그 밖의 값은 400 `INVALID_REPORT_PERIOD` |
+
+**응답** (`GET /report?days=7`, 현재 2026-11-29 12:00 — `symptom.daily` 는 7일 중 일부만 표시)
+
+```json
+{
+  "from": "2026-11-23",
+  "to": "2026-11-29",
+  "days": 7,
+  "recordDays": 7,
+  "hasEnoughData": true,
+  "medication": {
+    "activeNames": ["비타민D", "혈압약"],
+    "counted": 17, "taken": 11, "takenLate": 0, "skipped": 2, "missed": 4,
+    "rate": 64.7,
+    "previousRate": 33.3,
+    "recordDays": 7,
+    "schedules": [
+      { "scheduleId": 2, "name": "비타민D", "counted": 4, "taken": 2, "skipped": 0, "missed": 2, "rate": 50.0 },
+      { "scheduleId": 1, "name": "혈압약", "counted": 13, "taken": 9, "skipped": 2, "missed": 2, "rate": 69.2 }
+    ],
+    "feedback": [
+      "지난 7일 동안 약 17번 중 11번을 먹었어요.",
+      "이전 7일보다 먹은 비율이 31% 높아졌어요."
+    ]
+  },
+  "sleep": {
+    "recordDays": 5,
+    "hasEnoughData": true,
+    "averageDurationMinutes": 430,
+    "averageSleepTime": "23:46:00",
+    "averageWakeTime": "06:56:00",
+    "evaluationCounts": { "SHORT": 0, "GOOD": 5, "LONG": 0 },
+    "longest": { "date": "2026-11-29", "durationMinutes": 470 },
+    "shortest": { "date": "2026-11-27", "durationMinutes": 340 },
+    "previousAverageDurationMinutes": 510,
+    "records": [
+      { "date": "2026-11-25", "sleepAt": "2026-11-24T23:50:00", "wakeAt": "2026-11-25T07:10:00", "durationMinutes": 440, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-26", "sleepAt": "2026-11-25T23:10:00", "wakeAt": "2026-11-26T06:40:00", "durationMinutes": 450, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-27", "sleepAt": "2026-11-27T00:40:00", "wakeAt": "2026-11-27T06:20:00", "durationMinutes": 340, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-28", "sleepAt": "2026-11-27T23:30:00", "wakeAt": "2026-11-28T07:00:00", "durationMinutes": 450, "evaluation": "GOOD", "refreshed": true },
+      { "date": "2026-11-29", "sleepAt": "2026-11-28T23:40:00", "wakeAt": "2026-11-29T07:30:00", "durationMinutes": 470, "evaluation": "GOOD", "refreshed": true }
+    ],
+    "feedback": [
+      "지난 7일 중 기록한 5일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11:46에 잠들어 오전 6:56에 일어났어요."
+    ]
+  },
+  "symptom": {
+    "recordDays": 4,
+    "hasEnoughData": true,
+    "totalScore": 11,
+    "averageScore": 2.8,
+    "peak": {
+      "date": "2026-11-29", "score": 6,
+      "items": [
+        { "sideEffectId": 9, "name": "두통", "degree": 3 },
+        { "sideEffectId": 10, "name": "어지러움", "degree": 2 },
+        { "sideEffectId": 1, "name": "우울감", "degree": 1 }
+      ]
+    },
+    "rising": { "from": "2026-11-27", "to": "2026-11-29" },
+    "mainCategory": { "category": "PHYSICAL", "tabLabel": "신체", "sectionTitle": "신체 증상" },
+    "top": [
+      { "sideEffectId": 9, "code": "HEADACHE", "name": "두통", "category": "PHYSICAL", "count": 3, "totalScore": 6 },
+      { "sideEffectId": 10, "code": "DIZZINESS", "name": "어지러움", "category": "PHYSICAL", "count": 2, "totalScore": 3 },
+      { "sideEffectId": 1, "code": "DEPRESSED", "name": "우울감", "category": "EMOTION", "count": 1, "totalScore": 1 },
+      { "sideEffectId": 7, "code": "NAUSEA", "name": "메스꺼움", "category": "PHYSICAL", "count": 1, "totalScore": 1 }
+    ],
+    "daily": [
+      { "date": "2026-11-23", "score": 0, "items": [] },
+      { "date": "2026-11-27", "score": 1, "items": [{ "sideEffectId": 9, "name": "두통", "degree": 1 }] },
+      { "date": "2026-11-28", "score": 3, "items": [{ "sideEffectId": 9, "name": "두통", "degree": 2 }, { "sideEffectId": 10, "name": "어지러움", "degree": 1 }] }
+    ],
+    "feedback": [
+      "지난 7일 중 증상을 기록한 4일의 평균 점수는 2.8점이에요.",
+      "가장 높은 점수가 기록된 증상은 두통이고, 11월 27일부터 11월 29일까지 하루 점수가 높아졌어요."
+    ]
+  },
+  "mood": {
+    "recordDays": 4,
+    "hasEnoughData": true,
+    "distribution": { "HAPPY": 0, "EXCITED": 0, "PEACEFUL": 2, "ANXIOUS": 0, "LETHARGIC": 2, "ANGRY": 0, "SAD": 0 },
+    "top": [
+      { "moodType": "PEACEFUL", "days": 2, "lastDate": "2026-11-29" },
+      { "moodType": "LETHARGIC", "days": 2, "lastDate": "2026-11-28" }
+    ],
+    "daily": [
+      { "date": "2026-11-24", "moodType": "PEACEFUL" },
+      { "date": "2026-11-26", "moodType": "LETHARGIC" },
+      { "date": "2026-11-28", "moodType": "LETHARGIC" },
+      { "date": "2026-11-29", "moodType": "PEACEFUL" }
+    ],
+    "feedback": [
+      "지난 7일 동안 가장 많이 나타난 감정은 2일씩 기록된 평온, 무기력이에요.",
+      "이전 7일에는 슬픔이 가장 많았어요."
+    ]
+  }
+}
+```
+
+**공통**
+
+| **필드** | **설명** |
+| --- | --- |
+| `from` / `to` / `days` | 기간 `[오늘 − (days−1), 오늘]` |
+| `recordDays` | 기간 안에 무엇이든(복약 체크·증상·수면·일기) 기록한 날 수 → 종합 세그먼트 데이터 부족 판단 |
+| `hasEnoughData` (최상위·sleep·symptom·mood) | 그 영역 `recordDays ≥ 3` (D15). `false` 면 "아직 기록이 충분하지 않아요" 화면 |
+| `*.feedback` | 하마씨의 리포트 문장 (규칙 기반, 최대 2문장). 데이터 부족이면 `[]` |
+
+**복약 (`medication`, 종합 카드)** — 집계 기준은 `/medication-doses`·`/medication-stats` 와 같은 회차 상태
+
+| **필드** | **설명** |
+| --- | --- |
+| `activeNames` | 지금 복용 중인 약 이름 (활성 && 오늘이 복약 기간 안, 이름순). "외 n개" 는 앱이 표시 |
+| `counted` / `taken` | "n번 중 m번" — `counted` = TAKEN·TAKEN_LATE·SKIPPED·MISSED, `taken` = TAKEN + TAKEN_LATE. 오늘 아직 시간이 안 된 회차 제외 |
+| `takenLate` / `skipped` / `missed` | 늦게 먹음 / 안 먹음 / 기록 없는 지난 회차 |
+| `rate` | `taken / counted` (%), `counted = 0` 이면 `0.0` |
+| `previousRate` | 이전 같은 길이 기간의 이행률. 그 기간에 센 회차가 없으면 `null` |
+| `schedules` | 약별 이행 (센 회차가 있는 약만, 이름순). 복용을 끝낸 약도 끝내기 전 회차가 있으면 포함 |
+
+**수면 (`sleep`)** — 기록 날짜 = 기상 날짜
+
+| **필드** | **설명** |
+| --- | --- |
+| `averageDurationMinutes` | 평균 수면 시간(분, 반올림) |
+| `averageSleepTime` / `averageWakeTime` | 평균 취침·기상 시각. **자정 넘김 보정** (23:00 과 01:00 의 평균 = 00:00) |
+| `evaluationCounts` | 평가별 일수 (`SHORT`·`GOOD`·`LONG` 모두 포함) |
+| `longest` / `shortest` | 가장 길게·짧게 잔 날 (같으면 최근) — 접근성 요약 라벨용 |
+| `previousAverageDurationMinutes` | 이전 기간 평균 (기록 없으면 `null`) |
+| `records` | 기록한 날의 취침~기상 (날짜 오름차순, 기록 없는 날은 빠짐) — 일별 막대 그래프용 |
+
+**증상 (`symptom`)** — 하루 점수 = 그날 기록한 심각도 합 (D5), 날짜는 기록 시각 04:00 기준
+
+| **필드** | **설명** |
+| --- | --- |
+| `totalScore` / `averageScore` | 기간 점수 합 / **기록한 날의** 하루 점수 평균 (소수 첫째 자리, 기록 없으면 `null`) |
+| `peak` | 하루 점수가 가장 높은 날 (같으면 최근) — "최고 점수" 라벨 |
+| `rising` | `peak` 까지 하루 점수가 날마다 높아진 구간 (전날 점수 > 0, 2일 이상). 없으면 `null` |
+| `mainCategory` | 가장 많이 기록된 증상 그룹 ("주로 ○○ 증상이 있어요"). 기록 횟수 → 점수 합 → 그룹 순서. 직접 입력 증상은 제외 |
+| `top` | 점수 합이 높은 증상 최대 5개 (점수 합 → 횟수 → 최근 기록 → 이름 순). `count` = 기록한 횟수 |
+| `daily` | **기간의 모든 날짜** (기록 없는 날 `score: 0`, `items: []`). `items` 는 그날 증상(같은 증상은 가장 높은 심각도 하나, 심각도 높은 순) — 점 탭 말풍선용 |
+
+**마음 (`mood`)**
+
+| **필드** | **설명** |
+| --- | --- |
+| `distribution` | 기분 7가지 모두의 일수 |
+| `top` | 주요 감정 최대 3개 (일수 많은 순 → 같으면 최근 기록 우선) |
+| `daily` | 기록한 날의 기분 (날짜 오름차순) — 요일 그리드용, 빈 날은 회색 점 |
+
+**하마씨의 리포트 문장 규칙 (D15 규칙 기반, 서버 `ReportFeedbackRules`)**
+
+사실 → 변화 → (있으면) 다음 행동 순서, 영역마다 최대 2문장. 평가·훈계·원인 추정·진단 표현 없음, 감정은 이름 그대로, 해요체·느낌표 없음 (ux writing.md §5). 이름 뒤 조사(이에요/예요, 이고/고, 이/가)는 받침에 맞춘다.
+
+| **영역** | **1문장 (사실)** | **2문장 (위에서부터 첫 번째로 맞는 것)** |
+| --- | --- | --- |
+| 복약 | 센 회차 0 → 문장 없음 · 먹음 0 → "지난 7일 동안 먹었다고 기록한 약이 아직 없어요." · 모두 먹음 → "지난 7일 동안 약 14번을 모두 먹었어요." · 그 밖 → "지난 7일 동안 약 17번 중 11번을 먹었어요." | ① 이전 기간과 먹은 비율 차이 ≥ 10%p → "이전 7일보다 먹은 비율이 31% 높아졌어요/낮아졌어요." ② 최근 7일 안에 기록 없는 회차 → "아직 기록이 없는 약은 7일 안이라면 홈에서 날짜를 골라 기록할 수 있어요." (먹음 0 이면 ①은 건너뜀) |
+| 수면 | 매일 기록 → "지난 7일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11:46에 잠들어 오전 6:56에 일어났어요." · 일부만 → "지난 7일 중 기록한 5일 동안 하루 평균 …" | 이전 기간도 3일 이상 기록 && 평균 차이 ≥ 30분 → "이전 7일보다 평균 1시간 짧게/길게 잤어요." |
+| 증상 | 매일 기록 → "지난 7일 동안 하루 평균 증상 점수는 6점이에요." · 일부만 → "지난 7일 중 증상을 기록한 4일의 평균 점수는 2.8점이에요." | ① `rising` 있음 → "가장 높은 점수가 기록된 증상은 두통이고, 11월 27일부터 11월 29일까지 하루 점수가 높아졌어요." ② 그 밖 → "가장 높은 점수가 기록된 증상은 3번 기록된 두통이에요." |
+| 마음 | 최다 1개 → "지난 7일 동안 가장 많이 나타난 감정은 4일 동안 기록된 무기력이에요." · 동률 → "… 2일씩 기록된 평온, 무기력이에요." (최근 기록 순) | 이전 기간도 3일 이상 && 이전 최다 기분(1개)이 이번 최다에 없음 → "이전 7일에는 슬픔이 가장 많았어요." |
+
+- 숫자·시각 표기: 길이 "7시간 10분"(0분 생략), 시각 "오전/오후 h:mm"(0시 = 오전 12:00), 날짜 "11월 27일"(올해가 아니면 연도), 점수 소수 첫째 자리(.0 생략).
+- 리포트 하단 고지 "하마로그 리포트는 기록을 정리한 것으로, 진단이나 처방을 대신하지 않아요." 는 앱 고정 문구.
 
 ---
 
@@ -1318,6 +1609,13 @@ formData.append('image', imageFile); // 선택
 | `SLEEP_RECORD_ALREADY_EXISTS` | 해당 날짜에 이미 수면 기록이 있습니다. | 409 |
 | `INVALID_SLEEP_PERIOD` | 기상 시각은 취침 시각보다 늦어야 하고 수면 시간은 24시간 이하여야 합니다. | 400 |
 | `INVALID_SLEEP_QUERY_RANGE` | 조회 시작일은 종료일보다 늦을 수 없고 최대 366일까지 조회할 수 있습니다. | 400 |
+
+**홈 캘린더 · 하루 로그 · 리포트 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/list` 366일·필터 조합 오류) | 400 |
+| `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**
 

@@ -86,7 +86,7 @@ class MemberControllerTest {
                 .birth(LocalDate.of(1990, 1, 1))
                 .createdAt(LocalDateTime.now())
                 .build();
-        return MemberProfileResponse.from(member, MemberConsentResponse.from(null, "v1"));
+        return MemberProfileResponse.from(member, MemberConsentResponse.from(null, "v2"));
     }
 
     private static class MockCustomUserDetailsArgumentResolver implements HandlerMethodArgumentResolver {
@@ -192,7 +192,7 @@ class MemberControllerTest {
     class AgreeTerms {
 
         private final MemberConsentResponse agreed = new MemberConsentResponse(
-                "v1", LocalDateTime.of(2026, 11, 29, 10, 0), false,
+                "v2", LocalDateTime.of(2026, 11, 29, 10, 0), false,
                 new MemberConsentResponse.OptionalConsents(
                         new MemberConsentResponse.ConsentStatus(true, LocalDateTime.of(2026, 11, 29, 10, 0)),
                         new MemberConsentResponse.ConsentStatus(false, null),
@@ -206,12 +206,12 @@ class MemberControllerTest {
             mockMvc.perform(post("/member/terms")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
-                                    {"required":{"ageOver14":true,"termsOfService":true,"privacyPolicy":true},
+                                    {"required":{"ageOver14":true,"termsOfService":true,"privacyPolicy":true, "sensitiveInfo": true},
                                      "optional":{"nightNotification":true,"marketing":false,"marketingThirdParty":false},
-                                     "version":"v1"}
+                                     "version":"v2"}
                                     """))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.termsVersion").value("v1"))
+                    .andExpect(jsonPath("$.termsVersion").value("v2"))
                     .andExpect(jsonPath("$.termsConsentRequired").value(false))
                     .andExpect(jsonPath("$.optionalConsents.nightNotification.agreed").value(true));
         }
@@ -222,7 +222,7 @@ class MemberControllerTest {
             mockMvc.perform(post("/member/terms")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
-                                    {"required":{"ageOver14":true,"termsOfService":false,"privacyPolicy":true},"version":"v1"}
+                                    {"required":{"ageOver14":true,"termsOfService":false,"privacyPolicy":true, "sensitiveInfo": true},"version":"v2"}
                                     """))
                     .andExpect(status().isBadRequest());
 

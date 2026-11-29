@@ -49,7 +49,7 @@ class MemberConsentServiceTest {
     @BeforeEach
     void setUp() {
         termsProperties = new TermsProperties();
-        termsProperties.setVersion("v1");
+        termsProperties.setVersion("v2");
         termsConsentCache = new TermsConsentCache(termsProperties);
         service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties, termsConsentCache);
         member = Member.builder().memberId(MEMBER_ID).loginId("kakao_1@oauth2.internal").nickName("하마").build();
@@ -70,12 +70,12 @@ class MemberConsentServiceTest {
             given(memberConsentRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.empty());
             saveReturnsArgument();
             TermsAgreementRequest request = new TermsAgreementRequest(
-                    new TermsAgreementRequest.RequiredTerms(true, true, true),
-                    new TermsAgreementRequest.OptionalTerms(true, false, true), "v1");
+                    new TermsAgreementRequest.RequiredTerms(true, true, true, true),
+                    new TermsAgreementRequest.OptionalTerms(true, false, true), "v2");
 
             MemberConsentResponse response = service.agreeTerms(MEMBER_ID, request);
 
-            assertThat(response.termsVersion()).isEqualTo("v1");
+            assertThat(response.termsVersion()).isEqualTo("v2");
             assertThat(response.termsAgreedAt()).isNotNull();
             assertThat(response.termsConsentRequired()).isFalse();
             assertThat(response.optionalConsents().nightNotification().agreed()).isTrue();
@@ -92,7 +92,7 @@ class MemberConsentServiceTest {
         void requiredNotAgreed() {
             given(memberRepository.findById(MEMBER_ID)).willReturn(Optional.of(member));
             TermsAgreementRequest request = new TermsAgreementRequest(
-                    new TermsAgreementRequest.RequiredTerms(true, false, true), null, "v1");
+                    new TermsAgreementRequest.RequiredTerms(true, false, true, true), null, "v2");
 
             assertThatThrownBy(() -> service.agreeTerms(MEMBER_ID, request))
                     .isInstanceOf(CustomException.class)
@@ -105,7 +105,7 @@ class MemberConsentServiceTest {
         void versionMismatch() {
             given(memberRepository.findById(MEMBER_ID)).willReturn(Optional.of(member));
             TermsAgreementRequest request = new TermsAgreementRequest(
-                    new TermsAgreementRequest.RequiredTerms(true, true, true), null, "v0");
+                    new TermsAgreementRequest.RequiredTerms(true, true, true, true), null, "v0");
 
             assertThatThrownBy(() -> service.agreeTerms(MEMBER_ID, request))
                     .isInstanceOf(CustomException.class)
@@ -123,9 +123,9 @@ class MemberConsentServiceTest {
             saveReturnsArgument();
 
             MemberConsentResponse response = service.agreeTerms(MEMBER_ID,
-                    new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(true, true, true), null, "v1"));
+                    new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(true, true, true, true), null, "v2"));
 
-            assertThat(response.termsVersion()).isEqualTo("v1");
+            assertThat(response.termsVersion()).isEqualTo("v2");
             assertThat(response.termsAgreedAt()).isAfter(earlier);
             assertThat(response.termsConsentRequired()).isFalse();
             assertThat(response.optionalConsents().nightNotification().agreedAt()).isEqualTo(earlier);
@@ -149,11 +149,11 @@ class MemberConsentServiceTest {
         @DisplayName("동의한 버전이 현재 버전과 다르면 필요, 같으면 불필요")
         void versionCompared() {
             given(memberConsentRepository.findByMember_MemberId(MEMBER_ID))
-                    .willReturn(Optional.of(new MemberConsent(member, "v1", LocalDateTime.now())));
+                    .willReturn(Optional.of(new MemberConsent(member, "v2", LocalDateTime.now())));
 
             assertThat(service.isTermsConsentRequired(MEMBER_ID)).isFalse();
 
-            termsProperties.setVersion("v2");
+            termsProperties.setVersion("v3");
             assertThat(service.isTermsConsentRequired(MEMBER_ID)).isTrue();
         }
     }
@@ -166,7 +166,7 @@ class MemberConsentServiceTest {
         @DisplayName("성공: 보낸 항목만 바뀌고, 철회하면 동의 시각이 지워진다")
         void partialUpdate() {
             LocalDateTime earlier = LocalDateTime.of(2026, 1, 1, 9, 0);
-            MemberConsent consent = new MemberConsent(member, "v1", earlier);
+            MemberConsent consent = new MemberConsent(member, "v2", earlier);
             consent.updateOptionalConsents(true, true, null, earlier);
             given(memberConsentRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(consent));
 
@@ -203,7 +203,7 @@ class MemberConsentServiceTest {
     @DisplayName("회원가입용 recordConsent 는 같은 규칙으로 검증한다")
     void recordConsentValidates() {
         assertThatThrownBy(() -> service.recordConsent(member,
-                new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(false, true, true), null, "v1")))
+                new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(false, true, true, true), null, "v2")))
                 .extracting("errorCode").isEqualTo(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
 
         given(memberConsentRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.empty());

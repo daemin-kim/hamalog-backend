@@ -379,7 +379,7 @@ class SignupRequestTest {
     @DisplayName("필수 약관 중 하나라도 false 면 해당 항목 경로로 한국어 메시지와 함께 실패")
     void validation_WithRequiredTermFalse_ShouldFail() {
         TermsAgreementRequest agreements = new TermsAgreementRequest(
-                new TermsAgreementRequest.RequiredTerms(true, false, false), null, "v1");
+                new TermsAgreementRequest.RequiredTerms(true, false, false, true), null, "v2");
         SignupRequest signupRequest = createValidSignupRequestBuilder().agreements(agreements).build();
 
         Set<ConstraintViolation<SignupRequest>> violations = validator.validate(signupRequest);
@@ -391,10 +391,25 @@ class SignupRequestTest {
     }
 
     @Test
+    @DisplayName("건강 정보(민감정보) 처리 동의는 별도 필수 항목 — false 면 실패")
+    void validation_WithoutSensitiveInfoConsent_ShouldFail() {
+        TermsAgreementRequest agreements = new TermsAgreementRequest(
+                new TermsAgreementRequest.RequiredTerms(true, true, true, false), null, "v2");
+
+        Set<ConstraintViolation<SignupRequest>> violations =
+                validator.validate(createValidSignupRequestBuilder().agreements(agreements).build());
+
+        assertThat(violations).extracting(v -> v.getPropertyPath().toString())
+                .containsExactly("agreements.required.sensitiveInfo");
+        assertThat(violations).extracting(ConstraintViolation::getMessage)
+                .containsExactly("건강 정보 처리에 동의해 주세요.");
+    }
+
+    @Test
     @DisplayName("선택 동의는 생략하거나 false 여도 통과")
     void validation_WithoutOptionalTerms_ShouldPass() {
         TermsAgreementRequest agreements = new TermsAgreementRequest(
-                new TermsAgreementRequest.RequiredTerms(true, true, true), null, "v1");
+                new TermsAgreementRequest.RequiredTerms(true, true, true, true), null, "v2");
 
         assertThat(validator.validate(createValidSignupRequestBuilder().agreements(agreements).build())).isEmpty();
     }

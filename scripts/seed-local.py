@@ -19,11 +19,11 @@ from datetime import date, datetime, time, timedelta
 
 DEMO_LOGIN_ID = "demo@hamalog.local"
 DEMO_PASSWORD = "HamalogDemo1!"  # 가입 규칙: 8~20자, 영문·숫자·특수문자 각 1자 이상
-# 가입 요청에 필수 약관 3개 동의가 있어야 한다. version 은 서버 hamalog.terms.version(기본 v1)과 같아야 한다.
+# 가입 요청에 필수 약관 4개(건강 정보 처리 포함) 동의가 있어야 한다. version 은 서버 hamalog.terms.version(기본 v2)과 같아야 한다.
 DEMO_AGREEMENTS = {
-    "required": {"ageOver14": True, "termsOfService": True, "privacyPolicy": True},
+    "required": {"ageOver14": True, "termsOfService": True, "privacyPolicy": True, "sensitiveInfo": True},
     "optional": {"nightNotification": True, "marketing": False, "marketingThirdParty": False},
-    "version": "v1",
+    "version": "v2",
 }
 DEMO_PROFILE = {
     "name": "하마",

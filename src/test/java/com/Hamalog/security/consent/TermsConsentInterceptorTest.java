@@ -31,7 +31,7 @@ class TermsConsentInterceptorTest {
     @BeforeEach
     void setUp() {
         TermsProperties properties = new TermsProperties();
-        properties.setVersion("v1");
+        properties.setVersion("v2");
         cache = new TermsConsentCache(properties);
         interceptor = new TermsConsentInterceptor(cache, memberConsentService);
         Member member = Member.builder().memberId(7L).loginId("kakao_7@oauth2.internal").build();

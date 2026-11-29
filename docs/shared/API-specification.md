@@ -124,9 +124,9 @@
   "phoneNumber": "01012345678",
   "birth": "1990-01-01",
   "agreements": {
-    "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true },
+    "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true, "sensitiveInfo": true },
     "optional": { "nightNotification": true, "marketing": false, "marketingThirdParty": false },
-    "version": "v1"
+    "version": "v2"
   }
 }
 ```
@@ -400,9 +400,9 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 ```json
 {
-  "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true },
+  "required": { "ageOver14": true, "termsOfService": true, "privacyPolicy": true, "sensitiveInfo": true },
   "optional": { "nightNotification": false, "marketing": true, "marketingThirdParty": false },
-  "version": "v1"
+  "version": "v2"
 }
 ```
 

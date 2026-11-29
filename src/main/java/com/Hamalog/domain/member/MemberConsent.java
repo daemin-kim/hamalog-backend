@@ -44,6 +44,10 @@ public class MemberConsent {
     private LocalDateTime termsAgreedAt;
 
     /** (선택) 야간(21시 이후) 알림 수신 동의 시각 */
+    /** 건강 정보(민감정보) 처리 동의 시각 — 일반 수집·이용 동의와 별도로 남긴다 (개인정보보호법 제23조) */
+    @Column(name = "sensitive_info_agreed_at")
+    private LocalDateTime sensitiveInfoAgreedAt;
+
     @Column(name = "night_notification_agreed_at")
     private LocalDateTime nightNotificationAgreedAt;
 
@@ -72,6 +76,7 @@ public class MemberConsent {
         this.member = member;
         this.termsVersion = termsVersion;
         this.termsAgreedAt = agreedAt;
+        this.sensitiveInfoAgreedAt = agreedAt;
         this.createdAt = agreedAt;
     }
 
@@ -81,6 +86,7 @@ public class MemberConsent {
     public void agreeRequiredTerms(String termsVersion, LocalDateTime agreedAt) {
         this.termsVersion = termsVersion;
         this.termsAgreedAt = agreedAt;
+        this.sensitiveInfoAgreedAt = agreedAt;
         this.updatedAt = agreedAt;
     }
 

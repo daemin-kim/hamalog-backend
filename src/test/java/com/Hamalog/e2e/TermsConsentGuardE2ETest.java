@@ -90,7 +90,7 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
         mockMvc.perform(post("/member/terms")
                         .header("Authorization", bearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"required\":{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true},\"version\":\"v1\"}"))
+                        .content("{\"required\":{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true, \"sensitiveInfo\": true},\"version\":\"v2\"}"))
                 .andExpect(status().isOk());
         writeMoodDiary().andExpect(status().isCreated());
 

@@ -40,7 +40,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
     }
 
     private static final String REQUIRED_ALL_TRUE =
-            "{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true}";
+            "{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true, \"sensitiveInfo\": true}";
 
     private static String uniqueEmail() {
         return "terms" + UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
@@ -69,7 +69,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
             String email = uniqueEmail();
             signup(email, "Hamalog123!", "하마2",
                     agreements(REQUIRED_ALL_TRUE,
-                            "{\"nightNotification\":true,\"marketing\":false,\"marketingThirdParty\":false}", "v1"))
+                            "{\"nightNotification\":true,\"marketing\":false,\"marketingThirdParty\":false}", "v2"))
                     .andExpect(status().isOk());
 
             LoginResponse login = login(email, "Hamalog123!");
@@ -79,7 +79,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.accountType").value("EMAIL"))
                     .andExpect(jsonPath("$.nickName").value("하마2"))
-                    .andExpect(jsonPath("$.termsVersion").value("v1"))
+                    .andExpect(jsonPath("$.termsVersion").value("v2"))
                     .andExpect(jsonPath("$.termsAgreedAt").isNotEmpty())
                     .andExpect(jsonPath("$.termsConsentRequired").value(false))
                     .andExpect(jsonPath("$.optionalConsents.nightNotification.agreed").value(true))
@@ -105,7 +105,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
     @DisplayName("필수 약관 미동의는 400, violations 에 항목 경로와 한국어 메시지")
     void requiredTermMissingIsRejected() throws Exception {
         signup(uniqueEmail(), "Hamalog123!", "하마",
-                agreements("{\"ageOver14\":false,\"termsOfService\":true,\"privacyPolicy\":true}", "null", "v1"))
+                agreements("{\"ageOver14\":false,\"termsOfService\":true,\"privacyPolicy\":true, \"sensitiveInfo\": true}", "null", "v2"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.violations['agreements.required.ageOver14']")
@@ -126,7 +126,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
     @Test
     @DisplayName("가입 비밀번호도 변경과 같은 규칙(8~20자, 영문·숫자·특수문자)이고 한국어 메시지를 준다")
     void signupPasswordRule() throws Exception {
-        signup(uniqueEmail(), "password123", "하마", agreements(REQUIRED_ALL_TRUE, "null", "v1"))
+        signup(uniqueEmail(), "password123", "하마", agreements(REQUIRED_ALL_TRUE, "null", "v2"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.violations.password")
                         .value("비밀번호는 영문, 숫자, 특수문자를 섞어 8~20자로 입력해 주세요."));
@@ -151,9 +151,9 @@ class TermsConsentE2ETest extends BaseE2ETest {
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(agreements(REQUIRED_ALL_TRUE,
-                                    "{\"nightNotification\":false,\"marketing\":true,\"marketingThirdParty\":false}", "v1")))
+                                    "{\"nightNotification\":false,\"marketing\":true,\"marketingThirdParty\":false}", "v2")))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.termsVersion").value("v1"))
+                    .andExpect(jsonPath("$.termsVersion").value("v2"))
                     .andExpect(jsonPath("$.termsConsentRequired").value(false))
                     .andExpect(jsonPath("$.optionalConsents.marketing.agreed").value(true));
 
@@ -177,7 +177,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
             mockMvc.perform(post("/member/terms")
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(agreements(REQUIRED_ALL_TRUE, "null", "v1")))
+                            .content(agreements(REQUIRED_ALL_TRUE, "null", "v2")))
                     .andExpect(status().isOk());
 
             mockMvc.perform(put("/member/consents")
@@ -218,8 +218,8 @@ class TermsConsentE2ETest extends BaseE2ETest {
             mockMvc.perform(post("/member/terms")
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(agreements("{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":false}",
-                                    "null", "v1")))
+                            .content(agreements("{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":false, \"sensitiveInfo\": true}",
+                                    "null", "v2")))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.violations['required.privacyPolicy']").exists());
         }
@@ -229,7 +229,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
         void requiresAuthentication() throws Exception {
             mockMvc.perform(post("/member/terms")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(agreements(REQUIRED_ALL_TRUE, "null", "v1")))
+                            .content(agreements(REQUIRED_ALL_TRUE, "null", "v2")))
                     .andExpect(status().isUnauthorized());
         }
     }

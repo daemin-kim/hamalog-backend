@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Size;
  */
 @Schema(description = "약관 동의")
 public record TermsAgreementRequest(
-        @Schema(description = "필수 약관 3개. 모두 true 여야 한다", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "필수 약관 4개. 모두 true 여야 한다", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "{terms.required.notNull}")
         @Valid
         RequiredTerms required,
@@ -40,10 +40,15 @@ public record TermsAgreementRequest(
 
             @Schema(description = "(필수) 개인정보 수집·이용 동의", example = "true")
             @AssertTrue(message = "{terms.privacyPolicy.assertTrue}")
-            boolean privacyPolicy
+            boolean privacyPolicy,
+
+            @Schema(description = "(필수) 건강 정보(민감정보) 처리 동의 — 개인정보보호법 제23조, 일반 수집·이용 동의와 별도",
+                    example = "true")
+            @AssertTrue(message = "{terms.sensitiveInfo.assertTrue}")
+            boolean sensitiveInfo
     ) {
         public boolean allAgreed() {
-            return ageOver14 && termsOfService && privacyPolicy;
+            return ageOver14 && termsOfService && privacyPolicy && sensitiveInfo;
         }
     }
 

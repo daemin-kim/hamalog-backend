@@ -163,7 +163,7 @@ class AuthenticationServiceTest {
         void lockedLoginIdSkipsPasswordCheck() {
             org.mockito.Mockito.doThrow(new com.Hamalog.exception.StatusCustomException(
                             ErrorCode.LOGIN_TEMPORARILY_LOCKED, org.springframework.http.HttpStatus.TOO_MANY_REQUESTS))
-                    .when(loginAttemptService).assertNotLocked("test@example.com");
+                    .when(loginAttemptService).reserveAttempt("test@example.com");
 
             assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.LOGIN_TEMPORARILY_LOCKED);
@@ -171,14 +171,18 @@ class AuthenticationServiceTest {
         }
 
         @Test
-        @DisplayName("비밀번호가 틀리면 실패를 세고, 맞으면 초기화한다")
+        @DisplayName("비밀번호 확인 전에 시도를 예약하고, 틀리면 그 시도 번호로 실패를 기록한다")
         void countsFailuresAndResetsOnSuccess() {
+            given(loginAttemptService.reserveAttempt("test@example.com")).willReturn(7L);
             given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                     .willThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
 
             assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "wrong"))
                     .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
-            verify(loginAttemptService).recordFailure("test@example.com");
+            org.mockito.InOrder order = inOrder(loginAttemptService, authenticationManager);
+            order.verify(loginAttemptService).reserveAttempt("test@example.com");
+            order.verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
+            order.verify(loginAttemptService).recordFailure("test@example.com", 7L);
             verify(loginAttemptService, never()).recordSuccess(any());
         }
     }

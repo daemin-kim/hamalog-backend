@@ -416,7 +416,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 내 정보 조회 | `/member/profile` | `GET` | 계정 종류·약관 동의 상태 포함 |
-| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 |
+| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 (생략·null = 그대로). 휴대폰 번호는 빈 문자열 `""` 이면 지운다 |
 | 비밀번호 변경 | `/member/password` | `PUT` | 이메일 계정만, 현재 비밀번호 확인 필요 |
 | 약관 동의 | `/member/terms` | `POST` | 카카오·Apple 가입 후, 약관 개정 후 |
 | 선택 동의 변경 | `/member/consents` | `PUT` | 야간 알림·마케팅 동의 켜기/끄기 |
@@ -554,7 +554,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 ---
 | 내 정보 조회 | `/member/profile` | `GET` | JWT 인증 필수 |
-| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 |
+| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 (생략·null = 그대로). 휴대폰 번호는 빈 문자열 `""` 이면 지운다 |
 | 비밀번호 변경 | `/member/password` | `PUT` | 현재 비밀번호 확인 필요 |
 
 **회원 프로필 데이터 구조**

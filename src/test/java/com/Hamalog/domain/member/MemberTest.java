@@ -403,4 +403,25 @@ class MemberTest {
         assertThat(member.getPassword()).isEqualTo(bcryptHash);
         assertThat(member.getPassword().length()).isEqualTo(60);
     }
+
+    @Test
+    @DisplayName("프로필 수정: 휴대폰 번호는 null 이면 그대로, 빈 문자열이면 지운다")
+    void updateProfile_BlankPhoneNumberClears() {
+        Member member = Member.builder()
+                .loginId("phone@example.com")
+                .password("password123")
+                .name("홍길동")
+                .nickName("길동이")
+                .phoneNumber("01012345678")
+                .birth(LocalDate.of(1990, 1, 1))
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        member.updateProfile(null, "새닉네임", null, null);
+        assertThat(member.getPhoneNumber()).isEqualTo("01012345678");
+
+        member.updateProfile(null, null, "", null);
+        assertThat(member.getPhoneNumber()).isNull();
+        assertThat(member.getNickName()).isEqualTo("새닉네임");
+    }
 }

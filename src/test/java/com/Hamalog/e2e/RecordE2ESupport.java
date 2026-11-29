@@ -1,0 +1,144 @@
+package com.Hamalog.e2e;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.Hamalog.config.TestClockConfig;
+import com.Hamalog.domain.sideEffect.SideEffect;
+import com.Hamalog.domain.sideEffect.SideEffectRecord;
+import com.Hamalog.domain.sideEffect.SideEffectSideEffectRecord;
+import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
+import com.Hamalog.repository.sideEffect.SideEffectRepository;
+import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+
+/**
+ * 복약·수면·증상·마음 일기 기록을 만드는 E2E 도우미 (홈·리포트 집계 E2E 공용)
+ *
+ * 현재 시각은 TestClockConfig.NOW (2026-11-29 12:00) 로 고정.
+ */
+abstract class RecordE2ESupport extends BaseE2ETest {
+
+    protected static final LocalDate TODAY = TestClockConfig.NOW.toLocalDate();
+
+    @Autowired
+    private SideEffectRepository sideEffectRepository;
+
+    @Autowired
+    private SideEffectRecordRepository sideEffectRecordRepository;
+
+    @Autowired
+    private SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
+
+    protected JsonNode getJson(String url, Object... params) throws Exception {
+        String body = mockMvc.perform(get(url, params).header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body);
+    }
+
+    protected long createSchedule(LocalDate startOfAd, int days, String name) throws Exception {
+        String data = String.format("""
+                {"memberId": %d, "name": "%s", "startOfAd": "%s",
+                 "prescriptionDays": %d, "perDay": 3, "alarmType": "SOUND"}
+                """, testMember.getMemberId(), name, startOfAd, days);
+        MockMultipartFile part = new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
+        String body = mockMvc.perform(multipart("/medication-schedule").file(part)
+                        .header("Authorization", bearerToken()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body).get("medicationScheduleId").asLong();
+    }
+
+    protected long addTime(long scheduleId, String takeTime) throws Exception {
+        String body = mockMvc.perform(post("/medication-schedule/{id}/times", scheduleId)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"takeTime\": \"" + takeTime + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body).get("medicationTimeId").asLong();
+    }
+
+    /**
+     * 회차 기록 (TAKEN 은 takenAt 생략 → 현재 시각으로 저장되며 지난 날짜면 TAKEN_LATE 가 될 수 있다)
+     */
+    protected void recordDose(long scheduleId, long timeId, LocalDate date, String status) throws Exception {
+        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, timeId, date)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"" + status + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    /**
+     * 정해진 시각에 먹은 것으로 기록
+     */
+    protected void recordTakenAt(long scheduleId, long timeId, LocalDate date, LocalDateTime takenAt) throws Exception {
+        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, timeId, date)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"TAKEN\",\"takenAt\":\"" + takenAt + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    protected void createSleep(String sleepAt, String wakeAt) throws Exception {
+        mockMvc.perform(post("/sleep-record")
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"sleepAt\":\"%s\",\"wakeAt\":\"%s\",\"refreshed\":true}",
+                                sleepAt, wakeAt)))
+                .andExpect(status().isCreated());
+    }
+
+    /**
+     * 증상 기록을 원하는 기록 시각으로 저장 (API 는 서버 저장 시각을 쓰므로 저장소로 직접 넣는다)
+     *
+     * @param items "증상code:심각도" 목록 (예: "HEADACHE:3")
+     */
+    protected long createSymptom(LocalDateTime createdAt, String... items) {
+        SideEffectRecord record = sideEffectRecordRepository.save(SideEffectRecord.builder()
+                .member(testMember)
+                .createdAt(createdAt)
+                .build());
+        for (String item : items) {
+            String[] codeAndDegree = item.split(":");
+            SideEffect sideEffect = sideEffectRepository.findByCodeIn(List.of(codeAndDegree[0])).get(0);
+            sideEffectSideEffectRecordRepository.save(SideEffectSideEffectRecord.builder()
+                    .sideEffectRecordId(record.getSideEffectRecordId())
+                    .sideEffectId(sideEffect.getSideEffectId())
+                    .sideEffectRecord(record)
+                    .sideEffect(sideEffect)
+                    .degree(Integer.parseInt(codeAndDegree[1]))
+                    .build());
+        }
+        return record.getSideEffectRecordId();
+    }
+
+    /**
+     * 마음 일기 작성 (content 가 null 이면 기분만 기록)
+     */
+    protected void createDiary(LocalDate date, String moodType, String content) throws Exception {
+        String json = content == null
+                ? String.format("{\"memberId\":%d,\"diaryDate\":\"%s\",\"moodType\":\"%s\",\"diaryType\":\"MOOD_ONLY\"}",
+                        testMember.getMemberId(), date, moodType)
+                : objectMapper.writeValueAsString(Map.of(
+                        "memberId", testMember.getMemberId(), "diaryDate", date.toString(), "moodType", moodType,
+                        "diaryType", "FREE_FORM", "freeContent", content));
+        mockMvc.perform(post("/mood-diary")
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isCreated());
+    }
+}

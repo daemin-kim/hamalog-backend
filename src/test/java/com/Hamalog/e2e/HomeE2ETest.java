@@ -2,29 +2,13 @@ package com.Hamalog.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.Hamalog.config.TestClockConfig;
-import com.Hamalog.domain.sideEffect.SideEffect;
-import com.Hamalog.domain.sideEffect.SideEffectRecord;
-import com.Hamalog.domain.sideEffect.SideEffectSideEffectRecord;
-import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
-import com.Hamalog.repository.sideEffect.SideEffectRepository;
-import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,105 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 현재 시각은 TestClockConfig.NOW (2026-11-29 12:00) 로 고정.
  */
 @DisplayName("E2E: 홈 캘린더·하루 로그 시나리오")
-class HomeE2ETest extends BaseE2ETest {
-
-    private static final LocalDate TODAY = TestClockConfig.NOW.toLocalDate();
-
-    @Autowired
-    private SideEffectRepository sideEffectRepository;
-
-    @Autowired
-    private SideEffectRecordRepository sideEffectRecordRepository;
-
-    @Autowired
-    private SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
-
-    // ========== 도우미 ==========
-
-    private JsonNode getJson(String url, Object... params) throws Exception {
-        String body = mockMvc.perform(get(url, params).header("Authorization", bearerToken()))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(body);
-    }
-
-    private long createSchedule(LocalDate startOfAd, int days, String name) throws Exception {
-        String data = String.format("""
-                {"memberId": %d, "name": "%s", "startOfAd": "%s",
-                 "prescriptionDays": %d, "perDay": 3, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), name, startOfAd, days);
-        MockMultipartFile part = new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
-        String body = mockMvc.perform(multipart("/medication-schedule").file(part)
-                        .header("Authorization", bearerToken()))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(body).get("medicationScheduleId").asLong();
-    }
-
-    private long addTime(long scheduleId, String takeTime) throws Exception {
-        String body = mockMvc.perform(post("/medication-schedule/{id}/times", scheduleId)
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"takeTime\": \"" + takeTime + "\"}"))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(body).get("medicationTimeId").asLong();
-    }
-
-    private void recordDose(long scheduleId, long timeId, LocalDate date, String status) throws Exception {
-        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, timeId, date)
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"" + status + "\"}"))
-                .andExpect(status().isOk());
-    }
-
-    private void createSleep(String sleepAt, String wakeAt) throws Exception {
-        mockMvc.perform(post("/sleep-record")
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(String.format("{\"sleepAt\":\"%s\",\"wakeAt\":\"%s\",\"refreshed\":true}",
-                                sleepAt, wakeAt)))
-                .andExpect(status().isCreated());
-    }
-
-    /**
-     * 증상 기록을 원하는 기록 시각으로 저장 (API 는 서버 저장 시각을 쓰므로 저장소로 직접 넣는다)
-     *
-     * @param items "증상code:심각도" 목록 (예: "HEADACHE:3")
-     */
-    private long createSymptom(LocalDateTime createdAt, String... items) {
-        SideEffectRecord record = sideEffectRecordRepository.save(SideEffectRecord.builder()
-                .member(testMember)
-                .createdAt(createdAt)
-                .build());
-        for (String item : items) {
-            String[] codeAndDegree = item.split(":");
-            SideEffect sideEffect = sideEffectRepository.findByCodeIn(List.of(codeAndDegree[0])).get(0);
-            sideEffectSideEffectRecordRepository.save(SideEffectSideEffectRecord.builder()
-                    .sideEffectRecordId(record.getSideEffectRecordId())
-                    .sideEffectId(sideEffect.getSideEffectId())
-                    .sideEffectRecord(record)
-                    .sideEffect(sideEffect)
-                    .degree(Integer.parseInt(codeAndDegree[1]))
-                    .build());
-        }
-        return record.getSideEffectRecordId();
-    }
-
-    private void createDiary(LocalDate date, String moodType, String content) throws Exception {
-        String json = content == null
-                ? String.format("{\"memberId\":%d,\"diaryDate\":\"%s\",\"moodType\":\"%s\",\"diaryType\":\"MOOD_ONLY\"}",
-                        testMember.getMemberId(), date, moodType)
-                : objectMapper.writeValueAsString(java.util.Map.of(
-                        "memberId", testMember.getMemberId(), "diaryDate", date.toString(), "moodType", moodType,
-                        "diaryType", "FREE_FORM", "freeContent", content));
-        mockMvc.perform(post("/mood-diary")
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isCreated());
-    }
+class HomeE2ETest extends RecordE2ESupport {
 
     // ========== 시나리오 ==========
 

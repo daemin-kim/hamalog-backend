@@ -343,7 +343,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "createdAt": "2025-01-01T12:00:00",
   "termsVersion": "v1",
   "termsAgreedAt": "2026-11-29T10:00:00",
-  "termsConsentRequired": false,
+  "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
   "optionalConsents": {
     "nightNotification": { "agreed": true, "agreedAt": "2026-11-29T10:00:00" },
     "marketing": { "agreed": false, "agreedAt": null },
@@ -437,7 +437,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 {
   "termsVersion": "v1",
   "termsAgreedAt": "2026-11-29T10:00:00",
-  "termsConsentRequired": false,
+  "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
   "optionalConsents": {
     "nightNotification": { "agreed": false, "agreedAt": null },
     "marketing": { "agreed": true, "agreedAt": "2026-11-29T10:00:00" },

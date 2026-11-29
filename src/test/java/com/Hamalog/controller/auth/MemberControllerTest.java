@@ -192,7 +192,7 @@ class MemberControllerTest {
     class AgreeTerms {
 
         private final MemberConsentResponse agreed = new MemberConsentResponse(
-                "v2", LocalDateTime.of(2026, 11, 29, 10, 0), false,
+                "v2", LocalDateTime.of(2026, 11, 29, 10, 0), false, "v2", java.util.List.of(),
                 new MemberConsentResponse.OptionalConsents(
                         new MemberConsentResponse.ConsentStatus(true, LocalDateTime.of(2026, 11, 29, 10, 0)),
                         new MemberConsentResponse.ConsentStatus(false, null),

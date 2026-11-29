@@ -46,6 +46,12 @@ public record MemberProfileResponse(
         @Schema(description = "약관 화면을 띄워야 하는지 (동의한 적 없거나 약관이 개정됨)", example = "false")
         boolean termsConsentRequired,
 
+        @Schema(description = "현재 시행 중인 필수 약관 버전", example = "v2")
+        String currentTermsVersion,
+
+        @Schema(description = "새로 동의받아야 하는 필수 항목 (최신이면 빈 배열) — 재동의 화면용", example = "[\"sensitiveInfo\"]")
+        java.util.List<String> missingConsents,
+
         @Schema(description = "선택 동의 상태 (야간 알림·홍보/마케팅·마케팅 제3자 제공)")
         MemberConsentResponse.OptionalConsents optionalConsents
 ) {
@@ -63,6 +69,8 @@ public record MemberProfileResponse(
                 consent.termsVersion(),
                 consent.termsAgreedAt(),
                 consent.termsConsentRequired(),
+                consent.currentTermsVersion(),
+                consent.missingConsents(),
                 consent.optionalConsents()
         );
     }

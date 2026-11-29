@@ -5,8 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.Hamalog.config.TestEncryptionConfig;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffect;
-import com.Hamalog.domain.sideEffect.SideEffectRecord;
-import com.Hamalog.domain.sideEffect.SideEffectSideEffectRecord;
+import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -146,113 +145,88 @@ class SideEffectRepositoryTest {
     }
 
     @Test
-    @DisplayName("Should find recent side effect names for member with records")
-    void findRecentSideEffectNames_MemberWithRecords_ReturnsRecentNames() {
+    @DisplayName("시스템 증상만 화면 순서대로 조회한다 (사용자 정의·code 없는 예전 행 제외)")
+    void findSystemSideEffects_ReturnsOnlySystemInSortOrder() {
         // given
-        LocalDateTime now = LocalDateTime.now();
-        
-        // Create side effect records for testMember (in reverse chronological order)
-        SideEffectRecord record1 = createSideEffectRecord(testMember, now.minusDays(1)); // Most recent
-        SideEffectRecord record2 = createSideEffectRecord(testMember, now.minusDays(2));
-        SideEffectRecord record3 = createSideEffectRecord(testMember, now.minusDays(3));
-        SideEffectRecord record4 = createSideEffectRecord(testMember, now.minusDays(4));
-        SideEffectRecord record5 = createSideEffectRecord(testMember, now.minusDays(5));
-        SideEffectRecord record6 = createSideEffectRecord(testMember, now.minusDays(6)); // Oldest, should be excluded
-        
-        entityManager.persistAndFlush(record1);
-        entityManager.persistAndFlush(record2);
-        entityManager.persistAndFlush(record3);
-        entityManager.persistAndFlush(record4);
-        entityManager.persistAndFlush(record5);
-        entityManager.persistAndFlush(record6);
-        
-        // Create junction records linking side effects to records
-        createAndPersistJunctionRecord(record1.getSideEffectRecordId(), headache.getSideEffectId(), 3);
-        createAndPersistJunctionRecord(record2.getSideEffectRecordId(), nausea.getSideEffectId(), 2);
-        createAndPersistJunctionRecord(record3.getSideEffectRecordId(), dizziness.getSideEffectId(), 1);
-        createAndPersistJunctionRecord(record4.getSideEffectRecordId(), fatigue.getSideEffectId(), 2);
-        createAndPersistJunctionRecord(record5.getSideEffectRecordId(), stomachPain.getSideEffectId(), 3);
-        createAndPersistJunctionRecord(record6.getSideEffectRecordId(), headache.getSideEffectId(), 1); // Should be excluded
+        entityManager.persist(SideEffect.system(SystemSideEffect.HEADACHE));
+        entityManager.persist(SideEffect.system(SystemSideEffect.DEPRESSED));
+        entityManager.persist(SideEffect.system(SystemSideEffect.CONCENTRATION));
+        entityManager.persist(SideEffect.custom(testMember, "충동 조절 안됨"));
+        entityManager.flush();
 
         // when
-        List<String> recentSideEffectNames = sideEffectRepository.findRecentSideEffectNames(testMember.getMemberId());
+        List<SideEffect> result = sideEffectRepository.findSystemSideEffects();
 
-        // then
-        assertThat(recentSideEffectNames).hasSize(5);
-        assertThat(recentSideEffectNames)
-            .containsExactly("headache", "nausea", "dizziness", "fatigue", "stomach pain"); // In chronological order
+        // then - setUp 의 code 없는 예전 형식 행 5개도 제외된다
+        assertThat(result).extracting(SideEffect::getCode)
+                .containsExactly("DEPRESSED", "HEADACHE", "CONCENTRATION");
     }
 
     @Test
-    @DisplayName("Should return empty list when member has no side effect records")
-    void findRecentSideEffectNames_MemberWithNoRecords_ReturnsEmptyList() {
+    @DisplayName("code 목록으로 시스템 증상을 조회한다")
+    void findByCodeIn_ReturnsMatchingCodes() {
+        // given
+        entityManager.persist(SideEffect.system(SystemSideEffect.NAUSEA));
+        entityManager.persist(SideEffect.system(SystemSideEffect.HEARTBURN));
+        entityManager.flush();
+
         // when
-        List<String> recentSideEffectNames = sideEffectRepository.findRecentSideEffectNames(testMember.getMemberId());
+        List<SideEffect> result = sideEffectRepository.findByCodeIn(List.of("HEARTBURN", "TREMOR"));
 
         // then
-        assertThat(recentSideEffectNames).isEmpty();
+        assertThat(result).extracting(SideEffect::getName).containsExactly("속쓰림");
     }
 
     @Test
-    @DisplayName("Should return only member's side effects, not other members'")
-    void findRecentSideEffectNames_MultipleMembers_ReturnsOnlyMembersSideEffects() {
+    @DisplayName("같은 code 의 시스템 증상은 두 번 저장할 수 없다")
+    void save_DuplicateCode_Fails() {
         // given
-        LocalDateTime now = LocalDateTime.now();
-        
-        // Create records for testMember
-        SideEffectRecord testMemberRecord = createSideEffectRecord(testMember, now.minusDays(1));
-        entityManager.persistAndFlush(testMemberRecord);
-        createAndPersistJunctionRecord(testMemberRecord.getSideEffectRecordId(), headache.getSideEffectId(), 2);
-        
-        // Create records for anotherMember (should not be included)
-        SideEffectRecord anotherMemberRecord = createSideEffectRecord(anotherMember, now.minusHours(1)); // More recent
-        entityManager.persistAndFlush(anotherMemberRecord);
-        createAndPersistJunctionRecord(anotherMemberRecord.getSideEffectRecordId(), nausea.getSideEffectId(), 3);
+        entityManager.persistAndFlush(SideEffect.system(SystemSideEffect.NAUSEA));
 
-        // when
-        List<String> testMemberSideEffects = sideEffectRepository.findRecentSideEffectNames(testMember.getMemberId());
-        List<String> anotherMemberSideEffects = sideEffectRepository.findRecentSideEffectNames(anotherMember.getMemberId());
-
-        // then
-        assertThat(testMemberSideEffects).containsExactly("headache");
-        assertThat(anotherMemberSideEffects).containsExactly("nausea");
+        // when & then
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> entityManager.persistAndFlush(SideEffect.system(SystemSideEffect.NAUSEA)))
+                .isInstanceOf(jakarta.persistence.PersistenceException.class);
     }
 
     @Test
-    @DisplayName("Should limit results to 5 most recent side effects")
-    void findRecentSideEffectNames_MoreThanFiveRecords_ReturnsOnlyFiveMostRecent() {
+    @DisplayName("회원별 사용자 정의 증상만 조회하고, 생성 시각 조건도 적용된다")
+    void findCustomSideEffects_ByMember() {
         // given
-        LocalDateTime now = LocalDateTime.now();
-        
-        // Create 7 side effect records
-        SideEffect[] sideEffects = {headache, nausea, dizziness, fatigue, stomachPain};
-        for (int i = 0; i < 7; i++) {
-            SideEffectRecord record = createSideEffectRecord(testMember, now.minusDays(i + 1));
-            entityManager.persistAndFlush(record);
-            
-            // Use side effects cyclically
-            SideEffect sideEffect = sideEffects[i % sideEffects.length];
-            createAndPersistJunctionRecord(record.getSideEffectRecordId(), sideEffect.getSideEffectId(), 1);
-        }
+        SideEffect mine = entityManager.persist(SideEffect.custom(testMember, "내 증상"));
+        entityManager.persist(SideEffect.custom(anotherMember, "남의 증상"));
+        entityManager.flush();
 
         // when
-        List<String> recentSideEffectNames = sideEffectRepository.findRecentSideEffectNames(testMember.getMemberId());
+        List<SideEffect> all = sideEffectRepository.findByMember_MemberIdOrderByCreatedAtDesc(testMember.getMemberId());
+        List<SideEffect> recent = sideEffectRepository.findByMember_MemberIdAndCreatedAtGreaterThanEqual(
+                testMember.getMemberId(), LocalDateTime.now().minusDays(1));
+        List<SideEffect> future = sideEffectRepository.findByMember_MemberIdAndCreatedAtGreaterThanEqual(
+                testMember.getMemberId(), LocalDateTime.now().plusDays(1));
 
         // then
-        assertThat(recentSideEffectNames).hasSize(5); // Limited to 5
+        assertThat(all).containsExactly(mine);
+        assertThat(recent).containsExactly(mine);
+        assertThat(future).isEmpty();
     }
 
     @Test
-    @DisplayName("Should handle non-existent member ID gracefully")
-    void findRecentSideEffectNames_NonExistentMember_ReturnsEmptyList() {
+    @DisplayName("회원 탈퇴 시 그 회원의 사용자 정의 증상만 삭제한다")
+    void deleteByMemberId_DeletesOnlyMembersCustomSideEffects() {
         // given
-        Long nonExistentMemberId = 999L;
+        entityManager.persist(SideEffect.custom(testMember, "내 증상"));
+        SideEffect others = entityManager.persist(SideEffect.custom(anotherMember, "남의 증상"));
+        SideEffect system = entityManager.persist(SideEffect.system(SystemSideEffect.HEADACHE));
+        entityManager.flush();
 
         // when
-        List<String> recentSideEffectNames = sideEffectRepository.findRecentSideEffectNames(nonExistentMemberId);
+        sideEffectRepository.deleteByMemberId(testMember.getMemberId());
+        entityManager.clear();
 
         // then
-        assertThat(recentSideEffectNames).isEmpty();
+        assertThat(sideEffectRepository.findByMember_MemberIdOrderByCreatedAtDesc(testMember.getMemberId())).isEmpty();
+        assertThat(sideEffectRepository.findById(others.getSideEffectId())).isPresent();
+        assertThat(sideEffectRepository.findById(system.getSideEffectId())).isPresent();
     }
 
     private Member createTestMember(String loginId) {
@@ -286,21 +260,5 @@ class SideEffectRepositoryTest {
         } catch (Exception e) {
             throw new RuntimeException("Failed to create test SideEffect", e);
         }
-    }
-
-    private SideEffectRecord createSideEffectRecord(Member member, LocalDateTime createdAt) {
-        return SideEffectRecord.builder()
-                .member(member)
-                .createdAt(createdAt)
-                .build();
-    }
-
-    private void createAndPersistJunctionRecord(Long sideEffectRecordId, Long sideEffectId, Integer degree) {
-        SideEffectSideEffectRecord junctionRecord = SideEffectSideEffectRecord.builder()
-                .sideEffectRecordId(sideEffectRecordId)
-                .sideEffectId(sideEffectId)
-                .degree(degree)
-                .build();
-        entityManager.persistAndFlush(junctionRecord);
     }
 }

@@ -389,6 +389,9 @@ public class GlobalExceptionHandler {
      */
     private HttpStatus determineHttpStatus(ErrorCode errorCode) {
         return switch (errorCode) {
+            // 수면 기록 (G13)
+            case SLEEP_RECORD_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case SLEEP_RECORD_ALREADY_EXISTS -> HttpStatus.CONFLICT;
             case MEMBER_NOT_FOUND, MEDICATION_SCHEDULE_NOT_FOUND, MEDICATION_RECORD_NOT_FOUND,
                  MEDICATION_TIME_NOT_FOUND, SIDE_EFFECT_NOT_FOUND, FILE_NOT_FOUND,
                  MOOD_DIARY_NOT_FOUND -> HttpStatus.NOT_FOUND;

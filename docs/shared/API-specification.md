@@ -598,44 +598,209 @@ formData.append('image', imageFile); // 선택
 
 ---
 
-**부작용 API (`/side-effect`)**
+**증상(부작용) API (`/side-effect`)**
+
+> 화면 용어는 "증상". 회원은 모두 **JWT 토큰**으로 식별하며 경로·바디에 memberId 를 넣지 않는다 (예외: 기존 `/list/{member-id}`).
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
-| 최근 부작용 조회 | `/side-effect/recent` | `GET` | 최근 5개, Redis 캐시 |
-| 부작용 기록 생성 | `/side-effect/record` | `POST` | 201 Created |
-| 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 |
-| 상세 조회 | `/side-effect/{record-id}` | `GET` | - |
+| 증상 목록(카탈로그) | `/side-effect/catalog` | `GET` | 시스템 증상 19개(그룹 4개) + 내 직접 입력 증상 |
+| 직접 입력 증상 추가 | `/side-effect/custom` | `POST` | 새로 만들면 201, 같은 이름이 있으면 200 + 기존 증상 |
+| 최근 & MY 증상 | `/side-effect/recent` | `GET` | 오늘 포함 최근 14일, 최신순 배열. `?userId=` 는 호환용(생략 권장) |
+| 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임 |
+| 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
+| 목록 조회 | `/side-effect/list/{member-id}` | `GET` | 페이지네이션 (본인만) |
+| 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
 | 삭제 | `/side-effect/{record-id}` | `DELETE` | 204 No Content |
 
-**부작용 데이터 구조**
+**증상 데이터 구조**
 
-**기록 생성 요청**
+**증상 그룹 (`category`)**
+
+| **값** | **왼쪽 탭 라벨 (`tabLabel`)** | **섹션 제목 (`sectionTitle`)** |
+| --- | --- | --- |
+| `EMOTION` | 감정 변화 | 감정 관련 증상 |
+| `PHYSICAL` | 신체 | 신체 증상 |
+| `PHYSIOLOGICAL` | 생리적 | 생리적 변화 |
+| `COGNITIVE` | 인지&집중 | 인지 & 집중 문제 |
+
+**시스템 증상 (`code`, `sortOrder` 순)** — 표시 이름은 바뀔 수 있으니 앱은 `code` 를 키로 쓴다.
+
+| **sortOrder** | **group** | **code** | **name** |
+| --- | --- | --- | --- |
+| 1 | EMOTION | `DEPRESSED` | 우울감 |
+| 2 | EMOTION | `ANXIOUS` | 불안/초조함 |
+| 3 | EMOTION | `IRRITABLE` | 짜증 |
+| 4 | EMOTION | `APATHY` | 무감정 |
+| 5 | EMOTION | `LETHARGY` | 무기력 |
+| 6 | EMOTION | `MOOD_SWING` | 감정기복 심함 |
+| 7 | PHYSICAL | `NAUSEA` | 메스꺼움 |
+| 8 | PHYSICAL | `HEARTBURN` | 속쓰림 |
+| 9 | PHYSICAL | `HEADACHE` | 두통 |
+| 10 | PHYSICAL | `DIZZINESS` | 어지러움 |
+| 11 | PHYSICAL | `BOWEL` | 설사/변비 |
+| 12 | PHYSICAL | `TREMOR` | 손발 떨림 |
+| 13 | PHYSICAL | `DRY_MOUTH` | 입 마름 |
+| 14 | PHYSIOLOGICAL | `WEIGHT_CHANGE` | 급격한 체중변화 |
+| 15 | PHYSIOLOGICAL | `APPETITE_CHANGE` | 급격한 식욕 변화 |
+| 16 | PHYSIOLOGICAL | `LOW_LIBIDO` | 성욕 저하 |
+| 17 | COGNITIVE | `INATTENTION` | 주의력 저하(멍함) |
+| 18 | COGNITIVE | `MEMORY_LOSS` | 기억력 감소 |
+| 19 | COGNITIVE | `CONCENTRATION` | 집중 어려움 |
+
+> `sideEffectId` 는 DB 마다 다를 수 있으니 하드코딩하지 말고 카탈로그 응답에서 code → id 로 찾는다.
+
+**증상 목록 응답 (`GET /side-effect/catalog`)**
 
 ```json
 {
-  "memberId": 1,
-  "createdAt": "2025-08-29T10:30:00",
-  "sideEffects": [
-    { "sideEffectId": 1, "degree": 2 },
-    { "sideEffectId": 3, "degree": 1 }
+  "groups": [
+    {
+      "group": "EMOTION",
+      "tabLabel": "감정 변화",
+      "sectionTitle": "감정 관련 증상",
+      "items": [
+        { "sideEffectId": 1, "code": "DEPRESSED", "name": "우울감", "category": "EMOTION", "sortOrder": 1, "isCustom": false }
+      ]
+    },
+    {
+      "group": "PHYSICAL",
+      "tabLabel": "신체",
+      "sectionTitle": "신체 증상",
+      "items": [
+        { "sideEffectId": 7, "code": "NAUSEA", "name": "메스꺼움", "category": "PHYSICAL", "sortOrder": 7, "isCustom": false },
+        { "sideEffectId": 8, "code": "HEARTBURN", "name": "속쓰림", "category": "PHYSICAL", "sortOrder": 8, "isCustom": false }
+      ]
+    }
+  ],
+  "customItems": [
+    { "sideEffectId": 41, "code": null, "name": "충동 조절 안됨", "category": null, "sortOrder": 0, "isCustom": true }
   ]
 }
 ```
 
-**기록 상세 응답**
+- `groups` 는 항상 4개, 위 순서. 각 `items` 는 `sortOrder` 순 (위 예시는 일부 생략).
+- `customItems` 는 내가 직접 추가한 증상 전체(최신순). 화면 노출은 "최근 & MY" 규칙(`/side-effect/recent`)을 따른다.
+
+**직접 입력 증상 추가 (`POST /side-effect/custom`)**
+
+```json
+{ "name": "충동 조절 안됨" }
+```
+
+- 이름: 앞뒤 공백 제외 1–20자 (위반 시 400 `INVALID_INPUT`).
+- 이름이 같은(공백·대소문자 무시, 예: "입마름" = "입 마름") 시스템 증상 또는 내 증상이 있으면 새로 만들지 않고 그 증상을 **200** 으로 돌려준다. 새로 만들면 **201**.
 
 ```json
 {
-  "sideEffectRecordId": 1,
-  "memberId": 1,
-  "createdAt": "2025-08-29T10:30:00",
+  "sideEffectId": 41,
+  "code": null,
+  "name": "충동 조절 안됨",
+  "category": null,
+  "sortOrder": 0,
+  "isCustom": true,
+  "created": true
+}
+```
+
+**최근 & MY 응답 (`GET /side-effect/recent`)** — 배열, `lastUsedAt` 최신순
+
+```json
+[
+  { "sideEffectId": 9, "code": "HEADACHE", "name": "두통", "category": "PHYSICAL", "isCustom": false, "lastUsedAt": "2026-11-29T09:10:00" },
+  { "sideEffectId": 41, "code": null, "name": "충동 조절 안됨", "category": null, "isCustom": true, "lastUsedAt": "2026-11-28T21:03:12" }
+]
+```
+
+- 포함: 오늘 포함 최근 14일(13일 전 00:00 이후) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
+- `lastUsedAt` = 마지막 기록 시각 (직접 추가한 증상은 추가 시각과 기록 시각 중 늦은 쪽).
+- 숨긴 증상은 숨긴 시각 이후 다시 기록하기 전까지 빠진다.
+- 예전 클라이언트용 `?userId=` 는 토큰 회원과 같으면 무시, 다르면 403.
+
+**증상 기록 생성 요청 (`POST /side-effect/record`)**
+
+```json
+{
   "sideEffects": [
-    { "sideEffectId": 1, "name": "두통", "degree": 3 },
-    { "sideEffectId": 3, "name": "메스꺼움", "degree": 2 }
+    { "sideEffectId": 9, "degree": 3 },
+    { "sideEffectId": 41, "degree": 2 }
   ]
 }
 ```
+
+- `degree`: **1 약함 · 2 불편함 · 3 심각함** (1–3 밖이면 400).
+- 같은 `sideEffectId` 를 두 번 넣으면 400 `DUPLICATE_SIDE_EFFECT_IN_RECORD`. 최대 50개.
+- 없는 증상·다른 회원의 직접 입력 증상이면 404 `SIDE_EFFECT_NOT_FOUND`.
+- 기록 시각은 서버 저장 시각. 예전 필드 `memberId`·`createdAt` 은 보내도 무시된다.
+- `linkedMedicationScheduleId` (선택): 본인 복약 스케줄이면 연결, 아니면 무시.
+
+**기록 응답 (생성 201 / 상세 조회 200)**
+
+```json
+{
+  "sideEffectRecordId": 100,
+  "memberId": 1,
+  "createdAt": "2026-11-29T09:10:00",
+  "sideEffects": [
+    { "sideEffectId": 9, "name": "두통", "degree": 3, "code": "HEADACHE", "isCustom": false },
+    { "sideEffectId": 41, "name": "충동 조절 안됨", "degree": 2, "code": null, "isCustom": true }
+  ]
+}
+```
+
+---
+
+**수면 기록 API (`/sleep-record`)**
+
+> 기록 날짜(`recordDate`) = **기상 시각이 속한 날**, 회원·날짜당 1건. 모두 토큰 회원 기준.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 생성 | `/sleep-record` | `POST` | 201. 같은 날짜가 있으면 409 → 앱이 확인 후 PUT |
+| 날짜별 조회 | `/sleep-record/date/{record-date}` | `GET` | `yyyy-MM-dd`, 없으면 404 |
+| 기간 조회 | `/sleep-record?from={yyyy-MM-dd}&to={yyyy-MM-dd}` | `GET` | 양 끝 포함, 최대 366일, 날짜 오름차순 배열 |
+| 수정 | `/sleep-record/{sleep-record-id}` | `PUT` | 전체 교체. 남의 기록 403 |
+| 삭제 | `/sleep-record/{sleep-record-id}` | `DELETE` | 204. 남의 기록 403 |
+
+**생성/수정 요청**
+
+```json
+{
+  "sleepAt": "2026-11-28T23:40",
+  "wakeAt": "2026-11-29T07:30",
+  "refreshed": true
+}
+```
+
+- `sleepAt`·`wakeAt` 필수. 초는 버리고 분 단위로 저장.
+- `wakeAt` 은 `sleepAt` 보다 늦고, 수면 시간 1분 이상 24시간(1440분) 이하 — 위반 시 400 `INVALID_SLEEP_PERIOD`.
+- `refreshed`: 개운했나요? `true` 👍 / `false` 👎 / `null` 선택 안 함. PUT 에서 생략하면 `null` 로 지워진다.
+- 수정으로 기상 날짜가 바뀌어 다른 기록과 겹치면 409 `SLEEP_RECORD_ALREADY_EXISTS`.
+
+**수면 기록 응답 (생성 201 / 조회·수정 200, 기간 조회는 이 객체의 배열)**
+
+```json
+{
+  "sleepRecordId": 1,
+  "memberId": 1,
+  "recordDate": "2026-11-29",
+  "sleepAt": "2026-11-28T23:40:00",
+  "wakeAt": "2026-11-29T07:30:00",
+  "durationMinutes": 470,
+  "evaluation": "GOOD",
+  "refreshed": true,
+  "createdAt": "2026-11-29T07:35:12",
+  "updatedAt": null
+}
+```
+
+**수면 평가 (`evaluation`)**
+
+| **값** | **라벨** | **기준 (`durationMinutes`)** |
+| --- | --- | --- |
+| `SHORT` | 부족 | ≤ 300 (5시간 이하) |
+| `GOOD` | 최적 | 301 – 509 |
+| `LONG` | 과다 | ≥ 510 (8시간 30분 이상) |
 
 ---
 
@@ -898,6 +1063,24 @@ formData.append('image', imageFile); // 선택
 | `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
 | `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘부터 7일 전까지만 기록할 수 있습니다. | 400 |
 | `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
+
+**증상 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `SIDE_EFFECT_NOT_FOUND` | 부작용 정보를 찾을 수 없습니다. (없는 증상·다른 회원의 직접 입력 증상 포함) | 404 |
+| `INVALID_DEGREE` | 부작용 정도는 1-3 사이여야 합니다. | 400 |
+| `EMPTY_SIDE_EFFECT_LIST` | 부작용 목록이 비어있습니다. | 400 |
+| `DUPLICATE_SIDE_EFFECT_IN_RECORD` | 한 기록에 같은 증상을 두 번 넣을 수 없습니다. | 400 |
+
+**수면 기록 관련**
+
+| **에러 코드** | **메시지** | **HTTP** |
+| --- | --- | --- |
+| `SLEEP_RECORD_NOT_FOUND` | 수면 기록을 찾을 수 없습니다. | 404 |
+| `SLEEP_RECORD_ALREADY_EXISTS` | 해당 날짜에 이미 수면 기록이 있습니다. | 409 |
+| `INVALID_SLEEP_PERIOD` | 기상 시각은 취침 시각보다 늦어야 하고 수면 시간은 24시간 이하여야 합니다. | 400 |
+| `INVALID_SLEEP_QUERY_RANGE` | 조회 시작일은 종료일보다 늦을 수 없고 최대 366일까지 조회할 수 있습니다. | 400 |
 
 **마음 일기 관련**
 

@@ -37,6 +37,10 @@ public enum ErrorCode {
     INVALID_SLEEP_PERIOD("INVALID_SLEEP_PERIOD", "기상 시각은 취침 시각보다 늦어야 하고 수면 시간은 24시간 이하여야 합니다."),
     INVALID_SLEEP_QUERY_RANGE("INVALID_SLEEP_QUERY_RANGE", "조회 시작일은 종료일보다 늦을 수 없고 최대 366일까지 조회할 수 있습니다."),
 
+    // Business Logic Errors - 홈 캘린더 · 하루 로그 · 리포트 (G19 / G21 / G15)
+    INVALID_QUERY_RANGE("INVALID_QUERY_RANGE", "조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다."),
+    INVALID_REPORT_PERIOD("INVALID_REPORT_PERIOD", "리포트 기간은 7일, 30일, 60일 중 하나여야 합니다."),
+
     // Business Logic Errors - Mood Diary
     MOOD_DIARY_NOT_FOUND("MOOD_DIARY_NOT_FOUND", "마음 일기를 찾을 수 없습니다."),
     DIARY_ALREADY_EXISTS("DIARY_ALREADY_EXISTS", "해당 날짜에 이미 일기가 작성되어 있습니다."),

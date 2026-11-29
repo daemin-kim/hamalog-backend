@@ -25,4 +25,16 @@ public interface SleepRecordRepository extends JpaRepository<SleepRecord, Long> 
     @Modifying
     @Query("DELETE FROM SleepRecord s WHERE s.member.memberId = :memberId")
     void deleteByMemberId(@Param("memberId") Long memberId);
+
+    // 기간 내 수면 기록이 있는 날짜 (홈 캘린더·연속 기록일)
+    @Query("SELECT s.recordDate FROM SleepRecord s " +
+           "WHERE s.member.memberId = :memberId AND s.recordDate BETWEEN :fromDate AND :toDate")
+    List<LocalDate> findRecordDatesByMemberId(
+            @Param("memberId") Long memberId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    // 회원의 수면 기록이 하나라도 있는지 (홈 첫 방문 판단)
+    boolean existsByMember_MemberId(Long memberId);
 }

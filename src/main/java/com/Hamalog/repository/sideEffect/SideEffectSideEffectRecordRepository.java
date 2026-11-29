@@ -43,4 +43,16 @@ public interface SideEffectSideEffectRecordRepository extends JpaRepository<Side
     @Query("DELETE FROM SideEffectSideEffectRecord ssr WHERE ssr.sideEffectRecordId IN " +
            "(SELECT r.sideEffectRecordId FROM SideEffectRecord r WHERE r.member.memberId = :memberId)")
     void deleteByMemberId(@Param("memberId") Long memberId);
+
+    // 기간 내 회원의 증상 항목을 기록·증상과 함께 한 번에 조회 (하루 로그·리포트, [startAt, endBefore))
+    @Query("SELECT ssr FROM SideEffectSideEffectRecord ssr " +
+           "JOIN FETCH ssr.sideEffectRecord r " +
+           "JOIN FETCH ssr.sideEffect " +
+           "WHERE r.member.memberId = :memberId " +
+           "AND r.createdAt >= :startAt AND r.createdAt < :endBefore")
+    List<SideEffectSideEffectRecord> findWithRecordByMemberIdAndCreatedAtRange(
+            @Param("memberId") Long memberId,
+            @Param("startAt") LocalDateTime startAt,
+            @Param("endBefore") LocalDateTime endBefore
+    );
 }

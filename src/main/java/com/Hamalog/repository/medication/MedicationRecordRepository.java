@@ -120,4 +120,17 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
             @Param("startDateTime") LocalDateTime startDateTime,
             @Param("endDateTime") LocalDateTime endDateTime
     );
+
+    // 기간 내 복약 기록(먹음·안 먹음)이 있는 회차 날짜 (홈 캘린더·연속 기록일)
+    @Query("SELECT DISTINCT mr.scheduledDate FROM MedicationRecord mr " +
+           "WHERE mr.medicationSchedule.member.memberId = :memberId " +
+           "AND mr.scheduledDate BETWEEN :fromDate AND :toDate")
+    List<LocalDate> findRecordedDatesByMemberId(
+            @Param("memberId") Long memberId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    // 회원의 복약 기록이 하나라도 있는지 (홈 첫 방문 판단)
+    boolean existsByMedicationSchedule_Member_MemberId(Long memberId);
 }

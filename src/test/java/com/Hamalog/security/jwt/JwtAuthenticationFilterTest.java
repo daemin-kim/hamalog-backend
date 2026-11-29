@@ -214,7 +214,7 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("Should handle authentication exception and clear security context")
+    @DisplayName("인증 실패(토큰 해석 오류)는 인증 없이 계속 → 보호된 API 는 401")
     void doFilterInternal_AuthenticationException_ClearsSecurityContext() throws ServletException, IOException {
         // given
         String token = "valid-jwt-token";
@@ -226,7 +226,7 @@ class JwtAuthenticationFilterTest {
         when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
         when(jwtTokenProvider.validateToken(token)).thenReturn(true);
-        when(jwtTokenProvider.getLoginIdFromToken(token)).thenThrow(new RuntimeException("Token parsing error"));
+        when(jwtTokenProvider.getLoginIdFromToken(token)).thenThrow(new io.jsonwebtoken.MalformedJwtException("Token parsing error"));
 
         // when
         jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
@@ -479,8 +479,8 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("Should handle authentication exception and clear security context for requests from trusted proxy")
-    void doFilterInternal_AuthenticationException_ClearsSecurityContext_TrustedProxy() throws ServletException, IOException {
+    @DisplayName("없는 회원(UsernameNotFoundException)도 인증 실패 → 인증 없이 계속")
+    void doFilterInternal_UnknownMember_ContinuesUnauthenticated() throws ServletException, IOException {
         // given
         String token = "valid-jwt-token";
 
@@ -489,11 +489,11 @@ class JwtAuthenticationFilterTest {
         when(request.getRequestURI()).thenReturn("/api/test");
         when(request.getMethod()).thenReturn("GET");
         when(request.getRemoteAddr()).thenReturn("127.0.0.1");
-        when(trustedProxyService.isTrustedProxy(anyString())).thenReturn(true);
-        when(trustedProxyService.extractClientIp(anyString())).thenReturn(Optional.empty());
 
         when(jwtTokenProvider.validateToken(token)).thenReturn(true);
-        when(jwtTokenProvider.getLoginIdFromToken(token)).thenThrow(new RuntimeException("Token parsing error"));
+        when(jwtTokenProvider.getLoginIdFromToken(token)).thenReturn("gone@example.com");
+        when(userDetailsService.loadUserByUsername("gone@example.com"))
+                .thenThrow(new org.springframework.security.core.userdetails.UsernameNotFoundException("gone"));
 
         // when
         jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
@@ -502,6 +502,31 @@ class JwtAuthenticationFilterTest {
         verify(securityContext, never()).setAuthentication(any());
         verify(filterChain).doFilter(request, response);
         SecurityContextHolder.clearContext();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"db", "redis", "tx"})
+    @DisplayName("DB·Redis 장애는 401(로그아웃) 대신 503 SERVICE_UNAVAILABLE + Retry-After, 체인을 멈춘다")
+    void doFilterInternal_InfrastructureError_Returns503(String kind) throws Exception {
+        org.springframework.mock.web.MockHttpServletRequest servletRequest =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/member/profile");
+        servletRequest.addHeader("Authorization", "Bearer valid-jwt-token");
+        org.springframework.mock.web.MockHttpServletResponse servletResponse =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        RuntimeException failure = switch (kind) {
+            case "db" -> new org.springframework.dao.DataAccessResourceFailureException("Unable to acquire JDBC Connection");
+            case "redis" -> new org.springframework.data.redis.RedisConnectionFailureException("Redis down");
+            default -> new org.springframework.transaction.CannotCreateTransactionException("pool exhausted");
+        };
+        when(jwtTokenProvider.validateToken("valid-jwt-token")).thenThrow(failure);
+
+        jwtAuthenticationFilter.doFilterInternal(servletRequest, servletResponse, filterChain);
+
+        assertThat(servletResponse.getStatus()).isEqualTo(503);
+        assertThat(servletResponse.getHeader("Retry-After")).isEqualTo("5");
+        assertThat(servletResponse.getContentAsString()).contains("\"code\":\"SERVICE_UNAVAILABLE\"");
+        verify(filterChain, never()).doFilter(any(), any());
+        verify(securityContext, never()).setAuthentication(any());
     }
 
     @Test
@@ -640,6 +665,43 @@ class JwtAuthenticationFilterTest {
 
             verify(filterChain).doFilter(servletRequest, servletResponse);
             verify(securityContext, never()).setAuthentication(any());
+        }
+    }
+
+    @Test
+    @DisplayName("인증 성공 로그(DEBUG 포함)에 이메일 원문을 남기지 않는다 — 회원 ID 로 남긴다")
+    void doFilterInternal_DoesNotLogEmail() throws Exception {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        ch.qos.logback.classic.Level previous = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        logger.addAppender(appender);
+        try {
+            com.Hamalog.domain.member.Member member = com.Hamalog.domain.member.Member.builder()
+                    .memberId(77L).loginId("private.person@example.com").nickName("하마").build();
+            org.springframework.mock.web.MockHttpServletRequest servletRequest =
+                    new org.springframework.mock.web.MockHttpServletRequest("GET", "/member/profile");
+            servletRequest.addHeader("Authorization", "Bearer t");
+            when(jwtTokenProvider.validateToken("t")).thenReturn(true);
+            when(jwtTokenProvider.getLoginIdFromToken("t")).thenReturn("private.person@example.com");
+            when(userDetailsService.loadUserByUsername("private.person@example.com"))
+                    .thenReturn(new com.Hamalog.security.CustomUserDetails(member));
+
+            jwtAuthenticationFilter.doFilterInternal(servletRequest,
+                    new org.springframework.mock.web.MockHttpServletResponse(), filterChain);
+
+            assertThat(appender.list).isNotEmpty();
+            assertThat(appender.list).allSatisfy(event -> {
+                assertThat(event.getFormattedMessage()).doesNotContain("private.person@example.com");
+                assertThat(event.getLevel()).isNotEqualTo(ch.qos.logback.classic.Level.INFO);
+            });
+            assertThat(appender.list).anySatisfy(event -> assertThat(event.getFormattedMessage()).contains("memberId:77"));
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
         }
     }
 }

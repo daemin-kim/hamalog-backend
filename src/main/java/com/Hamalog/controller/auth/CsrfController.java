@@ -78,7 +78,7 @@ public class CsrfController {
             response.put("storage", csrfTokenProvider.isFallbackActive() ? "fallback" : "redis");
             response.put("timestamp", java.time.Instant.now().toString());
             
-            log.info("CSRF 토큰 발급 완료. User: {}, IP: {}", userId, getClientIp(request));
+            log.debug("CSRF 토큰 발급 완료. User: {}", com.Hamalog.logging.SensitiveDataMasker.maskEmail(userId));
             return ResponseEntity.ok(response);
             
         } catch (Exception e) {

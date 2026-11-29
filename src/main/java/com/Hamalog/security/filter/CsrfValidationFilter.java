@@ -89,13 +89,13 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
         String userId = extractUserId(cookieToken);
         String csrfToken = request.getHeader(CSRF_TOKEN_HEADER);
         if (userId == null || !csrfTokenProvider.validateToken(userId, csrfToken)) {
-            log.warn("CSRF 검증 실패 (쿠키 인증 요청). User: {}, URI: {}", userId, requestUri);
+            log.warn("CSRF 검증 실패 (쿠키 인증 요청). User: {}, URI: {}", com.Hamalog.logging.SensitiveDataMasker.maskEmail(userId), requestUri);
             SecurityErrorResponseWriter.write(request, response, HttpStatus.FORBIDDEN,
                 "CSRF_TOKEN_INVALID", "CSRF 토큰이 유효하지 않습니다.");
             return;
         }
 
-        log.debug("CSRF 검증 성공. User: {}, URI: {}", userId, requestUri);
+        log.debug("CSRF 검증 성공. User: {}, URI: {}", com.Hamalog.logging.SensitiveDataMasker.maskEmail(userId), requestUri);
         filterChain.doFilter(request, response);
     }
 

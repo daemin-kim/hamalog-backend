@@ -58,7 +58,7 @@ class MedicationE2ETest extends BaseE2ETest {
                     "perDay": 3,
                     "alarmType": "SOUND"
                 }
-                """, testMember.getMemberId(), LocalDate.now(), LocalDate.now());
+                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate(), TestClockConfig.NOW.toLocalDate());
             MockMultipartFile part = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
 
@@ -95,7 +95,7 @@ class MedicationE2ETest extends BaseE2ETest {
             String data = String.format("""
                 {"memberId": %d, "name": "비타민D", "startOfAd": "%s",
                  "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), LocalDate.now());
+                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate());
             MockMultipartFile dataPart = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
             // 최소 PNG (1x1)
@@ -125,7 +125,7 @@ class MedicationE2ETest extends BaseE2ETest {
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
             String srcData = String.format("""
                 {"memberId": %d, "name": "원본약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), LocalDate.now());
+                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate());
             String srcBody = mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, srcData.getBytes()))
                     .file(new MockMultipartFile("image", "pill.png", "image/png", png))
@@ -138,7 +138,7 @@ class MedicationE2ETest extends BaseE2ETest {
             String copyData = String.format("""
                 {"memberId": %d, "name": "가져온약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
                  "alarmType": "SOUND", "copyImageFromScheduleId": %d}
-                """, testMember.getMemberId(), LocalDate.now(), srcId);
+                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate(), srcId);
             String copyBody = mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, copyData.getBytes()))
                     .header("Authorization", bearerToken()))
@@ -158,7 +158,7 @@ class MedicationE2ETest extends BaseE2ETest {
             String stealData = String.format("""
                 {"memberId": %d, "name": "훔친약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
                  "alarmType": "SOUND", "copyImageFromScheduleId": %d}
-                """, other.getMemberId(), LocalDate.now(), srcId);
+                """, other.getMemberId(), TestClockConfig.NOW.toLocalDate(), srcId);
             mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, stealData.getBytes()))
                     .header("Authorization", bearerToken()))
@@ -172,7 +172,7 @@ class MedicationE2ETest extends BaseE2ETest {
             String data = String.format("""
                 {"memberId": %d, "name": "오메가3", "startOfAd": "%s",
                  "prescriptionDays": 90, "perDay": 1, "alarmType": "VIBE"}
-                """, testMember.getMemberId(), LocalDate.now());
+                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate());
             MockMultipartFile dataPart = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
 
@@ -199,7 +199,7 @@ class MedicationE2ETest extends BaseE2ETest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isActive").value(false))
                 .andExpect(jsonPath("$.hasImage").value(false))
-                .andExpect(jsonPath("$.endDate").value(LocalDate.now().plusDays(6).toString()));
+                .andExpect(jsonPath("$.endDate").value(TestClockConfig.NOW.toLocalDate().plusDays(6).toString()));
 
             mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
                     .header("Authorization", bearerToken())

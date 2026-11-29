@@ -19,6 +19,9 @@ bin/
 !**/src/main/**/bin/
 !**/src/test/**/bin/
 
+### Kotlin Gradle plugin ###
+.kotlin/
+
 ### IntelliJ IDEA ###
 .idea
 *.iws
@@ -65,7 +68,6 @@ secrets/
 *.secret
 docker-compose.override.yml
 
-### Benchmark ###
-benchmark-results/
-.env.benchmark
+### Python ###
+__pycache__/
 

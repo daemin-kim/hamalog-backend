@@ -32,6 +32,8 @@ public class MedicationScheduleService {
 
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
+    private final com.Hamalog.repository.medication.MedicationRecordRepository medicationRecordRepository;
+    private final com.Hamalog.repository.sideEffect.SideEffectRecordRepository sideEffectRecordRepository;
     private final java.time.Clock clock;
     private final com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
     private final FileStorageService fileStorageService;
@@ -206,8 +208,14 @@ public class MedicationScheduleService {
 
         String imagePath = medicationSchedule.getImagePath();
 
+        Long scheduleId = medicationScheduleId;
         // 그룹 연결을 먼저 끊는다 (연결 행이 남아 있으면 FK 때문에 409 로 삭제가 실패했다)
-        scheduleGroupLinkRepository.deleteByScheduleId(medicationSchedule.getMedicationScheduleId());
+        scheduleGroupLinkRepository.deleteByScheduleId(scheduleId);
+        // 복용 기록은 함께 지우고(확인 문구 '이 약의 복용 기록도 함께 지워져요'), 증상 기록은 연결만 끊는다.
+        // 운영 MySQL 은 FK 의 ON DELETE CASCADE / SET NULL 로 같은 결과지만, 로컬·테스트 스키마(Hibernate 생성)에는 없어
+        // 기록이 있는 약을 지우면 medication_time 삭제가 FK 위반 500 이었다 (QA 라운드 3).
+        medicationRecordRepository.deleteByScheduleIds(List.of(scheduleId));
+        sideEffectRecordRepository.unlinkMedicationSchedule(scheduleId);
         medicationScheduleRepository.delete(medicationSchedule);
         // 약 사진(개인 건강 정보)도 지운다. 삭제가 커밋된 뒤에 (롤백되면 사진은 그대로)
         fileStorageService.deleteAfterCommit(imagePath);

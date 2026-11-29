@@ -44,6 +44,12 @@ class MedicationScheduleServiceTest {
     private com.Hamalog.repository.medication.MedicationScheduleMedicationScheduleGroupRepository scheduleGroupLinkRepository;
 
     @Mock
+    private com.Hamalog.repository.medication.MedicationRecordRepository medicationRecordRepository;
+
+    @Mock
+    private com.Hamalog.repository.sideEffect.SideEffectRecordRepository sideEffectRecordRepository;
+
+    @Mock
     private FileStorageService fileStorageService;
 
     @org.mockito.Spy
@@ -256,9 +262,12 @@ class MedicationScheduleServiceTest {
         // when
         medicationScheduleService.deleteMedicationSchedule(scheduleId);
 
-        // then
+        // then: 복용 기록 삭제·증상 연결 끊기 → 스케줄 삭제 순서
         verify(medicationScheduleRepository).findById(scheduleId);
-        verify(medicationScheduleRepository).delete(mockSchedule);
+        org.mockito.InOrder order = inOrder(medicationRecordRepository, sideEffectRecordRepository, medicationScheduleRepository);
+        order.verify(medicationRecordRepository).deleteByScheduleIds(java.util.List.of(scheduleId));
+        order.verify(sideEffectRecordRepository).unlinkMedicationSchedule(scheduleId);
+        order.verify(medicationScheduleRepository).delete(mockSchedule);
     }
 
     @Test

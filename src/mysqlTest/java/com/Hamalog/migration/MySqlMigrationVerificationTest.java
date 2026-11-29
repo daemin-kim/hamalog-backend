@@ -462,18 +462,23 @@ class MySqlMigrationVerificationTest {
         return value == null ? 0 : value;
     }
 
-    /** classpath:db/migration 의 V{n}__*.sql (버전 → 파일명) */
+    /**
+     * classpath:db/migration 의 V{n}__*.sql (버전 → 파일명)
+     *
+     * <p>버전 번호는 겹치지만 않으면 된다. 병렬 작업 브랜치가 번호 대역을 나눠 쓰면 빈 번호가 생길 수 있고,
+     * Flyway 는 번호 순서만 본다 (적용 개수·마지막 버전은 호출한 쪽에서 확인).
+     */
     private static TreeMap<Integer, String> migrationFiles() throws IOException {
         Resource[] resources = new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V*__*.sql");
         TreeMap<Integer, String> files = new TreeMap<>();
         Arrays.stream(resources).map(Resource::getFilename).forEach(name -> {
             Matcher m = MIGRATION_FILE.matcher(name);
             if (m.matches()) {
-                files.put(Integer.parseInt(m.group(1)), name);
+                String previous = files.put(Integer.parseInt(m.group(1)), name);
+                assertThat(previous).as("버전 번호가 겹친다: %s / %s", previous, name).isNull();
             }
         });
         assertThat(files).isNotEmpty();
-        assertThat(files.lastKey()).as("버전 번호에 빈 곳이 없어야 한다").isEqualTo(files.size());
         return files;
     }
 }

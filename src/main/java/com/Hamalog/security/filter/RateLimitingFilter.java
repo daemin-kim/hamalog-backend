@@ -6,6 +6,7 @@ import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.security.RateLimitingService;
+import com.Hamalog.service.security.RateLimitingService.ApiCategory;
 import com.Hamalog.service.security.RateLimitingService.Decision;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,14 +27,18 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 인증·건강 기록 API 레이트 리밋.
+ * 인증 API · 인증이 필요한 모든 API 레이트 리밋.
  *
  * <ul>
  *   <li>경로는 디스패처와 같은 디코딩·정규화 경로({@link RequestPaths})로 비교한다. 예전에는 원문 URI 로 비교해
  *       {@code /auth/%6Cogin} 이 인증 레이트 리밋을 빠져나가면서 로그인 핸들러로 갔다.
  *       인코딩된 구분자 등 뜻이 모호한 경로는 여기서 400 INVALID_REQUEST_PATH 로 끝낸다.</li>
- *   <li>키: 인증 API 는 IP + 본문의 loginId (+ IP 전체), 건강 기록 API 는 access token 의 회원 ID
+ *   <li>키: 인증 API 는 IP + 본문의 loginId (+ IP 전체), 그 밖의 API 는 access token 의 회원 ID
  *       (서명이 맞는 토큰이 없으면 IP). 통신사 CGNAT 처럼 여러 사용자가 한 IP 를 쓸 때 서로의 한도를 쓰지 않는다.</li>
+ *   <li>인증 없이 부르는 경로({@link #UNLIMITED_PREFIXES}: 토큰 갱신·OAuth2 웹 흐름·문서·헬스체크)는 세지 않는다.
+ *       나머지(인증이 필요한 모든 경로, {@code /member/**} 포함)는 회원 기본 버킷을 쓰고, 건강 기록 쓰기와 무거운 조회
+ *       ({@code /export/**}·{@code /report}·{@code /medication-stats/**}·{@code /home/calendar})는 더 좁은 버킷도 함께 쓴다.
+ *       예전에는 건강 기록 4개 경로만 셌다.</li>
  *   <li>초과하면 429 TOO_MANY_REQUESTS + Retry-After(초).</li>
  * </ul>
  */
@@ -56,6 +61,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "/auth/signup",
         "/auth/check-email",
         "/auth/logout",
+        "/auth/logout/refresh-token",
         "/auth/account/restore",
         "/oauth2/kakao/token",
         "/oauth2/apple/token"
@@ -70,11 +76,35 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     /** 본문에 loginId 가 있는 인증 API (IP + loginId 버킷을 쓴다) */
     private static final Set<String> LOGIN_ID_ENDPOINTS = Set.of("/auth/login", "/auth/signup", "/auth/check-email");
 
-    private static final Set<String> PROTECTED_ENDPOINTS = Set.of(
+    /** 건강 기록 쓰기 API (회원 기본 버킷 + {@code hamalog.rate-limit.api.*}) */
+    private static final Set<String> RECORD_PREFIXES = Set.of(
         "/medication-record",
         "/medication-doses",
         "/medication-schedule",
         "/side-effect"
+    );
+
+    /** 무거운 조회 API (회원 기본 버킷 + {@code hamalog.rate-limit.heavy.*}) */
+    private static final Set<String> HEAVY_PREFIXES = Set.of(
+        "/export",
+        "/report",
+        "/medication-stats",
+        "/home/calendar"
+    );
+
+    /**
+     * 세지 않는 경로 (인증 없이 부르거나 운영 도구). 토큰 갱신은 refresh token(256비트) 자체가 비밀이라 IP 한도로 묶지 않는다
+     * (공유 IP 의 많은 사용자가 같이 갱신한다). OAuth2 웹 흐름·Apple 서버 알림은 외부가 부른다. 그 밖의 경로는 모두 센다.
+     */
+    static final Set<String> UNLIMITED_PREFIXES = Set.of(
+        "/auth/refresh",
+        "/error",
+        "/oauth2",
+        "/login/oauth2",
+        "/v3/api-docs",
+        "/swagger-ui",
+        "/swagger-ui.html",
+        "/actuator"
     );
 
     @Override
@@ -89,9 +119,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
         String path = lookupPath.get();
         boolean isAuthEndpoint = AUTH_ENDPOINTS.contains(path);
-        boolean isProtectedEndpoint = PROTECTED_ENDPOINTS.stream()
-                .anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
-        if (!isAuthEndpoint && !isProtectedEndpoint) {
+        if (!isAuthEndpoint && matchesAny(UNLIMITED_PREFIXES, path)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -115,7 +143,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             decision = rateLimitingService.consumeAuth(clientIp, loginId);
         } else {
             Long memberId = BearerTokens.resolve(request).flatMap(jwtTokenProvider::peekMemberId).orElse(null);
-            decision = rateLimitingService.consumeApi(memberId, clientIp);
+            decision = rateLimitingService.consumeApi(memberId, clientIp, categoryOf(path));
         }
 
         if (!decision.allowed()) {
@@ -132,6 +160,22 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
         addRateLimitHeaders(response, decision);
         filterChain.doFilter(forwarded, response);
+    }
+
+    /** 경로 종류 (건강 기록 쓰기 · 무거운 조회 · 그 밖) */
+    static ApiCategory categoryOf(String path) {
+        if (matchesAny(RECORD_PREFIXES, path)) {
+            return ApiCategory.RECORD;
+        }
+        if (matchesAny(HEAVY_PREFIXES, path)) {
+            return ApiCategory.HEAVY;
+        }
+        return ApiCategory.DEFAULT;
+    }
+
+    /** 경로가 접두어 중 하나와 같거나 그 아래인지 ({@code /report} 는 {@code /reports} 와 다르다) */
+    private static boolean matchesAny(Set<String> prefixes, String path) {
+        return prefixes.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
     private static void addRateLimitHeaders(HttpServletResponse response, Decision decision) {

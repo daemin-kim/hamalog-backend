@@ -1,6 +1,7 @@
 package com.Hamalog.security.filter;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Collections;
@@ -119,6 +120,29 @@ public class TrustedProxyService {
         return extractClientIp(request.getHeader("X-Forwarded-For"))
                 .or(() -> extractSingleIp(request.getHeader("X-Real-IP")))
                 .or(() -> Optional.ofNullable(remoteAddr));
+    }
+
+    /**
+     * 레이트 리밋 키에 쓸 클라이언트 주소. IPv4 는 그대로, <b>IPv6 는 앞 64비트(/64)</b>, IPv4-mapped IPv6 는 IPv4.
+     * 가입자 한 명이 보통 /64 하나를 통째로 받으므로 주소 끝만 바꿔 가며 IP 한도를 새로 받지 못하게 한다.
+     * IP 가 아니면(unknown 등) 그대로 돌려준다. 로그인 기록·로그에는 원래 주소({@link #resolveClientIp})를 쓴다.
+     */
+    public static String rateLimitBucket(String ip) {
+        if (!StringUtils.hasText(ip) || ip.indexOf(':') < 0 || !ip.matches("^[0-9a-fA-F:.]+$")) {
+            return ip;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(ip);
+            if (address instanceof Inet4Address) {
+                return address.getHostAddress();
+            }
+            byte[] bytes = address.getAddress();
+            return String.format("%x:%x:%x:%x::/64",
+                    ((bytes[0] & 0xff) << 8) | (bytes[1] & 0xff), ((bytes[2] & 0xff) << 8) | (bytes[3] & 0xff),
+                    ((bytes[4] & 0xff) << 8) | (bytes[5] & 0xff), ((bytes[6] & 0xff) << 8) | (bytes[7] & 0xff));
+        } catch (UnknownHostException e) {
+            return ip;
+        }
     }
 
     private List<String> parseProperty(String property) {

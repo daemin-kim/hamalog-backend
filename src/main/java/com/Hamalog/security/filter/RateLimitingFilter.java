@@ -201,7 +201,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         try {
             JsonNode loginId = JSON.readTree(body).get("loginId");
             return loginId != null && loginId.isTextual() && StringUtils.hasText(loginId.asText()) ? loginId.asText() : null;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            // Jackson 3 의 파싱 예외(JacksonException)는 unchecked
             return null;
         }
     }

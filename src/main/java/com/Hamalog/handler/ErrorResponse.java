@@ -2,6 +2,7 @@ package com.Hamalog.handler;
 
 import com.Hamalog.logging.MDCUtil;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.time.LocalDateTime;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -9,7 +10,10 @@ import org.springframework.http.HttpStatus;
 /**
  * 에러 응답 DTO
  * REST API 에러 응답의 표준 형식을 정의합니다.
+ *
+ * <p>키 순서를 고정한다 (Jackson 3 은 기본이 알파벳순이고, 시큐리티 필터는 Spring 의 ObjectMapper 를 쓰지 않는다).
  */
+@JsonPropertyOrder({"code", "message", "path", "violations", "details", "timestamp", "traceId"})
 public class ErrorResponse {
 
     private final String code;

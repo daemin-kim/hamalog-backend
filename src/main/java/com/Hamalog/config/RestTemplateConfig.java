@@ -1,6 +1,7 @@
 package com.Hamalog.config;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpRequestFactory;
@@ -108,11 +110,16 @@ public class RestTemplateConfig {
         }
     }
 
+    /**
+     * 3인자 handleError 를 덮어쓴다. 1인자 handleError(response) 는 Spring 6.2 에서 deprecated, 7.0 에서 없어졌다
+     * (RestTemplate 은 처음부터 3인자를 부른다).
+     */
     static class OAuth2ResponseErrorHandler extends DefaultResponseErrorHandler {
         @Override
-        public void handleError(ClientHttpResponse response) throws IOException {
-            log.error("[OAUTH2_HTTP] Upstream error status={} message={}", response.getStatusCode(), response.getStatusText());
-            super.handleError(response);
+        public void handleError(URI url, HttpMethod method, ClientHttpResponse response) throws IOException {
+            log.error("[OAUTH2_HTTP] Upstream error method={} uri={} status={} message={}",
+                    method, url, response.getStatusCode(), response.getStatusText());
+            super.handleError(url, method, response);
         }
     }
 }

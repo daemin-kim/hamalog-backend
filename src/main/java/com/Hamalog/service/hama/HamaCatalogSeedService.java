@@ -11,7 +11,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -107,8 +106,9 @@ public class HamaCatalogSeedService {
                 ));
             }
             return definitions;
-        } catch (IOException e) {
-            throw new UncheckedIOException("하마씨 아이템 카탈로그를 읽지 못했습니다: " + ITEM_CATALOG_PATH, e);
+        } catch (IOException | RuntimeException e) {
+            // Jackson 3 의 파싱 예외(JacksonException)는 unchecked - 파일을 못 읽은 것과 같이 알린다
+            throw new IllegalStateException("하마씨 아이템 카탈로그를 읽지 못했습니다: " + ITEM_CATALOG_PATH, e);
         }
     }
 

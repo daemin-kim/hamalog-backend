@@ -9,19 +9,23 @@
   java -jar build/libs/Hamalog-0.0.1-SNAPSHOT.jar --spring.profiles.active=local,local-mysql --server.port=8091 &
   python3 scripts/seed-history-local.py            # 기본 --base-url http://localhost:8091
   (끝나면 8091 서버를 끈다. 스크립트는 마지막에 시계를 되돌린다)
-이미 있으면 그대로 둔다. 아래 HISTORY_* 값은 로컬 테스트 전용 계정이다. 운영 환경에서 사용하지 말 것.
+이미 있으면 그대로 둔다. 로그인 ID 는 아래 HISTORY_LOGIN_ID, 비밀번호는 ~/.hamalog-local/test-accounts.json (scripts/local_test_accounts.py, 저장소 밖). 로컬 테스트 전용 계정이다.
 """
 import argparse
 import datetime
 import importlib.util
+import sys
 import pathlib
 import random
 import time
 
 HISTORY_LOGIN_ID = "history-long@hamalog.local"
-HISTORY_PASSWORD = "Hist094b3ca5!3"
 MOODS = ["HAPPY", "EXCITED", "PEACEFUL", "ANXIOUS", "LETHARGIC", "ANGRY", "SAD"]
 PACE_SECONDS = 0.07  # local 레이트 리밋(분당 1000) 안에서
+
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from local_test_accounts import password  # noqa: E402
 
 
 def load_seed():
@@ -54,13 +58,13 @@ def main():
     try:
         set_clock(start, 8, 30)
         status, _ = api.call("POST", "/auth/signup", {
-            "loginId": HISTORY_LOGIN_ID, "password": HISTORY_PASSWORD, "name": "오래", "nickName": "꾸준한하마",
+            "loginId": HISTORY_LOGIN_ID, "password": password(HISTORY_LOGIN_ID), "name": "오래", "nickName": "꾸준한하마",
             "phoneNumber": "01000000002", "birth": "1988-03-03", "agreements": seed.DEMO_AGREEMENTS,
         }, ok=(200, 201, 204, 409))
         if status == 409:
             print("이미 있는 계정입니다 - 그대로 씁니다.")
             return
-        _, login = api.call("POST", "/auth/login", {"loginId": HISTORY_LOGIN_ID, "password": HISTORY_PASSWORD})
+        _, login = api.call("POST", "/auth/login", {"loginId": HISTORY_LOGIN_ID, "password": password(HISTORY_LOGIN_ID)})
         api.token = login["access_token"]
 
         def schedule(name, first_day, days, times):
@@ -128,7 +132,7 @@ def main():
             counts["days"] += 1
             day += datetime.timedelta(days=1)
             time.sleep(PACE_SECONDS)
-        print("기록 시드 완료:", counts, "(계정: 이 파일 상단 HISTORY_LOGIN_ID / HISTORY_PASSWORD)")
+        print("기록 시드 완료:", counts, "(비밀번호: ~/.hamalog-local/test-accounts.json)")
     finally:
         clock.call("DELETE", "/dev/clock")
 

@@ -123,14 +123,19 @@ public class MedicationStatsService {
         DoseTally weeklyTally = tally(doses, dose -> !dose.date().isBefore(weekStart));
         DoseTally monthlyTally = tally(doses, dose -> !dose.date().isBefore(monthStart));
 
+        // 스케줄 수·스케줄별 요약은 지금 먹고 있는 약만 (리포트 activeNames 와 같은 기준). 복용을 끝냈거나 기간이 지난 약의
+        // 지난 회차는 위 오늘·주간·월간 집계에 그대로 들어간다 (예전에는 끝낸 약도 활성 스케줄 수·요약에 섞였다)
+        List<MedicationSchedule> ongoing = schedules.stream()
+                .filter(schedule -> Boolean.TRUE.equals(schedule.getIsActive()) && schedule.isWithinPeriod(today))
+                .toList();
         return MedicationSummaryResponse.of(
-                schedules.size(),
+                ongoing.size(),
                 todayTally.scheduled(),
                 todayTally.takenTotal(),
                 todayTally.rate(),
                 weeklyTally.rate(),
                 monthlyTally.rate(),
-                getScheduleSummaries(schedules, doses)
+                getScheduleSummaries(ongoing, doses)
         );
     }
 

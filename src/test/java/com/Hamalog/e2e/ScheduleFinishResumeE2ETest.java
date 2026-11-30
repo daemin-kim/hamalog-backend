@@ -152,6 +152,26 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
         assertThat(timeIds(getJson("/medication-doses?date={d}", yesterday))).isEmpty();
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("현황 요약: 복용을 끝낸 약은 활성 스케줄 수·스케줄별 요약에서 빠지고, 끝내기 전 회차는 오늘 집계에 남는다")
+    void summaryCountsOnlyOngoingSchedules() throws Exception {
+        loginAsTestMember();
+        long ongoing = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        addTime(ongoing, "20:00");
+        long finished = createSchedule(TODAY.minusDays(2), 7, "항생제");
+        long finishedMorning = addTime(finished, "08:00");
+        recordDose(finished, finishedMorning, TODAY, "TAKEN");
+        setActive(finished, false);
+
+        JsonNode summary = getJson("/medication-stats/summary");
+
+        assertThat(summary.get("totalActiveSchedules").asInt()).isEqualTo(1);
+        assertThat(summary.get("scheduleSummaries").findValuesAsText("scheduleId")).containsExactly(String.valueOf(ongoing));
+        assertThat(summary.get("todayScheduled").asInt()).as("혈압약 20:00 + 끝내기 전 항생제 08:00").isEqualTo(2);
+        assertThat(summary.get("todayTaken").asInt()).isEqualTo(1);
+    }
+
     private JsonNode setActive(long scheduleId, boolean active) throws Exception {
         String body = mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
                         .header("Authorization", bearerToken())

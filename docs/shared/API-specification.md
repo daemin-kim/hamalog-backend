@@ -1090,7 +1090,7 @@ formData.append('image', imageFile); // 선택
 | 내 이행률 조회 | `/medication-stats/adherence?startDate&endDate` | `GET` | 기간별 통계, 최대 366일 |
 | 내 현황 요약 | `/medication-stats/summary` | `GET` | 오늘/주간/월간 |
 
-**집계 기준 (회차 상태 기준, 활성 스케줄만)**
+**집계 기준 (회차 상태 기준)** — 오늘·주간·월간·이행률은 복용 중인 약 + 복용을 끝낸 약의 끝내기 전 회차를 모두 센다
 
 복약 기록이 아니라 위 **복용 회차**를 기준으로 셉니다. 기록이 없는 지난 회차(MISSED)와 안 먹음(SKIPPED)도 분모에 들어가므로 이행률은 100% 를 넘지 않습니다.
 
@@ -1103,11 +1103,12 @@ formData.append('image', imageFile); // 선택
 | `adherence.totalScheduled` / `totalTaken` | 기간 내 분모 / 분자 |
 | `adherence.dailyStats[].scheduled` / `taken` | 그날의 분모 / 분자 (미래 날짜는 0) |
 | `adherence.missedDates` | 분모 > 0 인데 분자 = 0 인 날짜 |
-| `summary.totalActiveSchedules` | 활성 스케줄 수 |
+| `summary.totalActiveSchedules` | 지금 먹고 있는 약 수 = 복용 중(`isActive`) && 오늘이 복용 기간 안 (리포트의 '먹고 있는 약'과 같은 기준). 복용을 끝냈거나 기간이 지났거나 아직 시작 전인 약은 빠진다 (예전에는 끝낸 약도 셌다) |
 | `summary.todayScheduled` | 오늘 **전체** 회차 수 (아직 시간이 안 된 회차 포함, "3/5" 표시용) |
 | `summary.todayTaken` | 오늘 복용 회차 수 (TAKEN + TAKEN_LATE) |
 | `summary.todayAdherenceRate` | 오늘 이행률 (분모는 시간이 지난 회차) |
 | `summary.weeklyAdherenceRate` / `monthlyAdherenceRate` | 이번 주(월요일~오늘) / 이번 달(1일~오늘) 이행률 |
+| `summary.scheduleSummaries[]` | 위 '지금 먹고 있는 약'만, 스케줄 ID 순 |
 | `summary.scheduleSummaries[].totalRecords` | 복약 시작일(366일보다 오래되면 최근 366일) ~ 오늘 시간이 지난 회차 수 (기록 없는 회차 포함) |
 | `summary.scheduleSummaries[].takenCount` | 그중 복용한 회차 수 |
 

@@ -10,7 +10,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.function.Predicate;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -165,7 +164,9 @@ public class MedicationSchedule {
         }
         LocalDateTime plannedAt = DosePolicy.plannedAt(logicalDate, time.getTakeTime());
         if (time.isDeletedAt(plannedAt)) {
-            return false;
+            // 지운(다시 복용 때 끝낸) 시각이라도 그 논리일의, 지운 뒤 예정이던 회차는 기록이 있을 때만 남긴다 - 기록 보존.
+            // 기록을 취소하면 회차도 사라진다 (놓침으로 되살아나지 않게, 리뷰: 다시 복용 뒤 끝낸 날 기록 취소 → MISSED)
+            return recorded && DosePolicy.logicalDateOf(time.getDeletedAt()).equals(logicalDate);
         }
         return !isFinishedAt(plannedAt) || recorded;
     }
@@ -343,11 +344,10 @@ public class MedicationSchedule {
      *       (새 시각의 생긴 시각 = 다시 복용한 시각). 내일 이후부터 적용되는 시각은 그대로 둔다</li>
      * </ul>
      *
-     * @param now                  다시 복용한 시각
-     * @param recordedOnFinishDay  그 시각의 끝낸 날 회차에 기록이 있는지
+     * @param now 다시 복용한 시각
      * @return 새로 만든 시각들 (끝낸 날 다시 복용했거나 바꿀 시각이 없으면 빈 목록)
      */
-    public List<MedicationTime> resume(LocalDateTime now, Predicate<MedicationTime> recordedOnFinishDay) {
+    public List<MedicationTime> resume(LocalDateTime now) {
         LocalDateTime finished = this.finishedAt;
         activate();
         if (finished == null) {
@@ -358,7 +358,6 @@ public class MedicationSchedule {
         if (!today.isAfter(finishDay)) {
             return List.of();
         }
-        LocalDateTime endOfFinishDay = finishDay.plusDays(1).atTime(DosePolicy.DAY_START);
         List<MedicationTime> resumed = new ArrayList<>();
         for (MedicationTime time : List.copyOf(this.medicationTimes)) {
             boolean live = !time.isDeleted();
@@ -366,11 +365,8 @@ public class MedicationSchedule {
             if ((live && startsAfterToday) || (!live && !time.getDeletedAt().isAfter(finished))) {
                 continue;
             }
-            // 끝낸 날 회차: 끝내기 전 예정이면 남고, 끝낸 뒤 예정이면 기록이 있을 때만 남는다
-            boolean keepsLateDose = time.isEffectiveOn(finishDay)
-                    && !DosePolicy.plannedAt(finishDay, time.getTakeTime()).isBefore(finished)
-                    && recordedOnFinishDay.test(time);
-            time.endNoLaterThan(keepsLateDose ? endOfFinishDay : finished);
+            // 끝낸 시각에서 끝낸다. 끝낸 날의 끝낸 뒤 예정 회차는 hasDose 가 '기록이 있을 때만' 남긴다
+            time.endNoLaterThan(finished);
             if (live) {
                 MedicationTime copy = new MedicationTime(this, time.getTakeTime(), today, now);
                 this.medicationTimes.add(copy);

@@ -104,6 +104,19 @@ class MoodDiaryStatsServiceTest {
     }
 
     @Test
+    @DisplayName("조회 기간이 오늘보다 뒤여도 오늘 쓴 일기부터 센다 (리뷰: 미래 기간이면 오늘이 빠져 1 이었다)")
+    void futureRangeStillCountsToday() {
+        LocalDate from = TODAY.plusDays(2);
+        LocalDate to = TODAY.plusDays(20);
+        diaries(from, to);
+        when(moodDiaryRepository.findDiaryDatesByMemberId(MEMBER_ID, TODAY, TODAY)).thenReturn(List.of(TODAY));
+        when(moodDiaryRepository.findDiaryDatesByMemberId(eq(MEMBER_ID), any(), eq(TODAY.minusDays(1))))
+                .thenReturn(List.of(TODAY.minusDays(1)));
+
+        assertThat(service.getStats(MEMBER_ID, from, to).consecutiveDays()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("04:00 전이면 어제가 오늘 (논리적 날짜)")
     void logicalDayBoundary() {
         Clock earlyMorning = Clock.fixed(LocalDateTime.of(2026, 11, 30, 3, 0).atZone(ZONE).toInstant(), ZONE);

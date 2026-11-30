@@ -130,6 +130,47 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("다른 시각을 오늘 지운 같은 시각으로 수정: 08:00 기록 → 08:00 삭제 → 20:00 을 08:00 으로 바꿔도 오늘 08:00 회차 하나 (리뷰)")
+    void editIntoTimeRetiredTodayStartsTomorrow() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        long evening = addTime(scheduleId, "20:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+
+        deleteTime(morning);
+        JsonNode moved = editTime(evening, "08:00");
+
+        assertThat(moved.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        JsonNode today = getJson("/medication-doses?date={d}", TODAY);
+        // 기록 없는 20:00 은 바꾼 순간 끝나고, 새 08:00 은 오늘 08:00 을 이미 기록해 내일부터 - 오늘은 기록한 08:00 하나
+        assertThat(timeIds(today)).containsExactly(morning);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.plusDays(1))))
+                .containsExactly(moved.get("medicationTimeId").asLong());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("PUT 만으로: 08:00 기록 → 08:00 을 09:00 으로 → 20:00 을 08:00 으로 바꿔도 오늘 08:00 회차 하나 (리뷰)")
+    void editIntoTimeEditedAwayTodayStartsTomorrow() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        long evening = addTime(scheduleId, "20:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+
+        editTime(morning, "09:00");
+        JsonNode moved = editTime(evening, "08:00");
+
+        assertThat(moved.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        JsonNode today = getJson("/medication-doses?date={d}", TODAY);
+        long eights = timeIds(today).stream().filter(id -> dose(today, id).get("plannedAt").asText().endsWith("08:00:00"))
+                .count();
+        assertThat(eights).as("오늘 08:00 회차는 하나").isEqualTo(1);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("지웠다 다시 넣기: 오늘 기록한 08:00 을 지우고 08:00 을 다시 넣으면 새 시각은 내일부터 (오늘 08:00 회차 하나)")
     void deleteThenReAddSameTimeStartsTomorrow() throws Exception {
         loginAsTestMember();

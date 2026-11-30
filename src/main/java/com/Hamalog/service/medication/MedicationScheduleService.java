@@ -209,9 +209,7 @@ public class MedicationScheduleService {
             return schedule;
         }
         LocalDateTime finishedAt = schedule.getFinishedAt();
-        List<MedicationTime> resumed = schedule.resume(now, time ->
-                medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
-                        time.getMedicationTimeId(), DosePolicy.logicalDateOf(finishedAt)));
+        List<MedicationTime> resumed = schedule.resume(now);
         if (!resumed.isEmpty()) {
             log.info("다시 복용 - scheduleId: {}, finishedAt: {}, 새 시각 {}개 (오늘부터)",
                     medicationScheduleId, finishedAt, resumed.size());

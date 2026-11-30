@@ -133,7 +133,10 @@ public class MedicationTimeService {
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate today = DosePolicy.logicalDateOf(now);
         boolean recordedToday = retire(oldTime, today);
-        LocalDate effectiveFrom = later(recordedToday ? today.plusDays(1) : today, oldTime.getEffectiveFrom());
+        // 바꾼 시각(새 값)이 오늘 지우거나 바꾼 같은 시각이면 그 시각이 오늘 남긴 회차와 겹치지 않게 미룬다 - 추가와 같은 규칙
+        // (리뷰: 08:00 기록 → 08:00 삭제 → 20:00 을 08:00 으로 수정하면 오늘 08:00 회차가 둘이 됐다)
+        LocalDate effectiveFrom = later(later(recordedToday ? today.plusDays(1) : today, oldTime.getEffectiveFrom()),
+                reAddedEffectiveFrom(schedule, request.takeTime(), today));
         MedicationTime newTime = medicationTimeRepository.save(new MedicationTime(
                 schedule, request.takeTime(), effectiveFrom, now));
 

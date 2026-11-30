@@ -150,7 +150,11 @@ public class MoodDiaryStatsService {
         Set<LocalDate> written = diaries.stream()
                 .map(MoodDiary::getDiaryDate)
                 .filter(date -> !date.isAfter(anchor))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(HashSet::new));
+        if (startDate.isAfter(anchor)) {
+            // 조회 기간이 오늘보다 뒤면 읽은 일기에 오늘이 없다 - 기준일(오늘)을 따로 읽는다 (리뷰: 미래 기간이면 오늘이 빠졌다)
+            written.addAll(moodDiaryRepository.findDiaryDatesByMemberId(memberId, anchor, anchor));
+        }
         return RecordStreak.count(
                 anchor,
                 LogicalDateRange.of(loadedFrom, anchor),

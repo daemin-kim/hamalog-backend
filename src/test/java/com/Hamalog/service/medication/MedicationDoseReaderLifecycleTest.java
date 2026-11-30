@@ -67,7 +67,7 @@ class MedicationDoseReaderLifecycleTest {
         MedicationTime morning = time(schedule, 102L, LocalTime.of(9, 0));
         schedule.finish(LocalDateTime.of(2026, 11, 29, 8, 0));
 
-        List<MedicationTime> resumed = schedule.resume(NOW, time -> false);
+        List<MedicationTime> resumed = schedule.resume(NOW);
 
         assertThat(resumed).isEmpty();
         assertThat(schedule.getFinishedAt()).isNull();
@@ -83,22 +83,39 @@ class MedicationDoseReaderLifecycleTest {
         MedicationTime evening = time(schedule, 106L, LocalTime.of(20, 0));
         schedule.finish(LocalDateTime.of(2026, 11, 24, 12, 0)); // 11/24 09:00 뒤, 20:00 전
 
-        List<MedicationTime> resumed = schedule.resume(NOW, time -> time == evening); // 11/24 20:00 은 미리 기록
+        List<MedicationTime> resumed = schedule.resume(NOW);
 
         assertThat(resumed).extracting(MedicationTime::getTakeTime)
                 .containsExactly(LocalTime.of(9, 0), LocalTime.of(20, 0));
         assertThat(resumed).extracting(MedicationTime::getEffectiveFrom).containsOnly(NOW.toLocalDate());
         assertThat(resumed).extracting(MedicationTime::getCreatedAt).containsOnly(NOW);
         assertThat(morning.getDeletedAt()).isEqualTo(LocalDateTime.of(2026, 11, 24, 12, 0));
-        assertThat(evening.getDeletedAt()).as("미리 기록한 끝낸 날 20:00 회차는 남게 그날 끝까지")
-                .isEqualTo(LocalDateTime.of(2026, 11, 25, 4, 0));
-        List<MedicationDose> doses = expand(schedule);
+        assertThat(evening.getDeletedAt()).as("끝낸 시각에서 끝낸다 (끝낸 날 20:00 은 기록이 있을 때만 남음)")
+                .isEqualTo(LocalDateTime.of(2026, 11, 24, 12, 0));
+        // 끝낸 날 20:00 을 미리 기록해 둔 경우 - 그 회차는 남는다
+        var lateRecord = MedicationDoseFixtures.record(900L, schedule, evening, LocalDate.of(2026, 11, 24), true,
+                LocalDateTime.of(2026, 11, 24, 11, 0));
+        List<MedicationDose> doses = reader.expand(List.of(schedule), List.of(lateRecord), START, NOW.toLocalDate(), NOW);
         assertThat(doses).extracting(MedicationDose::date).doesNotContain(
                 LocalDate.of(2026, 11, 25), LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 28));
         assertThat(doses).filteredOn(dose -> dose.date().equals(LocalDate.of(2026, 11, 24))).hasSize(2);
         assertThat(doses).filteredOn(dose -> dose.date().equals(NOW.toLocalDate()))
                 .extracting(dose -> dose.time().getTakeTime())
                 .containsExactly(LocalTime.of(9, 0), LocalTime.of(20, 0));
+    }
+
+    @Test
+    @DisplayName("다시 복용 뒤 끝낸 날의 끝낸 뒤 회차 기록을 취소하면 회차도 사라진다 - 놓침으로 되살아나지 않음 (리뷰)")
+    void cancellingLateFinishDayRecordAfterResumeLeavesNoMissedDose() {
+        MedicationSchedule schedule = schedule(16L, member(1L), "혈압약", START, 30);
+        MedicationTime evening = time(schedule, 109L, LocalTime.of(20, 0));
+        schedule.finish(LocalDateTime.of(2026, 11, 24, 12, 0));
+        schedule.resume(NOW);
+
+        List<MedicationDose> finishDay = expand(schedule).stream()
+                .filter(dose -> dose.date().equals(LocalDate.of(2026, 11, 24))).toList();
+        assertThat(finishDay).as("기록 없는 끝낸 뒤 회차는 없다").isEmpty();
+        assertThat(schedule.hasDose(evening, LocalDate.of(2026, 11, 24), true)).as("기록이 있으면 남는다").isTrue();
     }
 
     @Test
@@ -113,7 +130,7 @@ class MedicationDoseReaderLifecycleTest {
         MedicationTime tomorrow = time(schedule, 109L, LocalTime.of(21, 0));
         ReflectionTestUtils.setField(tomorrow, "effectiveFrom", NOW.toLocalDate().plusDays(1));
 
-        List<MedicationTime> resumed = schedule.resume(NOW, time -> false);
+        List<MedicationTime> resumed = schedule.resume(NOW);
 
         assertThat(old.getDeletedAt()).isEqualTo(LocalDateTime.of(2026, 11, 24, 12, 0));
         assertThat(added.isDeleted()).as("오늘 09:00 이 놓침이 되지 않게 다시 만든다").isTrue();

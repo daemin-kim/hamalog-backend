@@ -166,13 +166,14 @@ public class MedicationDoseCommandService {
         validateDoseDate(schedule, date, now);
 
         LocalDateTime plannedAt = DosePolicy.plannedAt(date, time.getTakeTime());
-        if (time.isDeletedAt(plannedAt)) {
-            throw new MedicationTimeNotFoundException();
-        }
         // 복용을 끝낸 뒤 예정이던 회차라도 끝내기 전에 기록한 것은 보이므로(R4-001) 그 기록의 수정·취소는 받는다.
         // 새 기록은 끝낸 날에만 받는다 (취소 뒤 되돌리기, R4-008). 다음 날부터는 기록 없는 끝낸 뒤 회차는 없다
         boolean recorded = medicationRecordRepository
                 .existsByMedicationTime_MedicationTimeIdAndScheduledDate(time.getMedicationTimeId(), date);
+        // 지운 시각은 그날 지운 뒤 회차에 기록이 남아 있을 때만 (그 기록의 수정·취소), 그 밖에는 없는 시각
+        if (time.isDeletedAt(plannedAt) && !schedule.hasDose(time, date, recorded)) {
+            throw new MedicationTimeNotFoundException();
+        }
         if (!schedule.acceptsRecord(time, date, recorded, DosePolicy.logicalDateOf(now))) {
             // 복용을 끝낸 뒤, 나중에 추가한 시각의 적용일 전, 복용 끝(비활성) 스케줄 - 예전에는 기록돼 누적 횟수·연속 기록에 섞였다
             log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, date: {}", scheduleId, timeId, date);

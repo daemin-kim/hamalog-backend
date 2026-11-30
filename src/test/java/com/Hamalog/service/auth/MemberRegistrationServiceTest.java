@@ -109,7 +109,7 @@ class MemberRegistrationServiceTest {
             // then
             ArgumentCaptor<Member> memberCaptor = ArgumentCaptor.forClass(Member.class);
             verify(memberRepository).save(memberCaptor.capture());
-            verify(memberConsentService).recordConsent(memberCaptor.getValue(), validSignupRequest.agreements());
+            verify(memberConsentService).recordConsent(memberCaptor.getValue(), validSignupRequest.agreements(), "agreements.");
             assertThat(memberCaptor.getValue().getAccountType()).isEqualTo(com.Hamalog.domain.member.AccountType.EMAIL);
         }
 
@@ -120,7 +120,7 @@ class MemberRegistrationServiceTest {
             given(memberRepository.findByLoginId(validSignupRequest.loginId())).willReturn(Optional.empty());
             given(passwordEncoder.encode(any())).willReturn("encodedPassword");
             org.mockito.Mockito.doThrow(new CustomException(ErrorCode.TERMS_VERSION_MISMATCH))
-                .when(memberConsentService).recordConsent(any(), any());
+                .when(memberConsentService).recordConsent(any(), any(), any());
 
             // when & then
             assertThatThrownBy(() -> memberRegistrationService.registerMember(validSignupRequest))

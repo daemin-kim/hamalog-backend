@@ -94,15 +94,18 @@ class MemberConsentServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 필수 약관 하나라도 미동의면 TERMS_REQUIRED_NOT_AGREED, 저장하지 않는다")
+        @DisplayName("실패: 필요한 필수 약관이 false 거나 빠지면 400 INVALID_INPUT + violations (항목마다), 저장하지 않는다")
         void requiredNotAgreed() {
             given(memberRepository.findById(MEMBER_ID)).willReturn(Optional.of(member));
             TermsAgreementRequest request = new TermsAgreementRequest(
-                    new TermsAgreementRequest.RequiredTerms(true, false, true, true), null, "v2");
+                    new TermsAgreementRequest.RequiredTerms(true, false, true, null), null, "v2");
 
             assertThatThrownBy(() -> service.agreeTerms(MEMBER_ID, request))
-                    .isInstanceOf(CustomException.class)
-                    .extracting("errorCode").isEqualTo(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
+                    .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e -> {
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT);
+                        assertThat(e.getViolations()).containsOnlyKeys("required.termsOfService", "required.sensitiveInfo")
+                                .containsEntry("required.sensitiveInfo", "건강 정보 처리에 동의해 주세요.");
+                    });
             verify(memberConsentRepository, never()).save(any());
         }
 
@@ -209,8 +212,10 @@ class MemberConsentServiceTest {
     @DisplayName("회원가입용 recordConsent 는 같은 규칙으로 검증한다")
     void recordConsentValidates() {
         assertThatThrownBy(() -> service.recordConsent(member,
-                new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(false, true, true, true), null, "v2")))
-                .extracting("errorCode").isEqualTo(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
+                new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(false, true, true, true), null, "v2"),
+                "agreements."))
+                .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e ->
+                        assertThat(e.getViolations()).containsOnlyKeys("agreements.required.ageOver14"));
 
         given(memberConsentRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.empty());
         saveReturnsArgument();

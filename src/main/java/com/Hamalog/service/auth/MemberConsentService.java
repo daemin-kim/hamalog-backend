@@ -10,12 +10,15 @@ import com.Hamalog.dto.auth.response.MemberConsentResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
+import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.consent.TermsConsentCache;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -79,6 +82,15 @@ public class MemberConsentService {
      */
     @Transactional(rollbackFor = {Exception.class})
     public MemberConsent recordConsent(Member member, TermsAgreementRequest request) {
+        return recordConsent(member, request, "");
+    }
+
+    /**
+     * {@link #recordConsent(Member, TermsAgreementRequest)} - 필수 항목 누락·false 의 violations 필드 이름 앞에 붙일 경로를 준다
+     * (회원가입은 본문의 {@code agreements} 아래라 {@code "agreements."}).
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public MemberConsent recordConsent(Member member, TermsAgreementRequest request, String violationPath) {
         LocalDateTime now = LocalDateTime.now(clock);
         MemberConsent consent = memberConsentRepository.findByMember_MemberId(member.getMemberId())
                 .orElse(null);
@@ -87,7 +99,7 @@ public class MemberConsentService {
         // (사용자가 보지 않은 화면 기준으로 동의 시각이 다시 찍히지 않게).
         List<String> missing = TermsRevisions.missingConsents(
                 consent == null ? null : consent.getTermsVersion(), termsProperties.getVersion());
-        validateAgreement(request, missing);
+        validateAgreement(request, missing, violationPath);
 
         if (consent == null) {
             consent = new MemberConsent(member, request.version(), now);
@@ -126,19 +138,28 @@ public class MemberConsentService {
     }
 
     /**
-     * 필수 약관 3개 모두 동의 + 현재 약관 버전인지 확인 (요청 검증을 거치지 않은 호출도 막는다)
+     * 새로 동의받아야 하는 필수 항목(missing)이 모두 true + 현재 약관 버전인지 확인.
+     *
+     * <p>빠졌거나 false 인 항목은 {@code 400 INVALID_INPUT} + {@code violations["{경로}required.{항목}"]} (요청 검증의 @AssertTrue 와
+     * 같은 메시지). 예전에는 false 만 violations 가 있고 빠진 항목은 violations 없는 TERMS_REQUIRED_NOT_AGREED 였다.
+     * 이미 동의한 항목은 보내지 않아도 된다 (재동의는 missingConsents 만). required 자체가 없는 호출(요청 검증을 거치지 않음)은
+     * TERMS_REQUIRED_NOT_AGREED.
      */
-    private void validateAgreement(TermsAgreementRequest request, List<String> missing) {
+    private void validateAgreement(TermsAgreementRequest request, List<String> missing, String violationPath) {
         if (request == null || request.required() == null) {
             throw new CustomException(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
         }
         if (!termsProperties.getVersion().equals(request.version())) {
             throw new CustomException(ErrorCode.TERMS_VERSION_MISMATCH);
         }
+        Map<String, String> violations = new LinkedHashMap<>();
         for (String item : missing) {
             if (!Boolean.TRUE.equals(request.required().valueOf(item))) {
-                throw new CustomException(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
+                violations.put(violationPath + "required." + item, TermsAgreementRequest.RequiredTerms.messageOf(item));
             }
+        }
+        if (!violations.isEmpty()) {
+            throw new InvalidInputException(ErrorCode.INVALID_INPUT, violations);
         }
     }
 }

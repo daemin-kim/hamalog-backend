@@ -242,9 +242,9 @@
 
 - 응답: `204` 본문 없음 (2026-11 전에는 `200` + 안내 문구). 가입 후 앱이 `/auth/login` 으로 자동 로그인한다.
 - `agreements` (약관 동의 객체, `POST /member/terms` 와 같은 모양)
-  - `required` 3개는 **모두 true** 여야 한다. 하나라도 false·누락이면 `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]`.
+  - `required` 4개(`ageOver14`·`termsOfService`·`privacyPolicy`·`sensitiveInfo`)는 **모두 true** 여야 한다. 하나라도 false 거나 **빠지면** `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]` (항목마다 하나씩, 빠진 항목도 false 와 같은 메시지 — 예전에는 빠진 항목만 violations 없는 `TERMS_REQUIRED_NOT_AGREED` 였다).
   - `optional` 3개(야간 알림 수신·홍보 및 마케팅 이용·마케팅 개인정보 제3자 제공)는 생략하면 모두 미동의.
-  - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v1`)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
+  - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v2` — 건강 정보 처리 동의 추가, D42)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
 - `loginId` 는 앞뒤 공백을 지우고 소문자로 바꿔 저장한다. 출력 가능한 **ASCII 이메일만** (100자 이하, 최상위 도메인 영문 2자 이상 또는 punycode `xn--…`, 한글 도메인은 punycode 로). 아니면 `400 INVALID_INPUT` + `violations.loginId` "영문 이메일 주소만 쓸 수 있어요. 공백이나 한글·전각 문자가 들어 있지 않은지 확인해 주세요. (한글 도메인은 xn-- 로 시작하는 주소로)" (100자 초과는 "Login ID must be no more than 100 characters.", 예전에는 500).
 - 이미 가입된 이메일: `409 DUPLICATE_MEMBER`.
 - 소셜 로그인 내부 주소(`…@oauth2.internal` 과 그 하위 도메인, 대소문자 변형 포함): `400 RESERVED_EMAIL_DOMAIN` (`POST /auth/check-email` 도 같음). 서버는 DB 가 그 소셜 내부 ID 와 같다고 보는 주소도 거절한다.
@@ -510,7 +510,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "phoneNumber": "01012345678",
   "birth": "1990-01-01",
   "createdAt": "2025-01-01T12:00:00",
-  "termsVersion": "v1",
+  "termsVersion": "v2",
   "termsAgreedAt": "2026-11-29T10:00:00",
   "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
   "optionalConsents": {
@@ -548,7 +548,8 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "createdAt": "2026-11-29T10:00:00",
   "termsVersion": null,
   "termsAgreedAt": null,
-  "termsConsentRequired": true, "currentTermsVersion": "v2", "missingConsents": ["sensitiveInfo"],
+  "termsConsentRequired": true, "currentTermsVersion": "v2",
+  "missingConsents": ["ageOver14", "termsOfService", "privacyPolicy", "sensitiveInfo"],
   "optionalConsents": {
     "nightNotification": { "agreed": false, "agreedAt": null },
     "marketing": { "agreed": false, "agreedAt": null },
@@ -588,7 +589,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 }
 ```
 
-- 회원가입의 `agreements` 와 같은 모양·규칙 (필수 3개 모두 true, `version` = 서버 현재 버전).
+- 회원가입의 `agreements` 와 같은 모양·규칙 (`version` = 서버 현재 버전). 단 `required` 는 **새로 동의받아야 하는 항목(`missingConsents`)만** 있으면 된다 — 동의한 적 없는 회원(카카오·Apple 첫 가입)은 4개 모두, v1 회원의 재동의는 `{"sensitiveInfo": true}` 만. 그 항목이 false 거나 빠지면 `400 INVALID_INPUT` + `violations["required.<항목>"]` (예: `"required.sensitiveInfo": "건강 정보 처리에 동의해 주세요."`, 예전에는 빠진 항목이 violations 없는 `TERMS_REQUIRED_NOT_AGREED` 였다). 이미 동의한 항목을 false 로 보내도 `400 INVALID_INPUT`(요청 검증).
 - `optional` 을 생략하면 기존 선택 동의를 그대로 둔다 (처음 동의면 모두 미동의). 보내면 그 값으로 바꾼다.
 - 여러 번 보내도 된다 (약관 개정 후 재동의 시 버전·동의 시각이 갱신됨).
 
@@ -617,7 +618,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 ```json
 {
-  "termsVersion": "v1",
+  "termsVersion": "v2",
   "termsAgreedAt": "2026-11-29T10:00:00",
   "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
   "optionalConsents": {
@@ -2310,7 +2311,7 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `RESERVED_EMAIL_DOMAIN` | 사용할 수 없는 이메일 주소입니다. (소셜 로그인 내부 주소 `…@oauth2.internal` 로 가입·확인) | 400 |
 | `INVALID_CURRENT_PASSWORD` | 현재 비밀번호가 일치하지 않습니다. | 400 |
 | `PASSWORD_CONFIRM_MISMATCH` | 비밀번호와 확인이 일치하지 않습니다. | 400 |
-| `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. | 400 |
+| `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. (`required` 객체 없이 서버 검증을 거치지 않은 호출만 — 앱 요청의 항목 누락·false 는 `INVALID_INPUT` + `violations`) | 400 |
 | `TERMS_VERSION_MISMATCH` | 약관이 개정되었습니다. 최신 약관을 확인해 주세요. | 400 |
 | `TERMS_NOT_AGREED` | 필수 약관에 동의한 뒤 변경할 수 있습니다. | 409 |
 | `NO_CONSENT_UPDATE_DATA` | 변경할 동의 항목이 없습니다. | 400 |

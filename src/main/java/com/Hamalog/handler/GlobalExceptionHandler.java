@@ -148,6 +148,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InvalidInputException.class)
     public ResponseEntity<ErrorResponse> handleInvalidInput(InvalidInputException ex, HttpServletRequest request) {
+        Map<String, String> violations = ex.getViolations();
+        if (violations != null && !violations.isEmpty()) {
+            // 서비스가 정한 필드별 검증 실패 - 요청 검증(@Valid) 실패와 같은 모양으로 응답한다
+            log.info("[VALIDATION_ERROR] Input validation failed - path={} violations={}",
+                    request.getRequestURI(), violations);
+            return respond(request, ex.getErrorCode(), "Request data validation failed", violations);
+        }
         return handleException(ex, request, ErrorSeverity.LOW, "VALIDATION_ERROR", "Input validation failed");
     }
 

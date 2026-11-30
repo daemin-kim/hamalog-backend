@@ -45,7 +45,7 @@ public class MemberRegistrationService {
         // IDENTITY 키라 save 가 바로 INSERT 한다 → 아래 조회가 방금 넣은 행을 본다
         memberRepository.save(member);
         rejectIfDbEquivalentToSocialLoginId(member);
-        memberConsentService.recordConsent(member, request.agreements());
+        memberConsentService.recordConsent(member, request.agreements(), "agreements.");
 
         log.info("[REGISTRATION] New member registered - loginId: {}",
             maskEmail(request.loginId()));

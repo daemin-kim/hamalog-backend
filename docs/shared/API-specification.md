@@ -23,7 +23,19 @@
 - 모든 API는 리소스 소유권 검증을 통해 본인의 데이터만 접근 가능하도록 보안이 강화되었습니다.
 - **회원은 토큰이 정합니다.** 경로·쿼리·본문에 회원 ID 를 넣지 않습니다 (회원 ID 를 넣던 옛 경로는 2026-11-30 에 삭제 — 404, 아래 [앱 API 정리](#app-api-migration)).
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (본문 없음) 입니다.
-- SPA 클라이언트는 `/auth/csrf-token` 으로 발급받은 CSRF 토큰을 `X-CSRF-TOKEN` 헤더에 포함해 안전하지 않은 메서드(POST, PUT, DELETE)에 함께 전송해야 합니다.
+- `Authorization: Bearer` 로 보내는 요청(앱)은 CSRF 검사 대상이 아닙니다. CSRF 토큰(`X-CSRF-TOKEN`)은 쿠키(`auth_token`)로 인증하는 웹 OAuth2 흐름에만 필요하며, **운영(prod)에서는 `/auth/csrf-token`·`/auth/csrf-status` 가 꺼져 있습니다 (404, 2026-11-30)**. 앱은 `EXPO_PUBLIC_CSRF_ENABLED=false`(기본)로 둡니다.
+
+<a id="security-2026-11-30"></a>
+**보안 점검 반영 (2026-11-30) — 앱이 알아야 할 변경**
+
+| 무엇 | 지금 | 앱 처리 |
+| --- | --- | --- |
+| 로그인 ID 형식 (`/auth/login`·`/auth/check-email`·`/auth/signup` 의 `loginId`) | 앞뒤 공백을 지우고 **소문자로 바꾼 뒤**, 출력 가능한 **ASCII 이메일만** 받는다 (100자 이하, 최상위 도메인은 영문 2자 이상 또는 punycode `xn--…`). 한글·전각·결합 문자·폭 없는 공백·가운데 공백이 있으면 `400 INVALID_INPUT` + `violations.loginId` "영문 이메일 주소만 쓸 수 있어요. …". 가입은 소문자로 저장한다. 100자 넘는 가입은 `400` (예전 `500`) | 앞뒤 공백 제거·소문자는 서버가 하므로 그대로 보내도 된다. `violations.loginId` 를 입력란 아래에 표시. 한글 도메인 이메일은 punycode 로 |
+| 비밀번호 변경 현재 비밀번호 (`PUT /member/password`) | 회원별로 15분 안에 **5번** 틀리면 15분 동안 `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초). **잠그는 5번째 응답과 함께 그 요청의 세션이 끝난다** (그 기기의 access·refresh token 이 바로 401). 잠긴 동안은 다른 기기에서 맞는 비밀번호를 보내도 429 | 429 를 받으면 "현재 비밀번호를 너무 많이 틀렸어요" 안내 후 로그인 화면으로 (다음 요청이 401 → refresh 401). 다른 기기에서 받은 429 는 `retryAfterMinutes` 안내 |
+| refresh token 로그아웃 (새 API) | `POST /auth/logout/refresh-token` 본문 `{"refreshToken": "…"}`, 인증 헤더 불필요. 그 토큰의 세션을 끝낸다 → `204`. 없는·이미 폐기된 토큰도 `204` | **로그아웃은 이 API 를 권장** — access token 이 만료됐어도 서버 세션(refresh token)이 끝난다 (`POST /auth/logout` 은 유효한 access token 이 필요해, 만료 뒤에는 401 로 끝나고 refresh token 이 7일 동안 살아 있었다). 응답과 관계없이 저장한 토큰을 지운다 |
+| refresh 재사용 유예 30초 → **10초** | 갱신 응답을 못 받은 앱이 같은 refresh token 을 10초 안에 다시 보내면 **같은 새 refresh token 을 다시 준다** (`200`, 같은 클라이언트 = IP·User-Agent·`X-Client` 가 같을 때). 다른 클라이언트면 탈취로 보고 그 세션을 끝낸다 (`401 REFRESH_TOKEN_REVOKED`) | 지금처럼 갱신은 한 번에 하나 (single-flight). 타임아웃 뒤 재시도는 그대로 해도 된다 |
+| 레이트 리밋 범위 | 건강 기록 4개 경로만 → **인증이 필요한 모든 경로**를 회원(토큰)당 분 120회·시간 3000회로 세고, 무거운 조회(`/export/**`·`/report`·`/medication-stats/**`·`/home/calendar`)는 분 30회·시간 300회도 함께 센다. 초과 `429 TOO_MANY_REQUESTS` + `Retry-After`(초) | 모든 API 에서 429 를 받을 수 있다 → `Retry-After` 만큼 기다렸다 다시 (자동 재시도 루프 금지) |
+| `X-Correlation-Id`·`X-Request-Id` 요청 헤더 | 영문·숫자·하이픈 64자 이하(UUID 등)만 그대로 쓰고, 그 밖의 값은 서버가 새 UUID 로 바꾼다 (응답 헤더·`traceId` 도 그 값). 운영 nginx 는 요청 ID 를 자기 값으로 덮어쓴다 | 보낸다면 UUID 로 |
 
 <a id="app-api-migration"></a>
 **앱 API 정리 (2026-11) — ✅ 완료: 옛 형식은 2026-11-30 에 삭제**
@@ -138,7 +150,7 @@
 | **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용, 이어받을 수 없는 소셜 계정 등 |
 | **413** | 너무 큼 | 업로드 파일 5MB 초과 (`FILE_SIZE_EXCEEDED`) |
 | **415** | 형식 없음 | 지원하지 않는 Content-Type (`UNSUPPORTED_MEDIA_TYPE`) |
-| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`). `Retry-After` 헤더 |
+| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`, 인증이 필요한 모든 API), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`), 비밀번호 변경 잠금(`PASSWORD_CHANGE_TEMPORARILY_LOCKED`). `Retry-After` 헤더 |
 | **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
 | **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
 | **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
@@ -163,17 +175,20 @@
 | 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401). `204` |
 | 회원 탈퇴 | `/auth/account` | `DELETE` | `204`. 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기. **유예 중에는 로그인 불가 (403)** |
 | 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답 |
-| CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL |
-| CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | - |
+| refresh token 으로 로그아웃 | `/auth/logout/refresh-token` | `POST` | 인증 불필요, 본문 `{"refreshToken"}`. 그 토큰의 세션 종료 (access token 만료 뒤에도). 항상 `204` |
+| CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL. **운영(prod)은 꺼짐 (404)** — 쿠키 인증 웹 흐름 전용 |
+| CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | 개발·디버깅용. **운영(prod)은 꺼짐 (404)** |
 | 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
 | 로그인한 기기(세션) 조회 | `/auth/sessions` | `GET` | `isCurrentSession`(이 기기) 맨 위, `deviceName` |
 | 세션 종료 (그 기기 로그아웃) | `/auth/sessions/{session-id}` | `DELETE` | `204`. 그 기기의 다음 요청부터 401 |
 | 다른 기기에서 모두 로그아웃 | `/auth/sessions?exceptCurrent=true` | `DELETE` | `204`. **이 기기는 유지** |
 | 모든 기기에서 로그아웃 | `/auth/sessions` | `DELETE` | `204`. 이 기기 포함 전부 |
 
-> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
-> - **건강 기록 API 레이트 리밋** (`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`): access token 의 **회원 당** 분 60회·시간 1000회 (토큰이 없으면 IP 당).
-> - **로그인 실패 잠금** (이메일 로그인, IP 와 무관): 같은 로그인 ID 로 15분 안에 **10번** 틀리면 15분 동안 `429 LOGIN_TEMPORARILY_LOCKED` (잠그는 그 10번째 실패부터). 잠긴 동안은 맞는 비밀번호도 429. 대소문자만 다른 이메일도 같은 계정으로 센다. **없는 이메일도 같은 방식·같은 응답**이라 응답으로 가입 여부를 알 수 없다. 맞는 비밀번호로 로그인하면 실패 횟수는 0 으로.
+> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout`, `/auth/logout/refresh-token`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
+> - **인증이 필요한 모든 API 레이트 리밋** (2026-11-30 부터, `/member/**`·`/auth/sessions` 등 포함): access token 의 **회원 당** 분 120회·시간 3000회 (토큰이 없거나 서명이 틀리면 IP 당). 여기에 더해 건강 기록 쓰기(`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`)는 분 60회·시간 1000회, 무거운 조회(`/export/**`, `/report`, `/medication-stats/**`, `/home/calendar`)는 분 30회·시간 300회를 함께 센다. 응답 헤더 `X-RateLimit-Limit-Minute`·`X-RateLimit-Limit-Hour` 는 그 경로의 가장 좁은 한도. 세지 않는 경로: `/auth/refresh`, 웹 OAuth2 흐름(`/oauth2/authorization/**`, `/login/oauth2/**`), `/error`, 문서·헬스체크.
+> - IP 로 세는 한도에서 IPv6 주소는 앞 64비트(/64)로 묶는다 (주소 끝만 바꿔 가며 새 한도를 받지 못하게). 운영 nginx 의 요청 제한도 같은 기준이다.
+> - **로그인 실패 잠금** (이메일 로그인, IP 와 무관): 같은 계정으로 15분 안에 **10번** 틀리면 15분 동안 `429 LOGIN_TEMPORARILY_LOCKED` (잠그는 그 10번째 실패부터). 잠긴 동안은 맞는 비밀번호도 429. 횟수는 서버가 찾은 **회원 단위**로 세므로 대소문자·앞뒤 공백만 다른 이메일도 같은 계정이다. **없는 이메일도 같은 방식·같은 응답**이라 응답으로 가입 여부를 알 수 없다. 맞는 비밀번호로 로그인하면 실패 횟수는 0 으로.
+> - **비밀번호 변경 잠금** (`PUT /member/password`): 현재 비밀번호를 회원별로 15분 안에 **5번** 틀리면 15분 동안 `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`. 잠그는 응답과 함께 **그 요청의 세션이 끝난다** (아래 [비밀번호 변경 요청](#password-change)).
 > - 경로는 서버가 디코딩해서 판단한다. `%2F`·`%2E`·`%5C`·`%25` 처럼 구분자·점·퍼센트를 인코딩한 경로는 `400 INVALID_REQUEST_PATH` (앱은 쓸 일이 없다).
 > - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
 > - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
@@ -183,15 +198,17 @@
 
 - 로그인할 때마다(이메일·카카오·Apple·웹) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
 - `POST /auth/refresh` 는 **사용한 refresh token 만** 폐기하고 같은 세션의 새 토큰을 준다. 다른 기기의 세션은 영향을 받지 않는다.
-  - 같은 refresh token 으로 **동시에 두 번** 갱신하면 하나만 `200`, 나머지는 `401 REFRESH_TOKEN_REVOKED` 이고 세션은 유지된다 (이긴 쪽이 받은 새 토큰으로 계속). 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
-  - 폐기된 지 30초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
+  - 같은 refresh token 으로 **동시에 두 번** 갱신해도 새 토큰은 하나만 나온다: 진 쪽은 `401 REFRESH_TOKEN_REVOKED`(세션은 유지, 이긴 쪽이 받은 새 토큰으로 계속)이거나, 이긴 쪽이 끝난 뒤에 처리됐으면 **같은 새 토큰**을 `200` 으로 받는다. 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
+  - **10초 재사용 유예** (2026-11-30, 예전 30초): 갱신한 지 10초 안에 같은 옛 refresh token 이 **같은 클라이언트**(IP — IPv6 는 /64 — · User-Agent · `X-Client`)에서 다시 오면 그때 준 새 refresh token 을 그대로 다시 준다 (응답을 못 받고 재시도한 앱이 로그아웃되지 않게). **다른 클라이언트**에서 오면 탈취로 보고 그 세션을 끝낸다. 서버를 다시 띄운 직후 등 기록이 없으면 `401 REFRESH_TOKEN_REVOKED`(세션 유지).
+  - 폐기된 지 10초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
   - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션). 어느 것이든 앱은 시작 화면으로 간다.
   - 탈퇴 유예 중인 회원의 refresh 는 `403 ACCOUNT_DELETION_SCHEDULED`(`details.deletionDueAt` 만, 복구 토큰 없음) 이고 그 세션은 끝난다. 앱은 시작 화면 → 로그인하면 복구 안내를 받는다.
   - 서버는 refresh token 원문을 저장하지 않는다 (SHA-256 해시만). 앱이 받은 값만 유효하다.
-- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
+- **refresh token 으로 로그아웃** (`POST /auth/logout/refresh-token`, 인증 헤더 불필요): `{"refreshToken": "…"}` 의 세션을 끝낸다. access token 이 만료돼 `POST /auth/logout` 이 401 이 되는 경우에도 서버 세션이 끝나므로 **앱 로그아웃은 이 API 를 권장**한다. 로테이션으로 이미 폐기된 같은 세션의 옛 토큰이어도 그 세션을 끝낸다. 없는·이미 끝난 토큰도 `204` (토큰이 유효한지 알려 주지 않음), `refreshToken` 누락은 `400`. 인증 레이트 리밋(IP 당) 대상.
+- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제, 비밀번호 변경 잠금) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
 - 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
 - **비밀번호를 바꾸면**(`PUT /member/password`) 이 기기만 남기고 다른 기기의 세션은 모두 끝난다 (그 기기들은 다음 요청부터 401).
-- access token 은 모두 세션(`sid`)에 묶인다. `sid` 없는 토큰은 받지 않는다 (401).
+- access token 은 모두 세션(`sid`)에 묶인다. `sid` 없는 토큰은 받지 않는다 (401). 토큰의 `memberId` 가 subject(로그인 ID)로 찾은 회원과 다르면(탈퇴 뒤 같은 이메일로 다시 가입한 회원 등) 역시 401.
 - 인증 확인 중 서버의 DB·Redis 장애는 401 이 아니라 `503 SERVICE_UNAVAILABLE` 이다 → 앱은 **토큰을 지우거나 로그아웃하지 말고** `Retry-After` 뒤 다시 시도한다.
 
 **인증 API 데이터 구조**
@@ -228,8 +245,9 @@
   - `required` 3개는 **모두 true** 여야 한다. 하나라도 false·누락이면 `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]`.
   - `optional` 3개(야간 알림 수신·홍보 및 마케팅 이용·마케팅 개인정보 제3자 제공)는 생략하면 모두 미동의.
   - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v1`)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
+- `loginId` 는 앞뒤 공백을 지우고 소문자로 바꿔 저장한다. 출력 가능한 **ASCII 이메일만** (100자 이하, 최상위 도메인 영문 2자 이상 또는 punycode `xn--…`, 한글 도메인은 punycode 로). 아니면 `400 INVALID_INPUT` + `violations.loginId` "영문 이메일 주소만 쓸 수 있어요. 공백이나 한글·전각 문자가 들어 있지 않은지 확인해 주세요. (한글 도메인은 xn-- 로 시작하는 주소로)" (100자 초과는 "Login ID must be no more than 100 characters.", 예전에는 500).
 - 이미 가입된 이메일: `409 DUPLICATE_MEMBER`.
-- 소셜 로그인 내부 주소(`…@oauth2.internal` 과 그 하위 도메인, 대소문자·악센트 변형 포함): `400 RESERVED_EMAIL_DOMAIN` (`POST /auth/check-email` 도 같음).
+- 소셜 로그인 내부 주소(`…@oauth2.internal` 과 그 하위 도메인, 대소문자 변형 포함): `400 RESERVED_EMAIL_DOMAIN` (`POST /auth/check-email` 도 같음). 서버는 DB 가 그 소셜 내부 ID 와 같다고 보는 주소도 거절한다.
 
 ```json
 {
@@ -264,8 +282,9 @@
 
 | 상황 | 응답 | 앱 처리 |
 | --- | --- | --- |
+| 이메일 형식 아님 (공백·한글·전각·결합 문자 등 ASCII 아닌 글자, 2026-11-30) | `400 INVALID_INPUT` + `violations.loginId` | 입력란 아래 메시지 표시 |
 | 이메일·비밀번호 불일치 (없는 이메일 포함) | `401 UNAUTHORIZED` "아이디 또는 비밀번호가 올바르지 않습니다." | 다시 입력 |
-| 같은 로그인 ID 로 15분 안에 10번 실패 | `429 LOGIN_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초) | "N분 뒤 다시 시도해 주세요" |
+| 같은 계정으로 15분 안에 10번 실패 | `429 LOGIN_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초) | "N분 뒤 다시 시도해 주세요" |
 | 탈퇴 유예 중 (본인 확인은 성공) | `403 ACCOUNT_DELETION_SCHEDULED` + `details.{deletionDueAt, restoreToken, restoreTokenExpiresIn}` | "탈퇴를 취소할까요?" → 예: `POST /auth/account/restore` |
 | 소셜 계정이 같은 내부 ID 의 다른 계정과 겹침 (카카오·Apple) | `409 SOCIAL_ACCOUNT_CONFLICT` | 고객센터 안내 |
 
@@ -322,7 +341,7 @@
 { "exists": true }
 ```
 
-- 이메일 형식이 아니면 `400` (`violations.loginId`).
+- 이메일 형식이 아니면 `400` (`violations.loginId`). 로그인·가입과 같은 규칙 (앞뒤 공백 제거·소문자 후 ASCII 이메일만).
 - 소셜 로그인 내부 주소(`…@oauth2.internal`)는 `400 RESERVED_EMAIL_DOMAIN`.
 - **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 인증 레이트 리밋(IP + loginId 당 분 5회·시간 20회, IP 당 분 30회)으로 대량 조회를 막는다. 로그인 실패 메시지·로그인 잠금은 계속 "이메일 또는 비밀번호" 를 구분하지 않는다 (없는 이메일도 같은 응답).
 
@@ -538,6 +557,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 }
 ```
 
+<a id="password-change"></a>
 **비밀번호 변경 요청** (새 비밀번호는 가입과 같은 규칙. 성공하면 `204` 본문 없음, 이 기기만 남기고 다른 기기의 세션이 모두 끝난다)
 
 ```json
@@ -547,6 +567,16 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "confirmPassword": "newPassword456!"
 }
 ```
+
+| 상황 | 응답 | 앱 처리 |
+| --- | --- | --- |
+| 새 비밀번호와 확인이 다름 | `400 PASSWORD_CONFIRM_MISMATCH` (시도 횟수에 들어가지 않음) | 입력 수정 |
+| 현재 비밀번호 틀림 (15분 안 1~4번째) | `400 INVALID_CURRENT_PASSWORD` | 다시 입력 |
+| 현재 비밀번호 5번째 틀림 (2026-11-30) | `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes`(15) + `Retry-After`(초). **이 기기의 세션도 끝난다** (access·refresh token 바로 401) | "현재 비밀번호를 너무 많이 틀렸어요" 안내 → 로그인 화면 |
+| 잠긴 동안 (다른 기기 포함, 맞는 비밀번호여도) | `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` (세션은 그대로) | "N분 뒤 다시 시도해 주세요" |
+| 새 비밀번호가 현재와 같음 | `400 SAME_AS_CURRENT_PASSWORD` | 입력 수정 |
+
+- 맞는 현재 비밀번호를 보내면 실패 횟수는 0 으로. 로그인 잠금(10회)과는 따로 센다.
 
 **약관 동의 요청** (`POST /member/terms`)
 
@@ -2240,11 +2270,12 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `TOKEN_EXPIRED` | 토큰이 만료되었습니다. | 401 |
 | `INVALID_REFRESH_TOKEN` | 유효하지 않은 Refresh Token입니다. (없는 토큰) | 401 |
 | `REFRESH_TOKEN_EXPIRED` | Refresh Token이 만료되었습니다. | 401 |
-| `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션) | 401 |
+| `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션·10초 유예 안 다른 클라이언트의 재사용) | 401 |
 | `SESSION_NOT_FOUND` | 로그인 세션을 찾을 수 없습니다. (없는 세션·다른 회원의 세션) | 404 |
 | `ACCOUNT_DELETION_SCHEDULED` | 탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요. (`details.deletionDueAt`, 로그인 응답에만 `details.restoreToken`·`restoreTokenExpiresIn`) | 403 |
 | `RESTORE_TOKEN_INVALID` | 탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요. (만료·재사용·위조된 복구 토큰) | 401 |
 | `LOGIN_TEMPORARILY_LOCKED` | 로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요. (`details.retryAfterMinutes`, `Retry-After`) | 429 |
+| `PASSWORD_CHANGE_TEMPORARILY_LOCKED` | 현재 비밀번호를 너무 많이 틀렸어요. 잠시 후 다시 로그인해 주세요. (`PUT /member/password` 15분 5회, `details.retryAfterMinutes`, `Retry-After`. 잠그는 응답에서 그 세션도 끝남) | 429 |
 | `TOO_MANY_REQUESTS` | 요청이 너무 많아요. 잠시 후 다시 시도해 주세요. (레이트 리밋, `Retry-After`) | 429 |
 | `SERVICE_UNAVAILABLE` | 일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요. (인증 확인 중 DB·Redis 장애, `Retry-After`) | 503 |
 | `INVALID_REQUEST_PATH` | 요청 경로가 올바르지 않습니다. (인코딩된 `/`·`.`·`%` 등) | 400 |

@@ -371,8 +371,9 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
   한 달에 한 번쯤: `cd /opt/hamalog && docker compose pull mysql redis nginx && docker compose up -d`
 - **cloudflared**: 버전을 고정했다 (`deploy/docker-compose.yml`). 몇 달에 한 번 [릴리스](https://github.com/cloudflare/cloudflared/releases)를 보고 태그를 올려 커밋.
 - **앱 베이스 이미지(JRE)**: `Dockerfile` 의 `FROM eclipse-temurin:21-jre-alpine@sha256:...` 을 digest 로 고정했다 (같은 커밋 = 같은 JRE).
-  한 달에 한 번쯤 `docker buildx imagetools inspect eclipse-temurin:21-jre-alpine | grep -m1 Digest` 값으로 바꿔 커밋하면
-  JRE·Alpine 보안 패치가 다음 배포에 들어간다.
+  `.github/dependabot.yml` 이 매주 월요일 digest·Gradle 의존성·compose 이미지(cloudflared·nginx·mysql 8.4·redis 7.4)·Actions
+  업데이트 PR 을 `revive/local-dev` 로 연다 (Dependabot 은 main 의 설정 파일을 읽으므로 main 에 머지된 뒤부터 동작).
+  손으로 바꿀 때는 `docker buildx imagetools inspect eclipse-temurin:21-jre-alpine | grep -m1 Digest` 값으로 커밋한다.
 - **앱 컨테이너 하드닝**: 루트 파일시스템 읽기 전용(`read_only`, 쓰기는 uploads·app-logs 볼륨과 `/tmp` tmpfs 64M 만),
   capability 전부 제거, `no-new-privileges`. jar 는 root 소유 읽기 전용이라 앱 계정으로는 바꿀 수 없다.
 - **디스크**: `df -h /`, `docker system df`. 오래된 앱 이미지는 배포 때 최근 몇 개만 남기고 지운다.

@@ -130,7 +130,8 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
       interval: 15s
       timeout: 5s
-      start_period: 180s
+      # 버스트형 2 vCPU: CPU 크레딧이 바닥나면 기동이 3~4배 느려진다 (리허설: CPU 1개 40초, 0.4개 164초)
+      start_period: 300s
       retries: 4
     stop_grace_period: 30s
     restart: unless-stopped

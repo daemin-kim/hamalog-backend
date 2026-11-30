@@ -131,7 +131,8 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ secrets.DEPLOY_SSH_FINGERPRINT }}
-          command_timeout: 15m
+          # deploy.sh 최악의 경우: 새 이미지 대기 7분 + 롤백 대기 7분 + 이미지 pull
+          command_timeout: 20m
           envs: IMAGE_TAG,GHCR_USER,GHCR_TOKEN
           script: |
             set -e

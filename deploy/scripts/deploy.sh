@@ -6,7 +6,7 @@
 #
 # GHCR_USER / GHCR_TOKEN 환경변수가 있으면 ghcr.io 에 로그인해서 받는다 (CI 는 그 잡의 GITHUB_TOKEN 을 넘김).
 # 이미지가 공개(public) 패키지면 없어도 된다.
-# HEALTH_TIMEOUT_SECONDS (기본 300): 새 컨테이너가 healthy 가 될 때까지 기다리는 시간
+# HEALTH_TIMEOUT_SECONDS (기본 420): 새 컨테이너가 healthy 가 될 때까지 기다리는 시간 (compose 헬스체크 유예 300초 + 여유)
 # DEPLOY_SKIP_PULL=1: 이미지를 받지 않고 로컬에 있는 것으로 (로컬 검증용)
 set -euo pipefail
 
@@ -17,7 +17,7 @@ NEW_TAG="${1:?사용법: deploy.sh <이미지 태그>}"
 ENV_FILE=".env"
 IMAGE_REPO="ghcr.io/daemin-kim/hamalog-backend"
 KEEP_IMAGES=5
-HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-300}"
+HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-420}"
 
 log() { printf '[deploy %s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 

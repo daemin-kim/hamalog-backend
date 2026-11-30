@@ -12,7 +12,10 @@ import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -37,6 +41,12 @@ class MemberRegistrationServiceTest {
 
     @Mock
     private MemberConsentService memberConsentService;
+
+    /** 업무 시각은 주입받은 Clock 으로 읽는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
 
     @InjectMocks
     private MemberRegistrationService memberRegistrationService;
@@ -83,7 +93,7 @@ class MemberRegistrationServiceTest {
             assertThat(savedMember.getPhoneNumber()).isEqualTo(validSignupRequest.phoneNumber());
             assertThat(savedMember.getBirth()).isEqualTo(validSignupRequest.birth());
             assertThat(savedMember.getPassword()).isEqualTo("encodedPassword");
-            assertThat(savedMember.getCreatedAt()).isNotNull();
+            assertThat(savedMember.getCreatedAt()).isEqualTo(NOW);
         }
 
         @Test

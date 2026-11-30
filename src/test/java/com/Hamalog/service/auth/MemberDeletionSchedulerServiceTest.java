@@ -8,13 +8,16 @@ import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -27,6 +30,12 @@ class MemberDeletionSchedulerServiceTest {
     @Mock
     private MemberDataPurgeService memberDataPurgeService;
 
+    /** 업무 시각은 주입받은 Clock 으로 읽는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private MemberDeletionSchedulerService scheduler;
 
@@ -35,7 +44,7 @@ class MemberDeletionSchedulerServiceTest {
                 .memberId(id)
                 .loginId("user" + id + "@example.com")
                 .deletionScheduled(true)
-                .deletionDueAt(LocalDateTime.now().minusDays(1))
+                .deletionDueAt(NOW.minusDays(1))
                 .build();
     }
 

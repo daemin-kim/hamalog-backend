@@ -6,6 +6,7 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.LoginIds;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -37,6 +38,7 @@ public class AppleMemberService {
 
     private final MemberRepository memberRepository;
     private final SocialMemberResolver socialMemberResolver;
+    private final Clock clock;
 
     /**
      * Apple sub 로 만든 내부 로그인 ID (카카오와 같은 형식)
@@ -61,7 +63,7 @@ public class AppleMemberService {
         String loginId = toLoginId(identity.sub());
         String name = normalizeName(fullName);
         return socialMemberResolver.findOrCreate(
-                loginId, AccountType.APPLE, () -> newMember(loginId, name, identity.email()),
+                loginId, AccountType.APPLE, () -> newMember(loginId, name, identity.email(), LocalDateTime.now(clock)),
                 member -> member.fillSocialProfileIfAbsent(name, identity.email()));
     }
 
@@ -78,7 +80,7 @@ public class AppleMemberService {
      */
     @Transactional(rollbackFor = {Exception.class})
     public void updateEmailDelivery(Long memberId, boolean enabled) {
-        memberRepository.findById(memberId).ifPresent(member -> member.updateEmailDelivery(enabled, LocalDateTime.now()));
+        memberRepository.findById(memberId).ifPresent(member -> member.updateEmailDelivery(enabled, LocalDateTime.now(clock)));
     }
 
     /**
@@ -120,7 +122,7 @@ public class AppleMemberService {
         return text.substring(0, end).strip();
     }
 
-    private static Member newMember(String loginId, String name, String email) {
+    private static Member newMember(String loginId, String name, String email, LocalDateTime createdAt) {
         return Member.builder()
                 .loginId(loginId)
                 .password(SocialMemberResolver.OAUTH2_PASSWORD_MARKER)
@@ -128,7 +130,7 @@ public class AppleMemberService {
                 .nickName(DEFAULT_NICKNAME)
                 .name(name)
                 .email(email)
-                .createdAt(LocalDateTime.now())
+                .createdAt(createdAt)
                 .build();
     }
 }

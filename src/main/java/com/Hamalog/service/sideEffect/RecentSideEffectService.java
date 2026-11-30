@@ -11,6 +11,7 @@ import com.Hamalog.repository.sideEffect.SideEffectRecentHideRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.service.common.TransactionRunner;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -49,6 +50,7 @@ public class RecentSideEffectService {
     private final SideEffectRecentHideRepository sideEffectRecentHideRepository;
     private final MemberRepository memberRepository;
     private final TransactionRunner transactionRunner;
+    private final Clock clock;
 
     /**
      * 최근 & MY 증상 목록 (마지막 사용 시각 최신순)
@@ -56,7 +58,7 @@ public class RecentSideEffectService {
      * @param memberId 토큰의 회원 ID
      */
     public List<RecentSideEffectResponse> getRecentSideEffects(Long memberId) {
-        LocalDateTime since = recentWindowStart(LocalDate.now());
+        LocalDateTime since = recentWindowStart(LocalDate.now(clock));
 
         // 1. 증상별 마지막 사용 시각 = max(마지막 기록 시각, 사용자 정의 증상 추가 시각)
         Map<Long, LocalDateTime> lastUsedAtById = new HashMap<>();
@@ -112,7 +114,7 @@ public class RecentSideEffectService {
             throw new SideEffectNotFoundException();
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         if (!updateHiddenAt(memberId, sideEffectId, now)) {
             try {
                 transactionRunner.write(() -> sideEffectRecentHideRepository.saveAndFlush(new SideEffectRecentHide(

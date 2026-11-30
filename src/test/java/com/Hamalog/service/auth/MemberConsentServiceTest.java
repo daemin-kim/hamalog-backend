@@ -19,7 +19,9 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.consent.TermsConsentCache;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +36,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class MemberConsentServiceTest {
 
     private static final Long MEMBER_ID = 1L;
+    /** 동의 시각은 주입받은 Clock 으로 찍는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     @Mock
     private MemberConsentRepository memberConsentRepository;
@@ -51,7 +56,8 @@ class MemberConsentServiceTest {
         termsProperties = new TermsProperties();
         termsProperties.setVersion("v2");
         termsConsentCache = new TermsConsentCache(termsProperties);
-        service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties, termsConsentCache);
+        service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties, termsConsentCache,
+                Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE));
         member = Member.builder().memberId(MEMBER_ID).loginId("kakao_1@oauth2.internal").nickName("하마").build();
     }
 
@@ -76,7 +82,7 @@ class MemberConsentServiceTest {
             MemberConsentResponse response = service.agreeTerms(MEMBER_ID, request);
 
             assertThat(response.termsVersion()).isEqualTo("v2");
-            assertThat(response.termsAgreedAt()).isNotNull();
+            assertThat(response.termsAgreedAt()).isEqualTo(NOW);
             assertThat(response.termsConsentRequired()).isFalse();
             assertThat(response.optionalConsents().nightNotification().agreed()).isTrue();
             assertThat(response.optionalConsents().nightNotification().agreedAt()).isNotNull();

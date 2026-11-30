@@ -1,5 +1,6 @@
 package com.Hamalog.domain.hama;
 
+import com.Hamalog.common.time.AppClock;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
@@ -89,11 +90,11 @@ public class MissionDefinition {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppClock.now();
     }
 }

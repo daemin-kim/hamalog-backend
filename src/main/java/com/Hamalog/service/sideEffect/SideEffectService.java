@@ -20,6 +20,7 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -61,6 +62,7 @@ public class SideEffectService {
     private final SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
     private final MemberRepository memberRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
+    private final Clock clock;
 
     /**
      * 증상 기록 생성
@@ -93,7 +95,7 @@ public class SideEffectService {
             throw new SideEffectNotFoundException();
         }
 
-        LocalDateTime createdAt = LocalDateTime.now();
+        LocalDateTime createdAt = LocalDateTime.now(clock);
         MedicationSchedule linkedSchedule = findOwnedSchedule(request.linkedMedicationScheduleId(), memberId);
 
         SideEffectRecord savedRecord = sideEffectRecordRepository.save(SideEffectRecord.builder()

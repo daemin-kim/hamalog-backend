@@ -7,6 +7,7 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.LoginIds;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,7 @@ public class MemberRegistrationService {
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
     private final MemberConsentService memberConsentService;
+    private final Clock clock;
 
     /**
      * 새 회원을 등록하고 약관 동의를 함께 기록합니다. 동의 기록에 실패하면 가입도 롤백됩니다.
@@ -96,7 +98,7 @@ public class MemberRegistrationService {
                 .nickName(request.nickName())
                 .phoneNumber(request.phoneNumber())
                 .birth(request.birth())
-                .createdAt(LocalDateTime.now())
+                .createdAt(LocalDateTime.now(clock))
                 .build();
     }
 

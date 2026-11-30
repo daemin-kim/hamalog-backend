@@ -13,6 +13,7 @@ import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.consent.TermsConsentCache;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ public class MemberConsentService {
     private final MemberRepository memberRepository;
     private final TermsProperties termsProperties;
     private final TermsConsentCache termsConsentCache;
+    private final Clock clock;
 
     /**
      * 회원의 동의 상태 조회 (동의 기록이 없으면 termsAgreedAt=null, termsConsentRequired=true)
@@ -77,7 +79,7 @@ public class MemberConsentService {
      */
     @Transactional(rollbackFor = {Exception.class})
     public MemberConsent recordConsent(Member member, TermsAgreementRequest request) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         MemberConsent consent = memberConsentRepository.findByMember_MemberId(member.getMemberId())
                 .orElse(null);
 
@@ -118,7 +120,7 @@ public class MemberConsentService {
                 .orElseThrow(ErrorCode.TERMS_NOT_AGREED::toException);
 
         consent.updateOptionalConsents(
-                request.nightNotification(), request.marketing(), request.marketingThirdParty(), LocalDateTime.now());
+                request.nightNotification(), request.marketing(), request.marketingThirdParty(), LocalDateTime.now(clock));
         log.info("[CONSENT] 선택 동의 변경 - memberId: {}", memberId);
         return MemberConsentResponse.from(consent, termsProperties.getVersion());
     }

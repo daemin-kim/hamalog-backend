@@ -1,5 +1,6 @@
 package com.Hamalog.domain.medication;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.LocalDate;
@@ -114,7 +115,7 @@ public class MedicationSchedule {
      * @return 오늘 기준 복약 기간이 종료되었으면 true
      */
     public boolean isExpired() {
-        return LocalDate.now().isAfter(getEndDate());
+        return AppClock.today().isAfter(getEndDate());
     }
 
     /**
@@ -212,7 +213,7 @@ public class MedicationSchedule {
      * @return 남은 일수 (만료 시 0 반환)
      */
     public int getRemainingDays() {
-        long remaining = ChronoUnit.DAYS.between(LocalDate.now(), getEndDate()) + 1;
+        long remaining = ChronoUnit.DAYS.between(AppClock.today(), getEndDate()) + 1;
         return Math.max(0, (int) remaining);
     }
 
@@ -222,7 +223,7 @@ public class MedicationSchedule {
      */
     public int getProgressPercentage() {
         long totalDays = this.prescriptionDays;
-        long elapsedDays = ChronoUnit.DAYS.between(this.startOfAd, LocalDate.now()) + 1;
+        long elapsedDays = ChronoUnit.DAYS.between(this.startOfAd, AppClock.today()) + 1;
 
         if (elapsedDays <= 0) return 0;
         if (elapsedDays >= totalDays) return 100;
@@ -235,7 +236,7 @@ public class MedicationSchedule {
      * @return 오늘이 복약 시작일 이후면 true
      */
     public boolean hasStarted() {
-        return !LocalDate.now().isBefore(this.startOfAd);
+        return !AppClock.today().isBefore(this.startOfAd);
     }
 
     /**
@@ -295,7 +296,7 @@ public class MedicationSchedule {
     @PrePersist
     void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppClock.now();
         }
     }
 
@@ -308,7 +309,7 @@ public class MedicationSchedule {
     }
 
     public void deactivate() {
-        finish(LocalDateTime.now());
+        finish(AppClock.now());
     }
 
     /**

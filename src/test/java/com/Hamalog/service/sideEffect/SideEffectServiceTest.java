@@ -5,7 +5,6 @@ import static com.Hamalog.service.sideEffect.SideEffectTestFixtures.member;
 import static com.Hamalog.service.sideEffect.SideEffectTestFixtures.system;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -33,9 +32,10 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +46,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -69,6 +70,12 @@ class SideEffectServiceTest {
 
     @Mock
     private MedicationScheduleRepository medicationScheduleRepository;
+
+    /** 업무 시각은 주입받은 Clock 으로 읽는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
 
     @InjectMocks
     private SideEffectService sideEffectService;
@@ -121,7 +128,7 @@ class SideEffectServiceTest {
             ArgumentCaptor<SideEffectRecord> recordCaptor = ArgumentCaptor.forClass(SideEffectRecord.class);
             verify(sideEffectRecordRepository).save(recordCaptor.capture());
             assertThat(recordCaptor.getValue().getMember()).isSameAs(me);
-            assertThat(recordCaptor.getValue().getCreatedAt()).isCloseTo(LocalDateTime.now(), within(5, ChronoUnit.SECONDS));
+            assertThat(recordCaptor.getValue().getCreatedAt()).isEqualTo(NOW);
             verify(sideEffectSideEffectRecordRepository, times(2)).save(any(SideEffectSideEffectRecord.class));
 
             assertThat(response.sideEffectRecordId()).isEqualTo(100L);

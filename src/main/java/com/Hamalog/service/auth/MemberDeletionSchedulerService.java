@@ -3,6 +3,7 @@ package com.Hamalog.service.auth;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -24,10 +25,12 @@ public class MemberDeletionSchedulerService {
 
     private final MemberRepository memberRepository;
     private final MemberDataPurgeService memberDataPurgeService;
+    private final Clock clock;
 
     @Scheduled(cron = "0 0 3 * * *") // 매일 03:00 실행
     public void purgeScheduledMembers() {
-        LocalDateTime now = LocalDateTime.now();
+        // 실행 시각(cron)은 실제 시각이지만 '탈퇴 예정일이 지났는지'는 업무 시각으로 본다 (로컬 시계로 30일 뒤 확인 가능)
+        LocalDateTime now = LocalDateTime.now(clock);
         List<Member> targets = memberRepository.findAllByDeletionScheduledTrueAndDeletionDueAtBefore(now);
 
         for (Member member : targets) {

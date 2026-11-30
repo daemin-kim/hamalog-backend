@@ -1,5 +1,6 @@
 package com.Hamalog.domain.medication;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
@@ -56,7 +57,7 @@ public class MedicationScheduleGroup {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
     }
 
     @Builder

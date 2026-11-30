@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.dto.sideEffect.request.CustomSideEffectCreateRequest;
@@ -218,9 +219,13 @@ class SideEffectE2ETest extends BaseE2ETest {
                     .andExpect(status().isNoContent());
             assertThat(recentIds()).containsExactly(customId);
 
-            // 5. 다시 기록하면 다시 보임
+            // 5. 다시 기록하면 다시 보임. 앱 Clock 이 고정(TestClockConfig.NOW)이라 숨긴 시각과 기록 시각이 같아지므로
+            //    숨긴 것을 1분 전으로 돌려 '숨긴 뒤 시간이 흘러 다시 기록' 한 상황을 만든다.
+            //    (모든 사용 시각이 NOW 로 같아 순서는 여기서 보지 않는다 - 최신순은 RecentSideEffectServiceTest)
+            sideEffectRecentHideRepository.updateHiddenAt(
+                    testMember.getMemberId(), headacheId, TestClockConfig.NOW.minusMinutes(1));
             createRecord(new long[][]{{headacheId, 1}});
-            assertThat(recentIds()).first().isEqualTo(headacheId);
+            assertThat(recentIds()).containsExactlyInAnyOrder(headacheId, customId);
         }
     }
 
@@ -338,9 +343,11 @@ class SideEffectE2ETest extends BaseE2ETest {
                     new SideEffectRecordRequest.SideEffectItem(customId, 3))));
             recentSideEffectService.hideFromRecent(memberId, headacheId);
             recentSideEffectService.hideFromRecent(memberId, customId);
+            // 탈퇴 예정일 비교는 앱 Clock(TestClockConfig.NOW) 기준
+            LocalDateTime now = TestClockConfig.NOW;
             sleepRecordService.createSleepRecord(memberId, new SleepRecordCreateRequest(
-                    LocalDateTime.now().minusHours(8), LocalDateTime.now().minusMinutes(5), true));
-            member.scheduleDeletion(LocalDateTime.now().minusDays(31), 30);
+                    now.minusHours(8), now.minusMinutes(5), true));
+            member.scheduleDeletion(now.minusDays(31), 30);
             memberRepository.saveAndFlush(member);
             // 운영 스케줄러처럼 빈 영속성 컨텍스트에서 돌린다 (위에서 만든 엔티티가 남아 있으면 삭제가 꼬임)
             entityManager.clear();
@@ -355,7 +362,7 @@ class SideEffectE2ETest extends BaseE2ETest {
             assertThat(sideEffectRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId)).isEmpty();
             assertThat(sideEffectRecentHideRepository.findByMember_MemberId(memberId)).isEmpty();
             assertThat(sleepRecordRepository.findByMember_MemberIdAndRecordDateBetweenOrderByRecordDateAsc(
-                    memberId, java.time.LocalDate.now().minusDays(1), java.time.LocalDate.now())).isEmpty();
+                    memberId, now.toLocalDate().minusDays(1), now.toLocalDate())).isEmpty();
             assertThat(sideEffectRepository.findSystemSideEffects()).hasSize(SystemSideEffect.values().length);
         }
     }

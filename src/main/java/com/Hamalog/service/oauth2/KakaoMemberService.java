@@ -4,6 +4,7 @@ import com.Hamalog.domain.member.AccountType;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.security.LoginIds;
 import com.Hamalog.validation.ValidNickname;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ public class KakaoMemberService {
     private static final Pattern NICKNAME_PATTERN = Pattern.compile(ValidNickname.REGEX);
 
     private final SocialMemberResolver socialMemberResolver;
+    private final Clock clock;
 
     /**
      * 카카오 회원번호로 만든 내부 로그인 ID. 기존 회원과의 호환을 위해 형식을 바꾸지 않는다.
@@ -53,7 +55,7 @@ public class KakaoMemberService {
     public Member findOrCreate(long kakaoId, String kakaoNickname) {
         String loginId = toLoginId(kakaoId);
         return socialMemberResolver.findOrCreate(
-                loginId, AccountType.KAKAO, () -> newMember(loginId, kakaoNickname), Member::normalizeKakaoAccount);
+                loginId, AccountType.KAKAO, () -> newMember(loginId, kakaoNickname, LocalDateTime.now(clock)), Member::normalizeKakaoAccount);
     }
 
     /**
@@ -68,13 +70,13 @@ public class KakaoMemberService {
         return NICKNAME_PATTERN.matcher(trimmed).matches() ? trimmed : DEFAULT_NICKNAME;
     }
 
-    private static Member newMember(String loginId, String kakaoNickname) {
+    private static Member newMember(String loginId, String kakaoNickname, LocalDateTime createdAt) {
         return Member.builder()
                 .loginId(loginId)
                 .password(SocialMemberResolver.OAUTH2_PASSWORD_MARKER)
                 .accountType(AccountType.KAKAO)
                 .nickName(resolveNickname(kakaoNickname))
-                .createdAt(LocalDateTime.now())
+                .createdAt(createdAt)
                 .build();
     }
 }

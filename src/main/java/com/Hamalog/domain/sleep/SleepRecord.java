@@ -1,5 +1,6 @@
 package com.Hamalog.domain.sleep;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.Duration;
@@ -71,12 +72,12 @@ public class SleepRecord {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppClock.now();
     }
 
     // ========== 상태 변경 ==========

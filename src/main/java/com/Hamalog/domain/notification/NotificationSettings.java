@@ -1,5 +1,6 @@
 package com.Hamalog.domain.notification;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
@@ -95,7 +96,7 @@ public class NotificationSettings {
         this.symptomReminderTime = DEFAULT_SYMPTOM_REMINDER_TIME;
         this.sleepReminderEnabled = false;
         this.sleepReminderTime = DEFAULT_SLEEP_REMINDER_TIME;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
     }
 
     /**
@@ -140,6 +141,6 @@ public class NotificationSettings {
         if (sleepReminderTime != null) {
             this.sleepReminderTime = sleepReminderTime;
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppClock.now();
     }
 }

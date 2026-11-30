@@ -1,5 +1,6 @@
 package com.Hamalog.domain.diary;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.security.encryption.EncryptedStringConverter;
 import com.Hamalog.validation.MaxGraphemes;
@@ -75,9 +76,9 @@ public class MoodDiary {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
         if (this.diaryDate == null) {
-            this.diaryDate = LocalDate.now();
+            this.diaryDate = AppClock.today();
         }
     }
 
@@ -198,7 +199,7 @@ public class MoodDiary {
      * @return 오늘 날짜 일기면 true
      */
     public boolean isToday() {
-        return this.diaryDate.equals(LocalDate.now());
+        return this.diaryDate.equals(AppClock.today());
     }
 
     /**

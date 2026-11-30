@@ -161,8 +161,19 @@ GitHub 저장소 → Settings → Secrets and variables → Actions → **New re
 | `DEPLOY_HOST` | `<서버IP>` (고정 IP) | ✅ |
 | `DEPLOY_USER` | `ubuntu` | ✅ |
 | `DEPLOY_SSH_KEY` | `cat ~/.ssh/hamalog_deploy` 의 **전체 내용** (`-----BEGIN OPENSSH PRIVATE KEY-----` 부터 끝까지) | ✅ |
-| `DEPLOY_SSH_FINGERPRINT` | 서버 호스트 키 지문. `ssh-keyscan -t ed25519 <서버IP> 2>/dev/null \| ssh-keygen -lf - \| awk '{print $2}'` → `SHA256:...` | 선택 (넣으면 중간자 공격 방지. 배포가 host key mismatch 로 실패하면 지우거나 `-t ecdsa` 로 다시 계산) |
+| `DEPLOY_SSH_FINGERPRINT` | 서버 **ECDSA** 호스트 키 지문 `SHA256:...` (아래 명령) | 선택 (넣으면 중간자 공격 방지) |
 | `CODECOV_TOKEN` | (기존 그대로, CI 커버리지 업로드용) | CI |
+
+지문은 이미 믿을 수 있는 접속(1장의 Lightsail 키)으로 **서버 안에서** 읽는다:
+
+```bash
+ssh -i ~/Downloads/LightsailDefaultKey-ap-northeast-2.pem ubuntu@<서버IP> \
+  'ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub' | awk '{print $2}'
+```
+
+ed25519 가 아니라 **ecdsa** 인 이유: 배포 액션(appleboy/ssh-action v1.2.5 → drone-ssh 1.8.2, Go `x/crypto/ssh`)은 호스트 키를
+ECDSA → RSA → ED25519 순으로 고르고, Ubuntu 24.04 는 세 가지를 다 갖고 있어 ECDSA 키로 접속한다. ed25519 지문을 넣으면
+`ssh: handshake failed: ssh: host key fingerprint mismatch` 로 배포가 실패한다.
 
 이미지 푸시는 워크플로의 `GITHUB_TOKEN` 이 하므로 따로 토큰이 필요 없다.
 
@@ -182,9 +193,12 @@ GitHub 저장소 → Settings → Secrets and variables → Actions → **New re
    또는 main 에 push.
 2. `Test · Build · Push image` → `Deploy to Lightsail` 순서로 진행된다 (보통 5~8분).
    첫 기동 때 Flyway 가 V1..최신 마이그레이션을 빈 DB 에 적용한다.
-3. 첫 푸시 뒤 GitHub 프로필 → Packages 에 `hamalog-backend` 패키지가 생긴다.
-   서버는 배포 잡의 토큰으로 받으므로 비공개여도 된다. (저장소가 공개이니 패키지를 Public 으로 바꿔도 무방 -
-   그러면 서버에서 손으로 `docker compose pull` 할 때 로그인이 필요 없다.)
+3. 이미지 패키지 `ghcr.io/daemin-kim/hamalog-backend` 는 예전 배포 때 만든 것이 이미 있고 **Public** 이다
+   (2026-11-30 확인: 로그인 없이 받아짐). 서버는 배포 잡의 토큰으로도 로그인하므로 비공개로 바꿔도 된다.
+   - 빌드 잡이 `denied: permission_denied: write_package` 로 실패하면: GitHub 프로필 → Packages → hamalog-backend →
+     Package settings → **Manage Actions access** 에 이 저장소가 **Write** 로 있는지 확인.
+   - 그 패키지의 `latest` 는 첫 배포 전까지 **예전 서버 시절 이미지**다. 첫 배포 전에 서버에서 손으로
+     `docker compose up -d` 하지 말고, 꼭 워크플로(또는 `./scripts/deploy.sh <SHA>`)로 띄운다.
 
 서버에서 상태 보기:
 
@@ -226,11 +240,20 @@ docker stats --no-stream                   # 컨테이너별 메모리
 
 ## 9. 롤백
 
-**자동**: 배포 직후 헬스체크(컨테이너 상태 + nginx 경유 `/actuator/health`)가 5분 안에 통과하지 않으면
-`deploy.sh` 가 직전 이미지 태그로 되돌리고 워크플로를 실패로 표시한다.
+**자동**: 배포 직후 헬스체크(컨테이너 상태 + nginx 경유 `/actuator/health`)가 7분 안에 통과하지 않거나,
+컨테이너 헬스체크가 unhealthy 가 되거나, 새 컨테이너가 기동 중 두 번 재시작하면(설정 누락·DB 접속 실패처럼 뜨다가 죽는 경우)
+`deploy.sh` 가 직전 이미지 태그로 되돌리고 워크플로를 실패로 표시한다. 로컬 리허설(2026-11-30) 기준: 뜨다가 죽는 이미지는
+약 25초 만에 감지해 45초 안에 복구. 떠 있지만 헬스체크가 계속 실패하는 이미지는 헬스체크 유예 + 4회 실패(약 50초) 뒤 감지
+(유예 180초였던 리허설에서 231초, 지금 유예 300초면 약 6분). 그동안 앱 요청은 503 JSON (`SERVICE_UNAVAILABLE`, `Retry-After: 10`).
+
+> **CPU 크레딧**: Lightsail 은 버스트형이라 CPU 크레딧이 바닥나면 기준선 속도로 떨어진다. 리허설에서 앱 기동이 CPU 1개 40초,
+> 0.4개 164초였다. 배포가 "healthy 가 되지 않았습니다" 로 실패하는데 앱 로그에 오류가 없으면 콘솔 → 인스턴스 → 지표 →
+> **CPU 버스트 용량**을 보고, 바닥이면 회복된 뒤 다시 배포한다 (헬스체크 유예 300초는 0.4 CPU 기동도 받도록 잡은 값).
 
 **수동 (권장)**: GitHub → Actions → Deploy to Lightsail → Run workflow → `image_tag` 에 되돌릴 커밋의 **전체 SHA**
-(40자, 커밋 화면에서 복사) → 빌드 없이 그 이미지로 배포된다.
+(40자, 커밋 화면에서 복사) → 빌드 없이 그 이미지로 배포된다. 이때 서버로 복사되는 `deploy/` 설정(compose·nginx)은
+Run workflow 에서 고른 브랜치(보통 main 최신)의 것이다. 되돌릴 이미지가 예전 compose 설정(환경변수 이름 등)을 요구하면
+그 커밋의 `deploy/` 도 함께 되돌려야 한다.
 
 **서버에서 직접**:
 
@@ -316,15 +339,25 @@ docker compose exec -T app tar xzf - -C /data/hamalog/images < backups/uploads-2
 
 ## 12. 메모리 예산 (2 GB)
 
-| 구성 | 컨테이너 상한 | 설정 | 로컬 측정(기동 직후) |
+| 구성 | 컨테이너 상한 | 설정 | 로컬 측정(스모크 뒤) |
 |------|---------------|------|----------------------|
-| app (Spring Boot) | 900M | 힙 60% ≈ 540M, SerialGC, Metaspace ≤ 256M, Tomcat 스레드 50, Hikari 8 | 약 530M |
-| mysql 8.4 | 640M | buffer pool 256M, performance_schema 끔, max_connections 40, binlog 끔 | 약 280M |
-| redis 7.4 | 160M | maxmemory 128mb, volatile-ttl, AOF | 수 MB |
-| nginx | 64M | | 약 8M |
+| app (Spring Boot) | 900M | 힙 60% ≈ 540M, SerialGC, Metaspace ≤ 256M, Tomcat 스레드 50, Hikari 8, /tmp tmpfs ≤ 64M | 약 430~530M |
+| mysql 8.4 | 640M | buffer pool 256M, performance_schema 끔, max_connections 40, binlog 끔 | 약 230~280M |
+| redis 7.4 | 160M | maxmemory 128mb, **noeviction**, AOF (아래) | 데이터 약 1MB (컨테이너 표시 약 40M 은 파일 캐시 포함) |
+| nginx | 64M | | 약 8~17M |
 | cloudflared | 96M | | 약 30M |
 | OS · Docker | - | | 약 300M |
-| **합계** | 상한 ≈ 1.86 G | 스왑 2 GB (swappiness 10) 가 넘칠 때 받침 | **약 1.2 G** |
+| **합계** | 상한 ≈ 1.86 G | 스왑 2 GB (swappiness 10) 가 넘칠 때 받침 | **약 1.1~1.2 G** |
+
+상한 합계가 2 GB 에 가까워도 상한은 예약이 아니라 천장이라 평소에는 절반쯤만 쓴다. 한꺼번에 모두 천장에 닿는 일은 드물고,
+그때는 스왑이 받친다 (느려질 뿐 죽지 않음). app 이 900M 를 넘으면 그 컨테이너만 OOM 으로 죽고 다시 뜬다.
+
+**Redis 를 `noeviction` 으로 두는 이유**: Redis 에는 캐시가 없고 전부 보안 상태다 (토큰 블랙리스트·세션 폐기·로그인 실패/잠금
+(15분)·계정 복구 토큰(5분)·요청 제한). 예전 `volatile-ttl` 은 메모리가 차면 TTL 이 짧은 키부터 지우므로, 요청을 쏟아 메모리를
+채우는 것만으로 로그인 잠금·요청 제한·복구 토큰을 지울 수 있었다. `noeviction` 은 아무것도 지우지 않고 대신 꽉 차면 **쓰기가
+실패**한다 (`OOM command not allowed`). 키는 모두 TTL 로 사라지고 실사용이 수 MB 라 128mb 면 100배 넘는 여유가 있다.
+가끔 확인: `docker compose exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli info memory' | grep used_memory_human`.
+수십 MB 를 넘기 시작하면 원인(키 폭증)을 먼저 보고, 필요하면 maxmemory 와 redis 상한을 같이 올린다.
 
 `docker stats --no-stream` 으로 가끔 확인. app 이 상한에 붙으면 `deploy/docker-compose.yml` 에서 app 상한을 올리고
 mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 넘는다).
@@ -337,6 +370,11 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 - **MySQL·Redis·nginx 패치**: 이미지 태그가 `8.4` · `7.4-alpine` · `1.30-alpine` 이라 받을 때마다 같은 계열의 최신 패치가 온다.
   한 달에 한 번쯤: `cd /opt/hamalog && docker compose pull mysql redis nginx && docker compose up -d`
 - **cloudflared**: 버전을 고정했다 (`deploy/docker-compose.yml`). 몇 달에 한 번 [릴리스](https://github.com/cloudflare/cloudflared/releases)를 보고 태그를 올려 커밋.
+- **앱 베이스 이미지(JRE)**: `Dockerfile` 의 `FROM eclipse-temurin:21-jre-alpine@sha256:...` 을 digest 로 고정했다 (같은 커밋 = 같은 JRE).
+  한 달에 한 번쯤 `docker buildx imagetools inspect eclipse-temurin:21-jre-alpine | grep -m1 Digest` 값으로 바꿔 커밋하면
+  JRE·Alpine 보안 패치가 다음 배포에 들어간다.
+- **앱 컨테이너 하드닝**: 루트 파일시스템 읽기 전용(`read_only`, 쓰기는 uploads·app-logs 볼륨과 `/tmp` tmpfs 64M 만),
+  capability 전부 제거, `no-new-privileges`. jar 는 root 소유 읽기 전용이라 앱 계정으로는 바꿀 수 없다.
 - **디스크**: `df -h /`, `docker system df`. 오래된 앱 이미지는 배포 때 최근 몇 개만 남기고 지운다.
 - **compose·nginx 설정 변경**: 저장소 `deploy/` 를 고쳐 main 에 머지하면 다음 배포 때 서버로 복사되고 nginx 가 다시 읽는다.
   (`mysql/conf.d` 변경은 `docker compose restart mysql` 이 필요)
@@ -356,4 +394,6 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 | 가입이 `TERMS_VERSION_MISMATCH` | `.env` 의 `TERMS_VERSION` 과 앱의 약관 상수가 다름 |
 | 카카오/Apple 로그인만 실패 | `KAKAO_APP_ID` / `APPLE_CLIENT_ID` 가 비었거나 틀림 |
 | 모든 요청이 429 | 같은 IP 에서 요청이 많음 (`RATE_LIMIT_*` 조정 후 `docker compose up -d app`) |
-| SSH 배포 실패 `ssh: handshake failed` | `DEPLOY_SSH_KEY` 내용·`DEPLOY_USER`·Lightsail 방화벽 22 확인, 지문 시크릿을 넣었다면 지워 보기 |
+| SSH 배포 실패 `ssh: handshake failed` | `DEPLOY_SSH_KEY` 내용·`DEPLOY_USER`·Lightsail 방화벽 22 확인. `host key fingerprint mismatch` 면 지문을 ecdsa 키로 다시 계산 (5-2) |
+| app 로그에 `Read-only file system` | 앱이 볼륨·`/tmp` 밖에 쓰려 함 (하드닝, 13장). 그 경로를 볼륨/tmpfs 로 추가하거나 앱 설정을 고친다 |
+| 로그인·로그아웃이 500, app 로그에 `OOM command not allowed` | Redis 메모리가 꽉 참 (`noeviction`, 12장). `info memory` 확인 후 키가 왜 늘었는지 본다 |

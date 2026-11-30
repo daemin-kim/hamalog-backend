@@ -69,19 +69,6 @@ public class MedicationScheduleService {
     }
 
     /**
-     * ResourceOwnershipAspect 의 스케줄 소유권 검사 (로그인 ID 기준). 복용 시각·예전 기록 API 를 옮기면 애스펙트와 함께 지운다.
-     */
-    @Transactional(readOnly = true)
-    public boolean isOwnerOfSchedule(Long medicationScheduleId, String loginId) {
-        if (medicationScheduleId == null || loginId == null) {
-            return false;
-        }
-        return medicationScheduleRepository.findById(medicationScheduleId)
-                .map(schedule -> schedule.getMember().getLoginId().equals(loginId))
-                .orElse(false);
-    }
-
-    /**
      * 회원의 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
      *
      * @param memberId 스케줄을 가질 회원 (요청이면 인증 주체 {@code @CurrentMemberId})

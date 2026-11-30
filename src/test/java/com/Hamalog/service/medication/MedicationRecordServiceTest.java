@@ -331,60 +331,6 @@ class MedicationRecordServiceTest {
         verify(medicationRecordRepository, never()).save(any());
     }
 
-    @Test
-    @DisplayName("Should return true when user is owner of record")
-    void isOwnerOfRecord_WithValidOwner_ShouldReturnTrue() {
-        // given
-        Long recordId = 1L;
-        String loginId = "testUser";
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.of(mockRecord));
-        when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getLoginId()).thenReturn(loginId);
-
-        // when
-        boolean result = medicationRecordService.isOwnerOfRecord(recordId, loginId);
-
-        // then
-        assertThat(result).isTrue();
-        verify(medicationRecordRepository).findById(recordId);
-    }
-
-    @Test
-    @DisplayName("Should return false when user is not owner of record")
-    void isOwnerOfRecord_WithInvalidOwner_ShouldReturnFalse() {
-        // given
-        Long recordId = 1L;
-        String loginId = "otherUser";
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.of(mockRecord));
-        when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getLoginId()).thenReturn("testUser");
-
-        // when
-        boolean result = medicationRecordService.isOwnerOfRecord(recordId, loginId);
-
-        // then
-        assertThat(result).isFalse();
-        verify(medicationRecordRepository).findById(recordId);
-    }
-
-    @Test
-    @DisplayName("Should return false when record not found")
-    void isOwnerOfRecord_WithNonExistentRecord_ShouldReturnFalse() {
-        // given
-        Long recordId = 999L;
-        String loginId = "testUser";
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.empty());
-
-        // when
-        boolean result = medicationRecordService.isOwnerOfRecord(recordId, loginId);
-
-        // then
-        assertThat(result).isFalse();
-        verify(medicationRecordRepository).findById(recordId);
-    }
-
     @Nested
     @DisplayName("복용 회차 날짜(scheduledDate) 규칙")
     class ScheduledDateRules {

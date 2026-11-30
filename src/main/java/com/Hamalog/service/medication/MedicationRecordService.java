@@ -113,16 +113,6 @@ public class MedicationRecordService {
         medicationRecordRepository.delete(medicationRecord);
     }
 
-    /** {@link com.Hamalog.security.aspect.ResourceOwnershipAspect} 의 단건 기록 소유권 검사 (로그인 ID 기준) */
-    public boolean isOwnerOfRecord(Long medicationRecordId, String loginId) {
-        if (medicationRecordId == null || loginId == null) {
-            return false;
-        }
-        return medicationRecordRepository.findById(medicationRecordId)
-                .map(record -> record.getMedicationSchedule().getMember().getLoginId().equals(loginId))
-                .orElse(false);
-    }
-
     // ========== 회원 범위 조회 ==========
 
     /** 없거나 남의 기록이면 RECORD_NOT_FOUND (쿼리 1번) */

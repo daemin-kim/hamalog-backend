@@ -2,6 +2,7 @@ package com.Hamalog.repository.medication;
 
 import com.Hamalog.domain.medication.MedicationSchedule;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -35,6 +36,10 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
 
     /** 회원의 스케줄이 있는지 (없거나 남의 것이면 false → SCHEDULE_NOT_FOUND) */
     boolean existsByMedicationScheduleIdAndMember_MemberId(Long medicationScheduleId, Long memberId);
+
+    /** 회원의 스케줄 여러 개 (일괄 기록·그룹 구성, 쿼리 1번). 요청한 ID 중 없거나 남의 것은 빠진다 → 개수로 SCHEDULE_NOT_FOUND */
+    List<MedicationSchedule> findAllByMedicationScheduleIdInAndMember_MemberId(
+            Collection<Long> medicationScheduleIds, Long memberId);
 
     /**
      * 스케줄 행 잠금 읽기 (SELECT … FOR UPDATE). 복용 시각 추가·수정이 같은 스케줄에서 동시에 일어나도 시각 개수 상한·

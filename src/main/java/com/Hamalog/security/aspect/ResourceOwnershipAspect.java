@@ -332,14 +332,8 @@ public class ResourceOwnershipAspect {
             case DIRECT:
                 return medicationRecordService.isOwnerOfRecord(resourceId, loginId);
             case THROUGH_SCHEDULE:
-                // Get medication record first, then check schedule ownership
-                try {
-                    var record = medicationRecordService.getMedicationRecord(resourceId);
-                    return resourceOwnershipValidator.isOwnerByMemberId(record.getMedicationSchedule().getMember().getMemberId(), loginId);
-                } catch (Exception e) {
-                    log.warn("Failed to validate record ownership through schedule for recordId={}: {}", resourceId, e.getMessage());
-                    return false;
-                }
+                // 기록의 스케줄 회원으로 확인 - DIRECT 와 같다 (쓰는 곳 없음)
+                return medicationRecordService.isOwnerOfRecord(resourceId, loginId);
             default:
                 log.warn("Unsupported ownership strategy '{}' for medication record", strategy);
                 return false;

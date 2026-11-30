@@ -5,9 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.withSettings;
 
-import com.Hamalog.domain.medication.MedicationRecord;
-import com.Hamalog.domain.medication.MedicationSchedule;
-import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
@@ -209,23 +206,15 @@ class ResourceOwnershipAspectTest {
         when(annotation.source()).thenReturn(RequireResourceOwnership.ParameterSource.PATH_VARIABLE);
         when(annotation.strategy()).thenReturn(RequireResourceOwnership.OwnershipStrategy.THROUGH_SCHEDULE);
         
-        // Mock complex logic: get medication record -> get schedule -> get member -> check ownership
-        MedicationRecord mockRecord = mock(MedicationRecord.class);
-        MedicationSchedule mockSchedule = mock(MedicationSchedule.class);
-        Member mockMember = mock(Member.class);
-        when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getMemberId()).thenReturn(456L);
-        when(medicationRecordService.getMedicationRecord(123L)).thenReturn(mockRecord);
-        when(resourceOwnershipValidator.isOwnerByMemberId(456L, "testUser")).thenReturn(true);
+        // 기록의 스케줄 회원으로 확인 (DIRECT 와 같음)
+        when(medicationRecordService.isOwnerOfRecord(123L, "testUser")).thenReturn(true);
         when(joinPoint.proceed()).thenReturn("success");
 
         // when
         resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation);
 
         // then
-        verify(medicationRecordService).getMedicationRecord(123L);
-        verify(resourceOwnershipValidator).isOwnerByMemberId(456L, "testUser");
+        verify(medicationRecordService).isOwnerOfRecord(123L, "testUser");
     }
 
     @Test
@@ -356,7 +345,7 @@ class ResourceOwnershipAspectTest {
         when(annotation.source()).thenReturn(RequireResourceOwnership.ParameterSource.PATH_VARIABLE);
         when(annotation.strategy()).thenReturn(RequireResourceOwnership.OwnershipStrategy.THROUGH_SCHEDULE);
         
-        when(medicationRecordService.getMedicationRecord(123L)).thenThrow(new RuntimeException("Test exception"));
+        when(medicationRecordService.isOwnerOfRecord(123L, "testUser")).thenReturn(false);
 
         // when & then
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))

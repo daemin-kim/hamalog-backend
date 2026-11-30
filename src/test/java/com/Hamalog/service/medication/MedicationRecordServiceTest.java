@@ -4,15 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.domain.medication.MedicationRecord;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.domain.member.Member;
+import com.Hamalog.dto.medication.request.MedicationRecordBatchUpdateItem;
 import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.DuplicateMedicationRecordException;
 import com.Hamalog.exception.medication.MedicationRecordNotFoundException;
@@ -30,6 +31,7 @@ import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -42,6 +44,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MedicationRecordService Tests")
 class MedicationRecordServiceTest {
+
+    private static final Long MEMBER_ID = 7L;
 
     @Mock
     private MedicationRecordRepository medicationRecordRepository;
@@ -96,16 +100,16 @@ class MedicationRecordServiceTest {
         // given
         Long scheduleId = 1L;
         List<MedicationRecord> expectedRecords = Arrays.asList(mockRecord);
-        when(medicationScheduleRepository.existsById(scheduleId)).thenReturn(true);
+        when(medicationScheduleRepository.existsByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(true);
         when(medicationRecordRepository.findAllByMedicationSchedule_MedicationScheduleId(scheduleId))
                 .thenReturn(expectedRecords);
 
         // when
-        List<MedicationRecord> result = medicationRecordService.getMedicationRecords(scheduleId);
+        List<MedicationRecord> result = medicationRecordService.getMedicationRecords(MEMBER_ID, scheduleId);
 
         // then
         assertThat(result).isEqualTo(expectedRecords);
-        verify(medicationScheduleRepository).existsById(scheduleId);
+        verify(medicationScheduleRepository).existsByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
         verify(medicationRecordRepository).findAllByMedicationSchedule_MedicationScheduleId(scheduleId);
     }
 
@@ -114,14 +118,14 @@ class MedicationRecordServiceTest {
     void getMedicationRecord_WithValidId_ShouldReturnRecord() {
         // given
         Long recordId = 1L;
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.of(mockRecord));
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID)).thenReturn(Optional.of(mockRecord));
 
         // when
-        MedicationRecord result = medicationRecordService.getMedicationRecord(recordId);
+        MedicationRecord result = medicationRecordService.getMedicationRecord(MEMBER_ID, recordId);
 
         // then
         assertThat(result).isEqualTo(mockRecord);
-        verify(medicationRecordRepository).findById(recordId);
+        verify(medicationRecordRepository).findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID);
     }
 
     @Test
@@ -129,38 +133,37 @@ class MedicationRecordServiceTest {
     void getMedicationRecord_WithInvalidId_ShouldThrowException() {
         // given
         Long recordId = 999L;
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.empty());
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationRecordService.getMedicationRecord(recordId))
+        assertThatThrownBy(() -> medicationRecordService.getMedicationRecord(MEMBER_ID, recordId))
                 .isInstanceOf(MedicationRecordNotFoundException.class);
         
-        verify(medicationRecordRepository).findById(recordId);
+        verify(medicationRecordRepository).findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID);
     }
 
     @Test
     @DisplayName("Should create medication record successfully")
     void createMedicationRecord_WithValidRequest_ShouldReturnSavedRecord() {
         // given
-        when(medicationScheduleRepository.findById(createRequest.medicationScheduleId()))
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(createRequest.medicationScheduleId(), MEMBER_ID))
                 .thenReturn(Optional.of(mockSchedule));
-        when(medicationTimeRepository.findById(createRequest.medicationTimeId()))
+        when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(createRequest.medicationTimeId(), 1L))
                 .thenReturn(Optional.of(mockTime));
 
-        // Mock the relationship between MedicationTime and MedicationSchedule
-        when(mockTime.getMedicationSchedule()).thenReturn(mockSchedule);
+        // 시각은 그 스케줄 범위로 찾는다
         when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
         when(mockSchedule.acceptsRecord(any(), any(), anyBoolean(), any())).thenReturn(true);
 
         when(medicationRecordRepository.save(any(MedicationRecord.class))).thenReturn(mockRecord);
 
         // when
-        MedicationRecord result = medicationRecordService.createMedicationRecord(createRequest);
+        MedicationRecord result = medicationRecordService.createMedicationRecord(MEMBER_ID, createRequest);
 
         // then
         assertThat(result).isEqualTo(mockRecord);
-        verify(medicationScheduleRepository).findById(createRequest.medicationScheduleId());
-        verify(medicationTimeRepository).findById(createRequest.medicationTimeId());
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(createRequest.medicationScheduleId(), MEMBER_ID);
+        verify(medicationTimeRepository).findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(createRequest.medicationTimeId(), 1L);
         verify(medicationRecordRepository).save(any(MedicationRecord.class));
     }
 
@@ -168,15 +171,15 @@ class MedicationRecordServiceTest {
     @DisplayName("Should throw exception when medication schedule not found during creation")
     void createMedicationRecord_WithInvalidScheduleId_ShouldThrowException() {
         // given
-        when(medicationScheduleRepository.findById(createRequest.medicationScheduleId()))
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(createRequest.medicationScheduleId(), MEMBER_ID))
                 .thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(createRequest))
+        assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(MEMBER_ID, createRequest))
                 .isInstanceOf(MedicationScheduleNotFoundException.class);
         
-        verify(medicationScheduleRepository).findById(createRequest.medicationScheduleId());
-        verify(medicationTimeRepository, never()).findById(anyLong());
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(createRequest.medicationScheduleId(), MEMBER_ID);
+        verifyNoInteractions(medicationTimeRepository);
         verify(medicationRecordRepository, never()).save(any());
     }
 
@@ -184,17 +187,18 @@ class MedicationRecordServiceTest {
     @DisplayName("Should throw exception when medication time not found during creation")
     void createMedicationRecord_WithInvalidTimeId_ShouldThrowException() {
         // given
-        when(medicationScheduleRepository.findById(createRequest.medicationScheduleId()))
+        when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(createRequest.medicationScheduleId(), MEMBER_ID))
                 .thenReturn(Optional.of(mockSchedule));
-        when(medicationTimeRepository.findById(createRequest.medicationTimeId()))
+        when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(createRequest.medicationTimeId(), 1L))
                 .thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(createRequest))
+        assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(MEMBER_ID, createRequest))
                 .isInstanceOf(MedicationTimeNotFoundException.class);
         
-        verify(medicationScheduleRepository).findById(createRequest.medicationScheduleId());
-        verify(medicationTimeRepository).findById(createRequest.medicationTimeId());
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(createRequest.medicationScheduleId(), MEMBER_ID);
+        verify(medicationTimeRepository).findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(createRequest.medicationTimeId(), 1L);
         verify(medicationRecordRepository, never()).save(any());
     }
 
@@ -203,7 +207,7 @@ class MedicationRecordServiceTest {
     void updateMedicationRecord_WithValidData_ShouldReturnUpdatedRecord() {
         // given
         Long recordId = 1L;
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.of(mockRecord));
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID)).thenReturn(Optional.of(mockRecord));
         when(medicationRecordRepository.save(mockRecord)).thenReturn(mockRecord);
         when(mockRecord.getScheduledDate()).thenReturn(NOW.toLocalDate());
         when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
@@ -211,11 +215,11 @@ class MedicationRecordServiceTest {
         when(mockSchedule.acceptsRecord(mockTime, NOW.toLocalDate(), true, NOW.toLocalDate())).thenReturn(true);
 
         // when
-        MedicationRecord result = medicationRecordService.updateMedicationRecord(recordId, updateRequest);
+        MedicationRecord result = medicationRecordService.updateMedicationRecord(MEMBER_ID, recordId, updateRequest);
 
         // then
         assertThat(result).isEqualTo(mockRecord);
-        verify(medicationRecordRepository).findById(recordId);
+        verify(medicationRecordRepository).findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID);
         verify(mockRecord).update(updateRequest.isTakeMedication(), updateRequest.realTakeTime());
         verify(medicationRecordRepository).save(mockRecord);
     }
@@ -225,13 +229,13 @@ class MedicationRecordServiceTest {
     void updateMedicationRecord_WithInvalidId_ShouldThrowException() {
         // given
         Long recordId = 999L;
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.empty());
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(recordId, updateRequest))
+        assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(MEMBER_ID, recordId, updateRequest))
                 .isInstanceOf(MedicationRecordNotFoundException.class);
         
-        verify(medicationRecordRepository).findById(recordId);
+        verify(medicationRecordRepository).findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID);
         verify(medicationRecordRepository, never()).save(any());
     }
 
@@ -240,13 +244,13 @@ class MedicationRecordServiceTest {
     void deleteMedicationRecord_WithValidId_ShouldDeleteRecord() {
         // given
         Long recordId = 1L;
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.of(mockRecord));
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID)).thenReturn(Optional.of(mockRecord));
 
         // when
-        medicationRecordService.deleteMedicationRecord(recordId);
+        medicationRecordService.deleteMedicationRecord(MEMBER_ID, recordId);
 
         // then
-        verify(medicationRecordRepository).findById(recordId);
+        verify(medicationRecordRepository).findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID);
         verify(medicationRecordRepository).delete(mockRecord);
     }
 
@@ -255,67 +259,76 @@ class MedicationRecordServiceTest {
     void deleteMedicationRecord_WithInvalidId_ShouldThrowException() {
         // given
         Long recordId = 999L;
-        when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.empty());
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationRecordService.deleteMedicationRecord(recordId))
+        assertThatThrownBy(() -> medicationRecordService.deleteMedicationRecord(MEMBER_ID, recordId))
                 .isInstanceOf(MedicationRecordNotFoundException.class);
         
-        verify(medicationRecordRepository).findById(recordId);
+        verify(medicationRecordRepository).findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(recordId, MEMBER_ID);
         verify(medicationRecordRepository, never()).delete(any());
     }
 
     @Test
-    @DisplayName("일괄 API 소유권: 내 스케줄이면 true (회원 ID 비교)")
-    void isScheduleOwnedBy_WithOwner_ShouldReturnTrue() {
-        // given
-        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getMemberId()).thenReturn(7L);
+    @DisplayName("기록 생성: 스케줄 ID 가 없으면 400 BAD_REQUEST, 다른 회원의 스케줄이면 다른 값이 잘못돼도 SCHEDULE_NOT_FOUND (소유권 먼저)")
+    void createMedicationRecord_ChecksScheduleOwnershipFirst() {
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID))
+                .thenReturn(Optional.empty());
 
-        // when & then
-        assertThat(medicationRecordService.isScheduleOwnedBy(1L, 7L)).isTrue();
+        assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
+                MEMBER_ID, new MedicationRecordCreateRequest(null, 1L, true, null, null)))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.BAD_REQUEST);
+        assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
+                MEMBER_ID, new MedicationRecordCreateRequest(1L, null, null, null, null)))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
+        verifyNoInteractions(medicationTimeRepository);
+        verify(medicationRecordRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("일괄 API 소유권: 남의 스케줄이면 false")
-    void isScheduleOwnedBy_WithOtherMember_ShouldReturnFalse() {
-        // given
-        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getMemberId()).thenReturn(7L);
+    @DisplayName("기록 수정: 다른 회원의 기록이면 본문이 잘못돼도 RECORD_NOT_FOUND (소유권 먼저)")
+    void updateMedicationRecord_ChecksOwnershipFirst() {
+        when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(1L, MEMBER_ID))
+                .thenReturn(Optional.empty());
 
-        // when & then
-        assertThat(medicationRecordService.isScheduleOwnedBy(1L, 8L)).isFalse();
+        assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(
+                MEMBER_ID, 1L, new MedicationRecordUpdateRequest(null, null)))
+                .isInstanceOf(MedicationRecordNotFoundException.class);
+        verify(medicationRecordRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("일괄 API 소유권: 없는 스케줄·회원 ID 없음이면 false")
-    void isScheduleOwnedBy_WithNonExistentScheduleOrNullMember_ShouldReturnFalse() {
-        // given
-        when(medicationScheduleRepository.findById(999L)).thenReturn(Optional.empty());
+    @DisplayName("일괄 생성: 대상 스케줄을 한 번에 회원 범위로 찾고, 하나라도 없거나(ID 없음 포함) 남의 것이면 아무것도 만들기 전에 SCHEDULE_NOT_FOUND")
+    void createMedicationRecordsBatch_AllSchedulesMustBeOwned() {
+        when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
+        when(medicationScheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(Set.of(1L, 2L), MEMBER_ID))
+                .thenReturn(List.of(mockSchedule));
+        var mine = new MedicationRecordCreateRequest(1L, 1L, true, null, null);
+        var others = new MedicationRecordCreateRequest(2L, 9L, true, null, null);
 
-        // when & then
-        assertThat(medicationRecordService.isScheduleOwnedBy(999L, 7L)).isFalse();
-        assertThat(medicationRecordService.isScheduleOwnedBy(1L, null)).isFalse();
-        assertThat(medicationRecordService.isScheduleOwnedBy(null, 7L)).isFalse();
+        assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(MEMBER_ID, List.of(mine, others)))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
+        assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(MEMBER_ID,
+                List.of(mine, new MedicationRecordCreateRequest(null, 1L, true, null, null))))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
+        verifyNoInteractions(medicationTimeRepository);
+        verify(medicationRecordRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("일괄 API 소유권: 기록의 스케줄이 내 것이면 true, 남의 것·없는 기록이면 false")
-    void isRecordOwnedBy_ComparesMemberId() {
-        // given
-        when(medicationRecordRepository.findById(1L)).thenReturn(Optional.of(mockRecord));
-        when(medicationRecordRepository.findById(999L)).thenReturn(Optional.empty());
-        when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
-        when(mockSchedule.getMember()).thenReturn(mockMember);
-        when(mockMember.getMemberId()).thenReturn(7L);
+    @DisplayName("일괄 수정: 대상 기록을 한 번에 회원 범위로 찾고, 하나라도 없거나 남의 것이면 아무것도 고치기 전에 RECORD_NOT_FOUND")
+    void updateMedicationRecordsBatch_AllRecordsMustBeOwned() {
+        when(mockRecord.getMedicationRecordId()).thenReturn(1L);
+        when(medicationRecordRepository.findAllByMedicationRecordIdInAndMedicationSchedule_Member_MemberId(
+                Set.of(1L, 2L), MEMBER_ID)).thenReturn(List.of(mockRecord));
 
-        // when & then
-        assertThat(medicationRecordService.isRecordOwnedBy(1L, 7L)).isTrue();
-        assertThat(medicationRecordService.isRecordOwnedBy(1L, 8L)).isFalse();
-        assertThat(medicationRecordService.isRecordOwnedBy(999L, 7L)).isFalse();
-        assertThat(medicationRecordService.isRecordOwnedBy(null, 7L)).isFalse();
+        assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(MEMBER_ID, List.of(
+                new MedicationRecordBatchUpdateItem(1L, false, null),
+                new MedicationRecordBatchUpdateItem(2L, false, null))))
+                .isInstanceOf(MedicationRecordNotFoundException.class);
+        verify(mockRecord, never()).update(any(), any());
+        verify(medicationRecordRepository, never()).save(any());
     }
 
     @Test
@@ -377,9 +390,12 @@ class MedicationRecordServiceTest {
     class ScheduledDateRules {
 
         private void stubValidScheduleAndTime() {
-            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
-            when(medicationTimeRepository.findById(1L)).thenReturn(Optional.of(mockTime));
-            when(mockTime.getMedicationSchedule()).thenReturn(mockSchedule);
+            // 단건 생성은 스케줄 하나, 일괄 생성은 여러 개를 한 번에 회원 범위로 찾는다
+            lenient().when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID))
+                    .thenReturn(Optional.of(mockSchedule));
+            lenient().when(medicationScheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(Set.of(1L), MEMBER_ID))
+                    .thenReturn(List.of(mockSchedule));
+            when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(1L, 1L)).thenReturn(Optional.of(mockTime));
             lenient().when(mockTime.getMedicationTimeId()).thenReturn(1L);
             when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
             lenient().when(mockSchedule.getMember()).thenReturn(mockMember);
@@ -398,7 +414,7 @@ class MedicationRecordServiceTest {
             var request = new MedicationRecordCreateRequest(1L, 1L, false, null, requested);
 
             // when
-            MedicationRecord result = medicationRecordService.createMedicationRecord(request);
+            MedicationRecord result = medicationRecordService.createMedicationRecord(MEMBER_ID, request);
 
             // then
             assertThat(result.getScheduledDate()).isEqualTo(requested);
@@ -413,7 +429,7 @@ class MedicationRecordServiceTest {
                     1L, 1L, true, LocalDateTime.of(2026, 11, 29, 1, 30), null);
 
             // when
-            MedicationRecord result = medicationRecordService.createMedicationRecord(request);
+            MedicationRecord result = medicationRecordService.createMedicationRecord(MEMBER_ID, request);
 
             // then
             assertThat(result.getScheduledDate()).isEqualTo(LocalDate.of(2026, 11, 28));
@@ -427,7 +443,7 @@ class MedicationRecordServiceTest {
             var request = new MedicationRecordCreateRequest(1L, 1L, false, null, null);
 
             // when
-            MedicationRecord result = medicationRecordService.createMedicationRecord(request);
+            MedicationRecord result = medicationRecordService.createMedicationRecord(MEMBER_ID, request);
 
             // then
             assertThat(result.getScheduledDate()).isEqualTo(NOW.toLocalDate());
@@ -441,7 +457,7 @@ class MedicationRecordServiceTest {
             var request = new MedicationRecordCreateRequest(1L, 1L, false, null, NOW.toLocalDate().plusDays(1));
 
             // when & then
-            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(request))
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(MEMBER_ID, request))
                     .isInstanceOf(InvalidInputException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_PARAMETER);
             verify(medicationRecordRepository, never()).save(any());
@@ -458,7 +474,7 @@ class MedicationRecordServiceTest {
             var request = new MedicationRecordCreateRequest(1L, 1L, true, null, date);
 
             // when & then
-            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(request))
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(MEMBER_ID, request))
                     .isInstanceOf(DuplicateMedicationRecordException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.DUPLICATE_MEDICATION_RECORD);
             verify(medicationRecordRepository, never()).save(any());
@@ -476,9 +492,9 @@ class MedicationRecordServiceTest {
             var future = new MedicationRecordCreateRequest(1L, 1L, true, null, NOW.toLocalDate().plusDays(2));
 
             // when & then
-            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(duplicate)))
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(MEMBER_ID, List.of(duplicate)))
                     .isInstanceOf(DuplicateMedicationRecordException.class);
-            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(future)))
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(MEMBER_ID, List.of(future)))
                     .isInstanceOf(InvalidInputException.class);
             verify(medicationRecordRepository, never()).save(any());
         }
@@ -497,9 +513,9 @@ class MedicationRecordServiceTest {
             var beforeDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 28));
 
             // when & then
-            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(afterDeletion))
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(MEMBER_ID, afterDeletion))
                     .isInstanceOf(MedicationTimeNotFoundException.class);
-            assertThat(medicationRecordService.createMedicationRecord(beforeDeletion).getScheduledDate())
+            assertThat(medicationRecordService.createMedicationRecord(MEMBER_ID, beforeDeletion).getScheduledDate())
                     .isEqualTo(LocalDate.of(2026, 11, 28));
         }
 
@@ -507,16 +523,16 @@ class MedicationRecordServiceTest {
         @DisplayName("실패: 일괄 생성에서 다른 스케줄의 복약 시간이면 없는 시각과 같은 404 TIME_NOT_FOUND")
         void fail_batchTimeOfOtherSchedule() {
             // given
-            MedicationSchedule otherSchedule = mock(MedicationSchedule.class);
-            when(otherSchedule.getMedicationScheduleId()).thenReturn(2L);
-            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
-            when(medicationTimeRepository.findById(1L)).thenReturn(Optional.of(mockTime));
-            when(mockTime.getMedicationSchedule()).thenReturn(otherSchedule);
+            // 시각 1 은 다른 스케줄 소속 → 이 스케줄 범위 조회가 비어 있다
+            when(medicationScheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(Set.of(1L), MEMBER_ID))
+                    .thenReturn(List.of(mockSchedule));
+            when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(1L, 1L))
+                    .thenReturn(Optional.empty());
             when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
             var request = new MedicationRecordCreateRequest(1L, 1L, true, null, NOW.toLocalDate());
 
             // when & then
-            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(request)))
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(MEMBER_ID, List.of(request)))
                     .isInstanceOf(MedicationTimeNotFoundException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_TIME_NOT_FOUND);
         }
@@ -536,8 +552,8 @@ class MedicationRecordServiceTest {
             org.springframework.test.util.ReflectionTestUtils.setField(schedule, "medicationScheduleId", 1L);
             morning = schedule.addMedicationTime(java.time.LocalTime.of(8, 0));
             org.springframework.test.util.ReflectionTestUtils.setField(morning, "medicationTimeId", 1L);
-            lenient().when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
-            lenient().when(medicationTimeRepository.findById(1L)).thenReturn(Optional.of(morning));
+            lenient().when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(schedule));
+            lenient().when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(1L, 1L)).thenReturn(Optional.of(morning));
         }
 
         @Test
@@ -546,12 +562,12 @@ class MedicationRecordServiceTest {
             schedule.finish(LocalDateTime.of(2026, 11, 27, 12, 0));
 
             assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 28))))
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 28))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
             when(medicationRecordRepository.save(any(MedicationRecord.class))).thenAnswer(inv -> inv.getArgument(0));
             assertThat(medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 27))).getScheduledDate())
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 27))).getScheduledDate())
                     .isEqualTo(LocalDate.of(2026, 11, 27));
         }
 
@@ -561,10 +577,10 @@ class MedicationRecordServiceTest {
             MedicationTime added = new MedicationTime(schedule, java.time.LocalTime.of(20, 0), LocalDate.of(2026, 11, 28));
             org.springframework.test.util.ReflectionTestUtils.setField(added, "medicationTimeId", 2L);
             schedule.getMedicationTimes().add(added);
-            when(medicationTimeRepository.findById(2L)).thenReturn(Optional.of(added));
+            when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(2L, 1L)).thenReturn(Optional.of(added));
 
             assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 2L, false, null, LocalDate.of(2026, 11, 27))))
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 2L, false, null, LocalDate.of(2026, 11, 27))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
         }
@@ -573,7 +589,7 @@ class MedicationRecordServiceTest {
         @DisplayName("오늘 포함 7일보다 오래된 회차는 400 INVALID_DOSE_DATE (UX D8, PUT /medication-doses 와 같음)")
         void beyondBackfillWindow() {
             assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 22))))
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 22))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
         }
@@ -584,16 +600,16 @@ class MedicationRecordServiceTest {
             when(medicationRecordRepository.save(any(MedicationRecord.class))).thenAnswer(inv -> inv.getArgument(0));
             MedicationTime evening = schedule.addMedicationTime(java.time.LocalTime.of(20, 0));
             org.springframework.test.util.ReflectionTestUtils.setField(evening, "medicationTimeId", 2L);
-            when(medicationTimeRepository.findById(2L)).thenReturn(Optional.of(evening));
+            when(medicationTimeRepository.findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(2L, 1L)).thenReturn(Optional.of(evening));
 
             schedule.finish(NOW); // 오늘 12:00 에 끝냄
             assertThat(medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 2L, false, null, NOW.toLocalDate())).getScheduledDate())
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 2L, false, null, NOW.toLocalDate())).getScheduledDate())
                     .isEqualTo(NOW.toLocalDate());
 
             ReflectionTestUtils.setField(schedule, "finishedAt", NOW.minusDays(1)); // 어제 끝냄
             assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 2L, false, null, NOW.toLocalDate().minusDays(1))))
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 2L, false, null, NOW.toLocalDate().minusDays(1))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
         }
@@ -605,23 +621,29 @@ class MedicationRecordServiceTest {
                     LocalDateTime.of(2026, 11, 28, 8, 0));
             MedicationRecord old = new MedicationRecord(schedule, morning, LocalDate.of(2026, 11, 21), true,
                     LocalDateTime.of(2026, 11, 21, 8, 0));
-            when(medicationRecordRepository.findById(10L)).thenReturn(Optional.of(recent));
-            when(medicationRecordRepository.findById(11L)).thenReturn(Optional.of(old));
+            ReflectionTestUtils.setField(recent, "medicationRecordId", 10L);
+            ReflectionTestUtils.setField(old, "medicationRecordId", 11L);
+            when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(10L, MEMBER_ID)).thenReturn(Optional.of(recent));
+            when(medicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(11L, MEMBER_ID)).thenReturn(Optional.of(old));
+            when(medicationRecordRepository.findAllByMedicationRecordIdInAndMedicationSchedule_Member_MemberId(Set.of(10L), MEMBER_ID))
+                    .thenReturn(List.of(recent));
+            when(medicationRecordRepository.findAllByMedicationRecordIdInAndMedicationSchedule_Member_MemberId(Set.of(11L), MEMBER_ID))
+                    .thenReturn(List.of(old));
             LocalDateTime future = LocalDateTime.of(2099, 1, 1, 9, 0);
 
             assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(
-                    10L, new MedicationRecordUpdateRequest(true, future)))
+                    MEMBER_ID, 10L, new MedicationRecordUpdateRequest(true, future)))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_PARAMETER);
-            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(List.of(
+            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(MEMBER_ID, List.of(
                     new com.Hamalog.dto.medication.request.MedicationRecordBatchUpdateItem(10L, true, future))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_PARAMETER);
             assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(
-                    11L, new MedicationRecordUpdateRequest(false, null)))
+                    MEMBER_ID, 11L, new MedicationRecordUpdateRequest(false, null)))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
-            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(List.of(
+            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(MEMBER_ID, List.of(
                     new com.Hamalog.dto.medication.request.MedicationRecordBatchUpdateItem(11L, false, null))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
@@ -632,7 +654,7 @@ class MedicationRecordServiceTest {
         @DisplayName("복약 기간 밖(시작 전) 회차는 400")
         void outsidePeriod() {
             assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
-                    new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 19))))
+                    MEMBER_ID, new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 19))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
         }

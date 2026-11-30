@@ -24,6 +24,16 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
     @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
     Optional<MedicationRecord> findById(Long id);
 
+    // 회원의 복약 기록 하나 (기록 스케줄의 회원으로 확인, 쿼리 1번). 없거나 남의 기록이면 비어 있다 → RECORD_NOT_FOUND
+    @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
+    Optional<MedicationRecord> findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(
+            Long medicationRecordId, Long memberId);
+
+    // 일괄 수정: 회원의 복약 기록 여러 개 (쿼리 1번). 요청한 ID 중 없거나 남의 것은 빠진다 → 개수로 RECORD_NOT_FOUND
+    @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
+    List<MedicationRecord> findAllByMedicationRecordIdInAndMedicationSchedule_Member_MemberId(
+            Collection<Long> medicationRecordIds, Long memberId);
+
     // 배치 조회: 여러 스케줄의 복약 기록을 한 번에 조회 (ExportService 등에서 사용)
     @Query("SELECT mr FROM MedicationRecord mr " +
            "JOIN FETCH mr.medicationSchedule ms " +

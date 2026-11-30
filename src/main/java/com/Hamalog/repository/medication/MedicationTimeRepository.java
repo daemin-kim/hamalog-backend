@@ -14,6 +14,10 @@ public interface MedicationTimeRepository extends JpaRepository<MedicationTime, 
     List<MedicationTime> findByMedicationSchedule_MedicationScheduleIdAndDeletedAtIsNullOrderByTakeTimeAsc(
             Long scheduleId);
 
+    // 스케줄의 복용 시각 하나 (삭제된 시각 포함). 없거나 다른 스케줄의 시각이면 비어 있다 → TIME_NOT_FOUND
+    Optional<MedicationTime> findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId(
+            Long medicationTimeId, Long medicationScheduleId);
+
     // 회원의 알림 시간 단건 (스케줄·회원 포함, 소유권 확인 겸 조회 - 쿼리 1번). 없거나 남의 시각이면 비어 있다 → TIME_NOT_FOUND
     @Query("SELECT mt FROM MedicationTime mt " +
            "JOIN FETCH mt.medicationSchedule ms " +

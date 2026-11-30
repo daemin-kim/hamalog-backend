@@ -332,13 +332,13 @@ class SideEffectControllerTest {
     class GetRecord {
 
         @Test
-        @DisplayName("실패: 남의 기록이면 403")
+        @DisplayName("실패: 남의 기록이면 404")
         void otherMembersRecord() throws Exception {
             when(sideEffectService.getSideEffectRecord(5L))
                     .thenReturn(new SideEffectRecordResponse(5L, 2L, LocalDateTime.of(2026, 11, 29, 9, 0), List.of()));
 
             mockMvc.perform(get("/side-effect/{record-id}", 5L))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
     }
 }

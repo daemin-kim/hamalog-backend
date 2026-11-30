@@ -255,11 +255,11 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원의 스케줄은 FORBIDDEN")
+        @DisplayName("실패: 다른 회원의 스케줄은 없는 것과 같게 404")
         void fail_otherMember() {
             assertThatThrownBy(() -> service.recordDose(2L, 101L, 11L, TODAY, taken(null)))
                     .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
             verify(medicationRecordRepository, never()).save(any());
         }
 
@@ -369,10 +369,10 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원의 회차 취소는 FORBIDDEN")
+        @DisplayName("실패: 다른 회원의 회차 취소는 없는 것과 같게 404")
         void fail_otherMember() {
             assertThatThrownBy(() -> service.cancelDose(2L, 101L, 11L, TODAY))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
         }
     }
 
@@ -481,7 +481,7 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원의 회차가 섞이면 FORBIDDEN (전체 롤백)")
+        @DisplayName("실패: 다른 회원의 회차가 섞이면 404 (전체 롤백)")
         void fail_otherMemberDose() {
             MedicationSchedule others = schedule(301L, member(2L), "남의 약", TODAY.minusDays(1), 3);
             time(others, 41L, LocalTime.of(9, 0));
@@ -493,7 +493,7 @@ class MedicationDoseCommandServiceTest {
                     new DoseBatchRequest.DoseKey(301L, 41L)), null);
 
             assertThatThrownBy(() -> service.recordDosesBatch(MEMBER_ID, request))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
         }
     }
 }

@@ -178,9 +178,9 @@ public class SideEffectController {
             @CurrentMemberId Long memberId) {
 
         SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(recordId);
-        // 소유권 검증 - 남의 기록이면 403
+        // 남의 기록이면 없는 기록과 같게 404 (존재 여부를 드러내지 않게)
         if (!memberId.equals(response.memberId())) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.SIDE_EFFECT_NOT_FOUND);
         }
         return ResponseEntity.ok(response);
     }

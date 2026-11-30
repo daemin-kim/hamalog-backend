@@ -161,7 +161,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("다른 회원의 일기는 403")
+        @DisplayName("다른 회원의 일기는 404")
         void otherMemberIsForbidden() throws Exception {
             loginAsTestMember();
             long diaryId = createDiary();
@@ -171,7 +171,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             login(otherLoginId, TEST_PASSWORD);
 
             mockMvc.perform(get("/mood-diary/{id}", diaryId).header("Authorization", bearerToken()))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         }
     }
 

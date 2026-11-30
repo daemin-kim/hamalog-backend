@@ -188,7 +188,7 @@ public class MedicationRecordController {
         boolean allOwned = request.records().stream()
                 .allMatch(item -> medicationRecordService.isScheduleOwnedBy(item.medicationScheduleId(), memberId));
         if (!allOwned) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND); // 없거나 남의 것 → 404
         }
         List<MedicationRecord> createdRecords = medicationRecordService.createMedicationRecordsBatch(request.records());
         List<MedicationRecordResponse> responses = createdRecords.stream()
@@ -216,7 +216,7 @@ public class MedicationRecordController {
         boolean allOwned = request.records().stream()
                 .allMatch(item -> medicationRecordService.isRecordOwnedBy(item.medicationRecordId(), memberId));
         if (!allOwned) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.MEDICATION_RECORD_NOT_FOUND); // 없거나 남의 것 → 404
         }
         List<MedicationRecord> updatedRecords = medicationRecordService.updateMedicationRecordsBatch(request.records());
         List<MedicationRecordResponse> responses = updatedRecords.stream()

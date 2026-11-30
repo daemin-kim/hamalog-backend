@@ -132,7 +132,7 @@
 | **204** | 삭제 성공 | 본문 없음 |
 | **400** | 잘못된 요청 | 클라이언트 측 오류 |
 | **401** | 인증 실패 | 유효하지 않은 토큰 또는 자격 증명 |
-| **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
+| **403** | 권한 없음 | 약관 미동의 쓰기·탈퇴 예정 계정 등 (다른 사용자의 데이터는 403 이 아니라 **404** — 아래 규칙) |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
 | **405** | 메서드 없음 | 지원하지 않는 HTTP 메서드 (`METHOD_NOT_ALLOWED`) |
 | **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용, 이어받을 수 없는 소셜 계정 등 |
@@ -142,6 +142,8 @@
 | **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
 | **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
 | **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
+
+> **남의 데이터 = 404 (2026-11-30)**: 다른 회원의 약·기록·일기·수면·증상·복용 시각·그룹을 id 로 요청하면, 없는 id 와 똑같이 그 리소스의 `404 *_NOT_FOUND` 를 준다 (403/404 차이로 남의 id 가 있는지 알아낼 수 없게). 다른 기기에서 지운 항목을 열 때도 같은 404 다.
 
 ---
 
@@ -665,7 +667,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 **스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1), `createdAt`(등록 일시, 예전 데이터는 null), `imageVersion`(사진이 바뀔 때마다 달라지는 값 — 이미지 캐시 키, 사진 없으면 null)
 
-**기존 약에서 가져오기 (사진 복사)**: 등록 `data` 에 `"copyImageFromScheduleId": 12` 를 넣으면 내 스케줄 12 의 사진을 새 파일로 복사해 붙인다(`image` 파트를 함께 보내면 `image` 우선). 남의 스케줄이면 403, 원본에 사진이 없으면 사진 없이 등록. 그룹에 든 스케줄도 바로 삭제된다(그룹 연결을 함께 끊음).,
+**기존 약에서 가져오기 (사진 복사)**: 등록 `data` 에 `"copyImageFromScheduleId": 12` 를 넣으면 내 스케줄 12 의 사진을 새 파일로 복사해 붙인다(`image` 파트를 함께 보내면 `image` 우선). 남의 스케줄이면 없는 것과 같게 `404 SCHEDULE_NOT_FOUND`, 원본에 사진이 없으면 사진 없이 등록. 그룹에 든 스케줄도 바로 삭제된다(그룹 연결을 함께 끊음).,
 `groupId`·`groupName`·`groupColor`(속한 복약 그룹, 없으면 모두 `null` — 상세·목록·검색·필터·수정 응답 모두. 목록은 그룹을 한 번에 조회)
 
 **등록 요청 (multipart/form-data)**
@@ -732,7 +734,7 @@ formData.append('image', imageFile); // 선택
 
 - 한 약은 그룹 **0~1개**. 다른 그룹에 있던 약은 이 그룹으로 옮겨진다. `{"groupId": null}` 이면 그룹에서 뺀다 (`{}` 도 같음).
 - 응답: `200` + 위 스케줄 응답 (`groupId`·`groupName`·`groupColor` 반영).
-- 내 약만 내 그룹에: 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`, 없거나 다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`.
+- 내 약만 내 그룹에: 다른 회원의 약·없는 약 모두 `404 SCHEDULE_NOT_FOUND`, 없거나 다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`.
 - 약관 미동의 회원은 `403 TERMS_CONSENT_REQUIRED` (G3).
 
 ---
@@ -982,7 +984,7 @@ formData.append('image', imageFile); // 선택
 - `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
 - 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
 - 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
-- 다른 회원의 스케줄은 403, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
+- 다른 회원의 스케줄은 없는 것과 같게 404, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
 - 같은 회차에 요청이 거의 동시에 와도(두 기기·연타) 차례로 덮어쓰며 409 로 실패하지 않습니다. 기록이 없던 회차를 정확히 동시에 처음 기록한 경우에만 한쪽이 409 `RESOURCE_CONFLICT` 입니다.
 - 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개 + **`rewards`** (이번 기록으로 지급된 미션 보상, 없으면 `[]`). 하마씨 미션 규칙은 아래 **하마씨 API** 참고.
 
@@ -1125,7 +1127,7 @@ formData.append('image', imageFile); // 선택
   같은 이름은 대소문자·악센트를 무시하고 비교하며(`Vitamin` = `vitamin`), 서로 다른 이모지는 다른 이름입니다.
   같은 이름으로 동시에 만들거나 바꿔도 하나만 성공하고 나머지는 `409 DUPLICATE_GROUP_NAME` 입니다 (DB 유니크 제약).
 - `color` 생략 시 아직 안 쓴(가장 적게 쓴) 색을 위 순서대로 자동 배정 (등록 화면의 인라인 "+ 새 그룹").
-- `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`.
+- `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약·없는 약 모두 `404 SCHEDULE_NOT_FOUND`.
 
 **그룹 수정 요청** — 바꿀 필드만
 
@@ -1167,7 +1169,7 @@ formData.append('image', imageFile); // 선택
 | 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임. 여러 번·동시에 보내도 204 (예전에는 동시 첫 숨기기 한쪽이 409) |
 | 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
 | 내 기록 목록 조회 | `/side-effect/record?page&size` | `GET` | 페이지네이션, 선택 필터 `date` 또는 `from`·`to` |
-| 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
+| 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록은 없는 것과 같게 404) |
 | 삭제 | `/side-effect/{record-id}` | `DELETE` | 204 No Content |
 
 **증상 데이터 구조**
@@ -1327,8 +1329,8 @@ formData.append('image', imageFile); // 선택
 | 생성 | `/sleep-record` | `POST` | 201. 같은 날짜가 있으면 409 → 앱이 확인 후 PUT |
 | 날짜별 조회 | `/sleep-record/date/{record-date}` | `GET` | `yyyy-MM-dd`, 없으면 404 |
 | 기간 조회 | `/sleep-record?from={yyyy-MM-dd}&to={yyyy-MM-dd}` | `GET` | 양 끝 포함, 최대 366일, 날짜 오름차순 배열 |
-| 수정 | `/sleep-record/{sleep-record-id}` | `PUT` | 전체 교체. 남의 기록 403 |
-| 삭제 | `/sleep-record/{sleep-record-id}` | `DELETE` | 204. 남의 기록 403 |
+| 수정 | `/sleep-record/{sleep-record-id}` | `PUT` | 전체 교체. 남의 기록은 404 |
+| 삭제 | `/sleep-record/{sleep-record-id}` | `DELETE` | 204. 남의 기록은 404 |
 
 **생성/수정 요청**
 

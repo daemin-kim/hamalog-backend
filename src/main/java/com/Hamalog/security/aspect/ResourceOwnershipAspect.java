@@ -71,10 +71,11 @@ public class ResourceOwnershipAspect {
         boolean isOwner = checkOwnership(requireResourceOwnership.resourceType(), resourceId, currentLoginId, requireResourceOwnership.strategy());
         
         if (!isOwner) {
-            log.warn("[FORBIDDEN] requestId={} | user={} | resourceType={} | resourceId={} | Access denied",
+            // 없는 것과 남의 것을 구분하지 않고 404 (403/404 차이로 남의 ID 가 있는지 알아낼 수 없게)
+            log.warn("[NOT_OWNER] requestId={} | user={} | resourceType={} | resourceId={} | 없거나 남의 리소스 → 404",
                     requestId, SensitiveDataMasker.maskEmail(currentLoginId),
                     requireResourceOwnership.resourceType().getValue(), resourceId);
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(notFoundCode(requireResourceOwnership.resourceType()));
         }
         
         log.debug("[AUTHORIZATION_SUCCESS] requestId={} | user={} | resourceType={} | resourceId={}",
@@ -301,6 +302,14 @@ public class ResourceOwnershipAspect {
     /**
      * 리소스 타입에 따라 소유권을 검증합니다.
      */
+    private static ErrorCode notFoundCode(RequireResourceOwnership.ResourceType resourceType) {
+        return switch (resourceType) {
+            case MEDICATION_RECORD -> ErrorCode.MEDICATION_RECORD_NOT_FOUND;
+            case MEDICATION_SCHEDULE -> ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND;
+            case MOOD_DIARY -> ErrorCode.MOOD_DIARY_NOT_FOUND;
+        };
+    }
+
     private boolean checkOwnership(RequireResourceOwnership.ResourceType resourceType, Long resourceId, String loginId, RequireResourceOwnership.OwnershipStrategy strategy) {
         switch (resourceType) {
             case MEDICATION_RECORD:

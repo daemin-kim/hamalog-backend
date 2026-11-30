@@ -136,7 +136,7 @@ class ResourceOwnershipAspectTest {
     }
 
     @Test
-    @DisplayName("Should throw FORBIDDEN when user is not owner of medication record")
+    @DisplayName("남의 복약 기록이면 없는 것과 같게 404 (RECORD_NOT_FOUND)")
     void checkResourceOwnership_NotOwnerOfRecord_ThrowsForbidden() throws Throwable {
         // given
         setupAuthenticatedUser("testUser");
@@ -150,7 +150,7 @@ class ResourceOwnershipAspectTest {
         // when & then
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))
             .isInstanceOf(CustomException.class)
-            .hasMessage(ErrorCode.FORBIDDEN.getMessage());
+            .hasMessage(ErrorCode.MEDICATION_RECORD_NOT_FOUND.getMessage());
     }
 
     @Test
@@ -361,7 +361,7 @@ class ResourceOwnershipAspectTest {
         // when & then
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))
             .isInstanceOf(CustomException.class)
-            .hasMessage(ErrorCode.FORBIDDEN.getMessage());
+            .hasMessage(ErrorCode.MEDICATION_RECORD_NOT_FOUND.getMessage());
     }
 
     @Test
@@ -380,7 +380,7 @@ class ResourceOwnershipAspectTest {
         // when & then
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))
             .isInstanceOf(CustomException.class)
-            .hasMessage(ErrorCode.FORBIDDEN.getMessage());
+            .hasMessage(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND.getMessage());
     }
 
     @Test

@@ -174,7 +174,7 @@ class MedicationScheduleGroupServiceTest {
         }
 
         @Test
-        @DisplayName("남의 약을 넣으려 하면 403 FORBIDDEN")
+        @DisplayName("남의 약을 넣으려 하면 없는 약과 같게 404")
         void createWithOthersSchedule() {
             when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
             when(groupRepository.saveAndFlush(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -182,7 +182,7 @@ class MedicationScheduleGroupServiceTest {
 
             assertThatThrownBy(() -> groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest(
                     "영양제", null, MedicationGroupColor.GREEN, List.of(201L))))
-                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
         }
     }
 
@@ -275,13 +275,13 @@ class MedicationScheduleGroupServiceTest {
         }
 
         @Test
-        @DisplayName("남의 약은 403, 없는 약은 404")
+        @DisplayName("남의 약도 없는 약도 404")
         void othersSchedule() {
             when(scheduleRepository.findAllById(List.of(201L))).thenReturn(List.of(schedule(201L, other)));
             when(scheduleRepository.findAllById(List.of(999L))).thenReturn(List.of());
 
             assertThatThrownBy(() -> groupService.assignGroup(1L, 201L, 10L))
-                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
             assertThatThrownBy(() -> groupService.assignGroup(1L, 999L, 10L))
                     .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
             verify(linkRepository, never()).deleteByScheduleId(anyLong());

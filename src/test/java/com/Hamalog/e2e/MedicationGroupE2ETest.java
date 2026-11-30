@@ -235,7 +235,7 @@ class MedicationGroupE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("남의 약은 내 그룹에 못 넣고(403), 내 약을 남의 그룹에 못 넣는다(404)")
+        @DisplayName("남의 약은 내 그룹에 못 넣고(404), 내 약을 남의 그룹에 못 넣는다(404)")
         void cannotLinkAcrossMembers() throws Exception {
             loginAsTestMember();
             long myMedicine = createSchedule("내 약");
@@ -247,13 +247,13 @@ class MedicationGroupE2ETest extends BaseE2ETest {
             long othersGroup = createGroup("{\"name\":\"남의 그룹\"}");
 
             // 남의 약 → 내(다른 회원) 그룹
-            assign(myMedicine, othersGroup).andExpect(status().isForbidden());
+            assign(myMedicine, othersGroup).andExpect(status().isNotFound());
             // 그룹 저장으로도 못 넣는다
             mockMvc.perform(put("/medication-group/{id}", othersGroup)
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"scheduleIds\":[" + myMedicine + "]}"))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
 
             // 원래 회원: 내 약 → 남의 그룹은 404 (그룹이 있는지도 알려주지 않음)
             loginAsTestMember();

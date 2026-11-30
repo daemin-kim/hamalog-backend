@@ -266,13 +266,13 @@ class SleepRecordServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원 기록은 403")
+        @DisplayName("실패: 다른 회원 기록은 없는 것과 같게 404")
         void fail_notOwner() {
             when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(savedRecord(other, 10L, SLEEP_AT, WAKE_AT)));
 
             assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L,
                     new SleepRecordUpdateRequest(SLEEP_AT, WAKE_AT, null)))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_NOT_FOUND);
         }
 
         @Test
@@ -302,12 +302,12 @@ class SleepRecordServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원 기록은 403, 삭제하지 않음")
+        @DisplayName("실패: 다른 회원 기록은 404, 삭제하지 않음")
         void fail_notOwner() {
             when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(savedRecord(other, 10L, SLEEP_AT, WAKE_AT)));
 
             assertThatThrownBy(() -> sleepRecordService.deleteSleepRecord(MEMBER_ID, 10L))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_NOT_FOUND);
             verify(sleepRecordRepository, never()).delete(any());
         }
     }

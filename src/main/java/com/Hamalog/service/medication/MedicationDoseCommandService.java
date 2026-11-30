@@ -155,7 +155,7 @@ public class MedicationDoseCommandService {
 
         if (!schedule.getMember().getMemberId().equals(memberId)) {
             log.warn("다른 회원의 복용 회차 접근 시도 - memberId: {}, scheduleId: {}", memberId, scheduleId);
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new MedicationScheduleNotFoundException(); // 없거나 남의 것 → 404
         }
 
         MedicationTime time = schedule.findMedicationTimeById(timeId);

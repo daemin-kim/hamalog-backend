@@ -117,7 +117,7 @@ class MedicationE2ETest extends BaseE2ETest {
         @Test
         @org.springframework.transaction.annotation.Transactional(
             propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
-        @DisplayName("기존 약에서 가져오기: copyImageFromScheduleId 로 사진이 새 파일로 복사된다, 남의 스케줄은 403")
+        @DisplayName("기존 약에서 가져오기: copyImageFromScheduleId 로 사진이 새 파일로 복사된다, 남의 스케줄은 없는 것과 같게 404")
         void copyImageFromExistingSchedule() throws Exception {
             loginAsTestMember();
             byte[] png = java.util.Base64.getDecoder().decode(
@@ -161,7 +161,7 @@ class MedicationE2ETest extends BaseE2ETest {
             mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, stealData.getBytes()))
                     .header("Authorization", bearerToken()))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         }
 
         @Test
@@ -209,7 +209,7 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
-        @DisplayName("다른 회원의 스케줄은 복용 끝내기 불가 (403)")
+        @DisplayName("다른 회원의 스케줄은 복용 끝내기 불가 (404)")
         void otherMemberCannotFinish() throws Exception {
             loginAsTestMember();
             long scheduleId = createSchedule();
@@ -222,11 +222,11 @@ class MedicationE2ETest extends BaseE2ETest {
                     .header("Authorization", bearerToken())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"active\": false}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("일괄 기록 API 로 다른 회원의 스케줄에 기록할 수 없다 (403)")
+        @DisplayName("일괄 기록 API 로 다른 회원의 스케줄에 기록할 수 없다 (404)")
         void otherMemberCannotBatchCreateRecords() throws Exception {
             loginAsTestMember();
             long scheduleId = createSchedule();
@@ -249,7 +249,7 @@ class MedicationE2ETest extends BaseE2ETest {
                     .header("Authorization", bearerToken())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(batch))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         }
 
         @Test
@@ -275,7 +275,7 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
-        @DisplayName("다른 회원의 스케줄 상세 조회는 403")
+        @DisplayName("다른 회원의 스케줄 상세 조회는 404")
         void otherMemberIsForbidden() throws Exception {
             loginAsTestMember();
             long scheduleId = createSchedule();
@@ -286,7 +286,7 @@ class MedicationE2ETest extends BaseE2ETest {
 
             mockMvc.perform(get("/medication-schedule/{id}", scheduleId)
                     .header("Authorization", bearerToken()))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         }
     }
 
@@ -479,7 +479,7 @@ class MedicationE2ETest extends BaseE2ETest {
         }
 
         @Test
-        @DisplayName("기록할 수 없는 회차: 미래 날짜·8일 전은 400, 다른 회원 403, 다른 스케줄의 시각 404")
+        @DisplayName("기록할 수 없는 회차: 미래 날짜·8일 전은 400, 다른 회원 404(없는 것과 같게), 다른 스케줄의 시각 404")
         void invalidDoses() throws Exception {
             setUpSchedule();
             String taken = "{\"status\":\"TAKEN\"}";
@@ -504,7 +504,7 @@ class MedicationE2ETest extends BaseE2ETest {
             createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
             login(otherLoginId, TEST_PASSWORD);
             putDose(morningTimeId, today, taken)
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
             mockMvc.perform(get("/medication-doses").param("date", today.toString())
                     .header("Authorization", bearerToken()))
                 .andExpect(status().isOk())

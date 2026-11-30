@@ -128,7 +128,7 @@ public class MedicationTimeController {
 
     private void validateTimeOwnership(Long timeId, Long memberId) {
         if (!medicationTimeService.isOwnedByMember(timeId, memberId)) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.MEDICATION_TIME_NOT_FOUND); // 없거나 남의 것 → 404
         }
     }
 }

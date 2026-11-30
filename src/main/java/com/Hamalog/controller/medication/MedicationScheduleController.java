@@ -360,7 +360,7 @@ public class MedicationScheduleController {
      */
     private String copyImageFromOwnSchedule(Long sourceScheduleId, Long memberId) {
         if (!medicationScheduleService.isOwnedByMember(sourceScheduleId, memberId)) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND); // 없거나 남의 것 → 404
         }
         String sourceImage = medicationScheduleService.getScheduleImagePath(sourceScheduleId);
         if (sourceImage == null || sourceImage.isBlank()) {

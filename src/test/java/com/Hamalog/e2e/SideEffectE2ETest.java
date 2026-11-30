@@ -305,7 +305,7 @@ class SideEffectE2ETest extends BaseE2ETest {
             mockMvc.perform(delete("/side-effect/recent/{id}", customId).header("Authorization", bearerToken()))
                     .andExpect(status().isNotFound());
             mockMvc.perform(get("/side-effect/{id}", recordId).header("Authorization", bearerToken()))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
             mockMvc.perform(get("/side-effect/catalog").header("Authorization", bearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.customItems", hasSize(0)));

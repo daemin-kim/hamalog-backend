@@ -156,7 +156,7 @@ class SleepRecordE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("본인은 수정·삭제 가능, 다른 회원은 403 이고 날짜 조회에도 안 보인다")
+        @DisplayName("본인은 수정·삭제 가능, 다른 회원은 404 이고 날짜 조회에도 안 보인다")
         void otherMemberCannotTouch() throws Exception {
             // given: 회원 A 의 기록
             loginAsTestMember();
@@ -172,9 +172,9 @@ class SleepRecordE2ETest extends BaseE2ETest {
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body("2026-10-01T22:00", "2026-10-02T07:00", false)))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
             mockMvc.perform(delete("/sleep-record/{id}", id).header("Authorization", bearerToken()))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
             mockMvc.perform(get("/sleep-record/date/{date}", "2026-10-02").header("Authorization", bearerToken()))
                     .andExpect(status().isNotFound());
             mockMvc.perform(get("/sleep-record").param("from", "2026-10-01").param("to", "2026-10-31")

@@ -134,7 +134,7 @@ public class SleepRecordService {
                 .orElseThrow(() -> new CustomException(ErrorCode.SLEEP_RECORD_NOT_FOUND));
         if (!sleepRecord.isOwnedBy(memberId)) {
             log.warn("다른 회원의 수면 기록 접근 시도 - memberId: {}, sleepRecordId: {}", memberId, sleepRecordId);
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.SLEEP_RECORD_NOT_FOUND); // 없거나 남의 것 → 404
         }
         return sleepRecord;
     }

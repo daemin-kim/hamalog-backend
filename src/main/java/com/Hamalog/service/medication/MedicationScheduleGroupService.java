@@ -219,7 +219,7 @@ public class MedicationScheduleGroupService {
         boolean allMine = schedules.stream().allMatch(schedule -> schedule.getMember().getMemberId().equals(memberId));
         if (!allMine) {
             log.warn("[SECURITY] 남의 약을 그룹에 넣으려는 요청 - memberId: {}, scheduleIds: {}", memberId, scheduleIds);
-            throw new CustomException(ErrorCode.FORBIDDEN);
+            throw new CustomException(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND); // 없는 약과 같게 404
         }
         return schedules;
     }

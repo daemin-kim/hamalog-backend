@@ -32,8 +32,8 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                 .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(String.format("""
-                    {"memberId": %d, "diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
-                    """, testMember.getMemberId(), LocalDate.now())));
+                    {"diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
+                    """, LocalDate.now())));
     }
 
     @Test
@@ -56,8 +56,8 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TERMS_CONSENT_REQUIRED"));
         String schedule = String.format("""
-            {"memberId": %d, "name": "비타민", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-            """, testMember.getMemberId(), LocalDate.now());
+            {"name": "비타민", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
+            """, LocalDate.now());
         mockMvc.perform(multipart("/medication-schedule")
                         .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, schedule.getBytes()))
                         .header("Authorization", bearerToken()))
@@ -70,10 +70,10 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                 .andExpect(status().isForbidden());
 
         // 내 (빈) 기록 조회·프로필은 된다
-        mockMvc.perform(get("/medication-schedule/list/{id}", testMember.getMemberId()).header("Authorization", bearerToken()))
+        mockMvc.perform(get("/medication-schedule").header("Authorization", bearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalCount").value(0));
-        mockMvc.perform(get("/mood-diary/list/{id}", testMember.getMemberId()).header("Authorization", bearerToken()))
+        mockMvc.perform(get("/mood-diary").header("Authorization", bearerToken()))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/medication-group").header("Authorization", bearerToken()))
                 .andExpect(status().isOk());
@@ -109,11 +109,11 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                         .header("Authorization", bearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(String.format("""
-                            {"memberId": %d, "diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
-                            """, testMember.getMemberId(), LocalDate.now())))
+                            {"diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
+                            """, LocalDate.now())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TERMS_CONSENT_REQUIRED"));
-        mockMvc.perform(get("/mood-diary/list/{id}", testMember.getMemberId()).header("Authorization", bearerToken()))
+        mockMvc.perform(get("/mood-diary").header("Authorization", bearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalCount").value(0));
     }

@@ -307,14 +307,8 @@ public class ResourceOwnershipAspect {
                 return checkMedicationRecordOwnership(resourceId, loginId, strategy);
             case MEDICATION_SCHEDULE:
                 return checkMedicationScheduleOwnership(resourceId, loginId, strategy);
-            case MEDICATION_SCHEDULE_BY_MEMBER:
-                return checkMedicationScheduleByMemberOwnership(resourceId, loginId, strategy);
-            case MEMBER:
-                return checkMemberOwnership(resourceId, loginId, strategy);
             case MOOD_DIARY:
                 return checkMoodDiaryOwnership(resourceId, loginId, strategy);
-            case MOOD_DIARY_BY_MEMBER:
-                return checkMoodDiaryByMemberOwnership(resourceId, loginId, strategy);
             default:
                 log.error("Unknown resource type: {}", resourceType);
                 return false;
@@ -360,21 +354,6 @@ public class ResourceOwnershipAspect {
     }
     
     /**
-     * 멤버를 통한 복약 스케줄 소유권을 검증합니다.
-     */
-    private boolean checkMedicationScheduleByMemberOwnership(Long resourceId, String loginId, RequireResourceOwnership.OwnershipStrategy strategy) {
-        // Direct member-based validation for schedule lists
-        return resourceOwnershipValidator.isOwnerByMemberId(resourceId, loginId);
-    }
-    
-    /**
-     * 멤버 소유권을 검증합니다.
-     */
-    private boolean checkMemberOwnership(Long resourceId, String loginId, RequireResourceOwnership.OwnershipStrategy strategy) {
-        return resourceOwnershipValidator.isOwnerByMemberId(resourceId, loginId);
-    }
-
-    /**
      * 마음 일기 소유권을 검증합니다.
      */
     private boolean checkMoodDiaryOwnership(Long resourceId, String loginId, RequireResourceOwnership.OwnershipStrategy strategy) {
@@ -385,12 +364,5 @@ public class ResourceOwnershipAspect {
                 log.warn("Unsupported ownership strategy '{}' for mood diary", strategy);
                 return false;
         }
-    }
-
-    /**
-     * 멤버를 통한 마음 일기 소유권을 검증합니다.
-     */
-    private boolean checkMoodDiaryByMemberOwnership(Long resourceId, String loginId, RequireResourceOwnership.OwnershipStrategy strategy) {
-        return resourceOwnershipValidator.isOwnerByMemberId(resourceId, loginId);
     }
 }

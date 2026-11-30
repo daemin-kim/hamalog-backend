@@ -8,10 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.Hamalog.config.TestClockConfig;
+import com.Hamalog.domain.activity.LogicalDateRange;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,12 +28,13 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * 회원 ID 를 경로·쿼리에 넣지 않는 새 경로(토큰 회원 기준)와, 앱이 옮길 때까지 남기는 옛 경로 별칭.
+ * 회원 ID 를 경로·쿼리·본문에 넣지 않는 토큰 회원 기준 경로.
  *
- * <p>회원 A(기본 테스트 회원)와 B 가 같은 종류의 기록을 하나씩 가진다. 새 경로는 늘 내 것만 보이고,
- * 옛 경로는 내 ID 면 같은 결과·남의 ID 면 403 이다.
+ * <p>회원 A(기본 테스트 회원)와 B 가 같은 종류의 기록을 하나씩 가진다. 늘 내 것만 보인다.
+ * 회원 ID 를 넣던 옛 경로 별칭은 2026-11-30 에 없앴다 — 이제 404 이고, 본문의 옛 {@code memberId}·쿼리의 옛
+ * {@code userId} 는 모르는 값이라 무시된다 (누구의 데이터인지는 토큰이 정한다).
  */
-@DisplayName("E2E: 토큰 회원 기준 경로와 옛 경로 별칭")
+@DisplayName("E2E: 토큰 회원 기준 경로 (옛 회원 ID 경로는 404)")
 class PrincipalPathE2ETest extends BaseE2ETest {
 
     private static final LocalDate TODAY = TestClockConfig.NOW.toLocalDate();
@@ -70,20 +73,21 @@ class PrincipalPathE2ETest extends BaseE2ETest {
         return mockMvc.perform(multipart("/medication-schedule").file(part).header("Authorization", token));
     }
 
-    private static String scheduleJson(Long memberIdOrNull, String name) {
-        String memberField = memberIdOrNull == null ? "" : "\"memberId\": " + memberIdOrNull + ", ";
+    private static String scheduleJson(String name) {
         return String.format("""
-                {%s"name": "%s", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
-                """, memberField, name, TODAY);
+                {"name": "%s", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
+                """, name, TODAY);
     }
 
-    private ResultActions createDiary(String token, Long memberIdOrNull, LocalDate date) throws Exception {
-        String memberField = memberIdOrNull == null ? "" : "\"memberId\": " + memberIdOrNull + ", ";
+    private ResultActions createDiary(String token, String json) throws Exception {
         return mockMvc.perform(post("/mood-diary")
                 .header("Authorization", token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(String.format("{%s\"diaryDate\": \"%s\", \"moodType\": \"HAPPY\", \"diaryType\": \"MOOD_ONLY\"}",
-                        memberField, date)));
+                .content(json));
+    }
+
+    private static String diaryJson(LocalDate date) {
+        return String.format("{\"diaryDate\": \"%s\", \"moodType\": \"HAPPY\", \"diaryType\": \"MOOD_ONLY\"}", date);
     }
 
     private void recordSymptom(String token, String code) throws Exception {
@@ -101,10 +105,9 @@ class PrincipalPathE2ETest extends BaseE2ETest {
 
         @BeforeEach
         void setUpSchedules() throws Exception {
-            // A 는 새 앱(memberId 없이), B 는 옛 앱(자기 memberId 를 보냄)
-            createSchedule(tokenA, scheduleJson(null, "에이약")).andExpect(status().isCreated())
+            createSchedule(tokenA, scheduleJson("에이약")).andExpect(status().isCreated())
                     .andExpect(jsonPath("$.memberId").value(memberA));
-            createSchedule(tokenB, scheduleJson(memberB, "비약")).andExpect(status().isCreated())
+            createSchedule(tokenB, scheduleJson("비약")).andExpect(status().isCreated())
                     .andExpect(jsonPath("$.memberId").value(memberB));
         }
 
@@ -132,29 +135,18 @@ class PrincipalPathE2ETest extends BaseE2ETest {
         }
 
         @Test
-        @DisplayName("옛 경로 /list·/search·/filter/{member-id}: 내 ID 면 새 경로와 같은 결과, 남의 ID 면 403")
-        void legacyAliases() throws Exception {
-            JsonNode viaNew = okJson(tokenA, "/medication-schedule");
-            assertThat(okJson(tokenA, "/medication-schedule/list/{id}", memberA)).isEqualTo(viaNew);
-            assertThat(okJson(tokenA, "/medication-schedule/filter/{id}", memberA)).isEqualTo(viaNew);
-            assertThat(okJson(tokenA, "/medication-schedule/search/{id}?keyword=약", memberA))
-                    .isEqualTo(okJson(tokenA, "/medication-schedule/search?keyword=약"));
+        @DisplayName("등록: data 에 옛 앱의 memberId(남의 ID)가 남아 있어도 무시하고 토큰 회원의 스케줄로 만든다")
+        void createIgnoresLegacyMemberId() throws Exception {
+            String legacy = String.format("""
+                    {"memberId": %d, "name": "옛앱약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                     "alarmType": "SOUND"}
+                    """, memberB, TODAY);
 
-            getAs(tokenA, "/medication-schedule/list/{id}", memberB).andExpect(status().isForbidden());
-            getAs(tokenA, "/medication-schedule/filter/{id}", memberB).andExpect(status().isForbidden());
-            getAs(tokenA, "/medication-schedule/search/{id}?keyword=약", memberB).andExpect(status().isForbidden());
-        }
+            createSchedule(tokenA, legacy).andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.memberId").value(memberA));
 
-        @Test
-        @DisplayName("등록: memberId 를 보내지 않으면 토큰 회원, 남의 memberId 면 403 이고 아무것도 만들지 않는다")
-        void createUsesPrincipal() throws Exception {
-            createSchedule(tokenA, scheduleJson(memberB, "남의이름으로")).andExpect(status().isForbidden());
-
-            assertThat(okJson(tokenB, "/medication-schedule").get("totalCount").asLong()).isEqualTo(1);
-            assertThat(okJson(tokenA, "/medication-schedule").get("totalCount").asLong()).isEqualTo(1);
-            // 옛 앱처럼 자기 memberId 를 보내면 그대로 된다
-            createSchedule(tokenA, scheduleJson(memberA, "옛앱약")).andExpect(status().isCreated());
             assertThat(okJson(tokenA, "/medication-schedule").get("totalCount").asLong()).isEqualTo(2);
+            assertThat(okJson(tokenB, "/medication-schedule").get("totalCount").asLong()).isEqualTo(1);
         }
     }
 
@@ -167,9 +159,9 @@ class PrincipalPathE2ETest extends BaseE2ETest {
 
         @BeforeEach
         void setUpDiaries() throws Exception {
-            diaryA = objectMapper.readTree(createDiary(tokenA, null, TODAY).andExpect(status().isCreated())
+            diaryA = objectMapper.readTree(createDiary(tokenA, diaryJson(TODAY)).andExpect(status().isCreated())
                     .andReturn().getResponse().getContentAsString()).get("moodDiaryId").asLong();
-            diaryB = objectMapper.readTree(createDiary(tokenB, memberB, TODAY).andExpect(status().isCreated())
+            diaryB = objectMapper.readTree(createDiary(tokenB, diaryJson(TODAY)).andExpect(status().isCreated())
                     .andReturn().getResponse().getContentAsString()).get("moodDiaryId").asLong();
         }
 
@@ -194,31 +186,19 @@ class PrincipalPathE2ETest extends BaseE2ETest {
         }
 
         @Test
-        @DisplayName("옛 경로 /list·/date·/stats·/calendar/{member-id}: 내 ID 면 같은 결과, 남의 ID 면 403")
-        void legacyAliases() throws Exception {
-            assertThat(okJson(tokenA, "/mood-diary/list/{id}", memberA)).isEqualTo(okJson(tokenA, "/mood-diary"));
-            assertThat(okJson(tokenA, "/mood-diary/date/{id}?diaryDate={d}", memberA, TODAY))
-                    .isEqualTo(okJson(tokenA, "/mood-diary/date/{d}", TODAY));
-            assertThat(okJson(tokenA, "/mood-diary/stats/{id}?startDate={s}&endDate={e}", memberA, TODAY.minusDays(6), TODAY))
-                    .isEqualTo(okJson(tokenA, "/mood-diary/stats?startDate={s}&endDate={e}", TODAY.minusDays(6), TODAY));
-            assertThat(okJson(tokenA, "/mood-diary/calendar/{id}?year=2026&month=11", memberA))
-                    .isEqualTo(okJson(tokenA, "/mood-diary/calendar?year=2026&month=11"));
+        @DisplayName("생성: 본문에 옛 앱의 memberId(남의 ID)가 남아 있어도 무시하고 토큰 회원의 일기로 만든다")
+        void createIgnoresLegacyMemberId() throws Exception {
+            LocalDate yesterday = TODAY.minusDays(1);
+            String legacy = String.format(
+                    "{\"memberId\": %d, \"diaryDate\": \"%s\", \"moodType\": \"HAPPY\", \"diaryType\": \"MOOD_ONLY\"}",
+                    memberB, yesterday);
 
-            getAs(tokenA, "/mood-diary/list/{id}", memberB).andExpect(status().isForbidden());
-            getAs(tokenA, "/mood-diary/date/{id}?diaryDate={d}", memberB, TODAY).andExpect(status().isForbidden());
-            getAs(tokenA, "/mood-diary/stats/{id}?startDate={s}&endDate={e}", memberB, TODAY.minusDays(6), TODAY)
-                    .andExpect(status().isForbidden());
-            getAs(tokenA, "/mood-diary/calendar/{id}?year=2026&month=11", memberB).andExpect(status().isForbidden());
-        }
+            createDiary(tokenA, legacy).andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.memberId").value(memberA));
 
-        @Test
-        @DisplayName("생성: 남의 memberId 면 403 이고 남에게 일기가 생기지 않는다")
-        void createWithOtherMemberIdIsForbidden() throws Exception {
-            createDiary(tokenA, memberB, TODAY.minusDays(1)).andExpect(status().isForbidden());
-
+            getAs(tokenA, "/mood-diary/date/{d}", yesterday).andExpect(status().isOk());
+            getAs(tokenB, "/mood-diary/date/{d}", yesterday).andExpect(status().isNotFound());
             assertThat(okJson(tokenB, "/mood-diary").get("totalCount").asLong()).isEqualTo(1);
-            getAs(tokenB, "/mood-diary/date/{d}", TODAY.minusDays(1)).andExpect(status().isNotFound());
-            getAs(tokenA, "/mood-diary/date/{d}", TODAY.minusDays(1)).andExpect(status().isNotFound());
         }
     }
 
@@ -228,8 +208,8 @@ class PrincipalPathE2ETest extends BaseE2ETest {
 
         @BeforeEach
         void setUpSchedules() throws Exception {
-            createSchedule(tokenA, scheduleJson(null, "에이약")).andExpect(status().isCreated());
-            createSchedule(tokenB, scheduleJson(null, "비약")).andExpect(status().isCreated());
+            createSchedule(tokenA, scheduleJson("에이약")).andExpect(status().isCreated());
+            createSchedule(tokenB, scheduleJson("비약")).andExpect(status().isCreated());
         }
 
         @Test
@@ -240,21 +220,6 @@ class PrincipalPathE2ETest extends BaseE2ETest {
             assertThat(summary.toString()).contains("에이약").doesNotContain("비약");
 
             okJson(tokenA, "/medication-stats/adherence?startDate={s}&endDate={e}", TODAY.minusDays(6), TODAY);
-        }
-
-        @Test
-        @DisplayName("옛 경로 /{member-id}/summary · /adherence: 내 ID 면 같은 결과, 남의 ID 면 403")
-        void legacyAliases() throws Exception {
-            assertThat(okJson(tokenA, "/medication-stats/{id}/summary", memberA))
-                    .isEqualTo(okJson(tokenA, "/medication-stats/summary"));
-            assertThat(okJson(tokenA, "/medication-stats/{id}/adherence?startDate={s}&endDate={e}",
-                    memberA, TODAY.minusDays(6), TODAY))
-                    .isEqualTo(okJson(tokenA, "/medication-stats/adherence?startDate={s}&endDate={e}",
-                            TODAY.minusDays(6), TODAY));
-
-            getAs(tokenA, "/medication-stats/{id}/summary", memberB).andExpect(status().isForbidden());
-            getAs(tokenA, "/medication-stats/{id}/adherence?startDate={s}&endDate={e}", memberB, TODAY, TODAY)
-                    .andExpect(status().isForbidden());
         }
     }
 
@@ -276,27 +241,44 @@ class PrincipalPathE2ETest extends BaseE2ETest {
             assertThat(mine.get("records").get(0).get("memberId").asLong()).isEqualTo(memberA);
             assertThat(mine.toString()).contains("HEADACHE").doesNotContain("NAUSEA");
 
-            assertThat(okJson(tokenA, "/side-effect/record?date={d}", TODAY).get("totalElements").asLong()).isEqualTo(1);
-            assertThat(okJson(tokenA, "/side-effect/record?date={d}", TODAY.minusDays(1)).get("totalElements").asLong())
+            // 기록 시각은 서버 저장 시각(실제 시계)이라 고정 시계의 TODAY 가 아니라 저장된 시각의 04:00 기준 날짜로 거른다
+            LocalDate recordDay = LogicalDateRange.logicalDateOf(
+                    LocalDateTime.parse(mine.get("records").get(0).get("createdAt").asText()));
+            assertThat(okJson(tokenA, "/side-effect/record?date={d}", recordDay).get("totalElements").asLong())
+                    .isEqualTo(1);
+            assertThat(okJson(tokenA, "/side-effect/record?date={d}", recordDay.minusDays(1)).get("totalElements").asLong())
                     .isZero();
             getAs(tokenA, "/side-effect/record?from={f}", TODAY).andExpect(status().isBadRequest());
         }
 
         @Test
-        @DisplayName("옛 경로 /list/{member-id}: 내 ID 면 같은 결과, 남의 ID 면 403")
-        void legacyListAlias() throws Exception {
-            assertThat(okJson(tokenA, "/side-effect/list/{id}?date={d}", memberA, TODAY))
-                    .isEqualTo(okJson(tokenA, "/side-effect/record?date={d}", TODAY));
-            getAs(tokenA, "/side-effect/list/{id}", memberB).andExpect(status().isForbidden());
-        }
-
-        @Test
-        @DisplayName("GET /side-effect/recent: 내 최근 증상만, 옛 userId 는 내 것이면 통과·남의 것이면 403")
-        void recentIsMine() throws Exception {
+        @DisplayName("GET /side-effect/recent: 내 최근 증상만, 옛 userId 쿼리(남의 ID 포함)는 무시한다")
+        void recentIsMineAndIgnoresLegacyUserId() throws Exception {
             JsonNode recent = okJson(tokenA, "/side-effect/recent");
             assertThat(recent.toString()).contains("HEADACHE").doesNotContain("NAUSEA");
-            assertThat(okJson(tokenA, "/side-effect/recent?userId={id}", memberA)).isEqualTo(recent);
-            getAs(tokenA, "/side-effect/recent?userId={id}", memberB).andExpect(status().isForbidden());
+            assertThat(okJson(tokenA, "/side-effect/recent?userId={id}", memberB)).isEqualTo(recent);
+        }
+    }
+
+    @Test
+    @DisplayName("없앤 옛 경로(회원 ID 를 경로에 넣던 별칭)는 내 ID 로 불러도 404 RESOURCE_NOT_FOUND")
+    void removedMemberIdPathsAreNotFound() throws Exception {
+        List<String> removedPaths = List.of(
+                "/medication-schedule/list/{id}",
+                "/medication-schedule/filter/{id}?active=true",
+                "/medication-schedule/search/{id}?keyword=약",
+                "/mood-diary/list/{id}",
+                "/mood-diary/date/{id}?diaryDate=" + TODAY,
+                "/mood-diary/stats/{id}?startDate=" + TODAY.minusDays(6) + "&endDate=" + TODAY,
+                "/mood-diary/calendar/{id}?year=2026&month=11",
+                "/medication-stats/{id}/summary",
+                "/medication-stats/{id}/adherence?startDate=" + TODAY.minusDays(6) + "&endDate=" + TODAY,
+                "/side-effect/list/{id}");
+
+        for (String path : removedPaths) {
+            getAs(tokenA, path, memberA)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
         }
     }
 
@@ -307,14 +289,14 @@ class PrincipalPathE2ETest extends BaseE2ETest {
             "/medication-stats/summary", "/medication-stats/adherence?startDate=2026-11-01&endDate=2026-11-29",
             "/side-effect/record"
     })
-    @DisplayName("새 경로는 토큰 없이 401")
-    void newPathsRequireAuthentication(String url) throws Exception {
+    @DisplayName("토큰 회원 기준 경로는 토큰 없이 401")
+    void principalPathsRequireAuthentication(String url) throws Exception {
         mockMvc.perform(get(url)).andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("OpenAPI: 새 경로에는 회원 ID 인자가 없고, 옛 경로·옛 userId 는 deprecated")
-    void openApiDocumentsNewPathsAndDeprecatedAliases() throws Exception {
+    @DisplayName("OpenAPI: 회원 ID 를 받는 경로·인자·본문 필드가 없다 (옛 별칭·userId·본문 memberId 모두 문서에서 빠짐)")
+    void openApiHasNoMemberIdInputs() throws Exception {
         JsonNode apiDocs = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         JsonNode paths = apiDocs.get("paths");
@@ -328,21 +310,14 @@ class PrincipalPathE2ETest extends BaseE2ETest {
             assertThat(operation.path("parameters").toString()).as(path)
                     .doesNotContain("\"memberId\"").doesNotContain("member-id");
         }
-        for (String path : List.of("/medication-schedule/list/{member-id}", "/medication-schedule/search/{member-id}",
-                "/medication-schedule/filter/{member-id}", "/mood-diary/list/{member-id}", "/mood-diary/date/{member-id}",
-                "/mood-diary/stats/{member-id}", "/mood-diary/calendar/{member-id}",
-                "/medication-stats/{member-id}/summary", "/medication-stats/{member-id}/adherence",
-                "/side-effect/list/{member-id}")) {
-            assertThat(paths.path(path).path("get").path("deprecated").asBoolean(false)).as(path).isTrue();
-        }
-        // 등록 본문의 memberId 도 문서에서 deprecated·필수 아님
+        paths.fieldNames().forEachRemaining(path -> assertThat(path).doesNotContain("member-id"));
+
         JsonNode schemas = apiDocs.path("components").path("schemas");
         for (String schema : List.of("MoodDiaryCreateRequest", "MedicationScheduleCreateRequest")) {
-            assertThat(schemas.path(schema).path("properties").path("memberId").path("deprecated").asBoolean(false))
-                    .as(schema).isTrue();
-            assertThat(schemas.path(schema).path("required").toString()).as(schema).doesNotContain("memberId");
+            assertThat(schemas.path(schema).isMissingNode()).as(schema).isFalse();
+            assertThat(schemas.path(schema).path("properties").has("memberId")).as(schema).isFalse();
         }
         JsonNode recentParams = paths.path("/side-effect/recent").path("get").path("parameters");
-        assertThat(recentParams.toString()).contains("\"userId\"").contains("\"deprecated\":true");
+        assertThat(recentParams.toString()).doesNotContain("\"userId\"");
     }
 }

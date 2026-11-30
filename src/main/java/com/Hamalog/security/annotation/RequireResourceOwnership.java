@@ -10,15 +10,13 @@ import java.lang.annotation.Target;
 public @interface RequireResourceOwnership {
     
     /**
-     * Resource type enum for type safety
+     * 소유권을 확인할 리소스 종류. 회원 ID 자체를 받는 종류는 두지 않는다 — 누구의 데이터인지는
+     * {@link CurrentMemberId} 가 정한다 (경로에 회원 ID 를 받던 MEMBER·*_BY_MEMBER 는 옛 경로와 함께 없앴다).
      */
     enum ResourceType {
         MEDICATION_RECORD("medication-record"),
         MEDICATION_SCHEDULE("medication-schedule"),
-        MEDICATION_SCHEDULE_BY_MEMBER("medication-schedule-by-member"),
-        MEMBER("member"),
-        MOOD_DIARY("mood-diary"),
-        MOOD_DIARY_BY_MEMBER("mood-diary-by-member");
+        MOOD_DIARY("mood-diary");
 
         private final String value;
         

@@ -61,8 +61,8 @@ class HamaE2ETest extends BaseE2ETest {
                 .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(String.format("""
-                    {"memberId": %d, "diaryDate": "%s", "moodType": "PEACEFUL", "diaryType": "MOOD_ONLY"}
-                    """, testMember.getMemberId(), date)));
+                    {"diaryDate": "%s", "moodType": "PEACEFUL", "diaryType": "MOOD_ONLY"}
+                    """, date)));
     }
 
     private ResultActions purchase(String idempotencyKey, String body) throws Exception {
@@ -101,9 +101,9 @@ class HamaE2ETest extends BaseE2ETest {
     private DoseSchedule createSchedule(boolean clearContext) throws Exception {
         LocalDate start = TODAY.minusDays(3);
         String data = String.format("""
-            {"memberId": %d, "name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 3,
+            {"name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 3,
              "alarmType": "SOUND"}
-            """, testMember.getMemberId(), start);
+            """, start);
         MockMultipartFile part = new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
         String body = mockMvc.perform(multipart("/medication-schedule").file(part)
                         .header("Authorization", bearerToken()))
@@ -258,8 +258,7 @@ class HamaE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.rewards[0].balanceAfter").value(5));
 
             // 조회 응답에는 rewards 가 없다
-            mockMvc.perform(get("/mood-diary/date/{id}", testMember.getMemberId())
-                            .param("diaryDate", TODAY.toString())
+            mockMvc.perform(get("/mood-diary/date/{diary-date}", TODAY)
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.rewards").doesNotExist());

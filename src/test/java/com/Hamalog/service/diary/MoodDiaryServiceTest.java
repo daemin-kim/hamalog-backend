@@ -78,7 +78,6 @@ class MoodDiaryServiceTest {
     void createMoodDiary_Template_Success() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L,
                 LocalDate.of(2025, 12, 1),
                 MoodType.HAPPY,
                 DiaryType.TEMPLATE,
@@ -112,7 +111,7 @@ class MoodDiaryServiceTest {
     void createMoodDiary_IncludesMissionReward() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L, LocalDate.of(2025, 12, 3), MoodType.SAD, DiaryType.MOOD_ONLY,
+                LocalDate.of(2025, 12, 3), MoodType.SAD, DiaryType.MOOD_ONLY,
                 null, null, null, null, null);
         MoodDiary savedDiary = buildFreeFormDiary(12L, request.diaryDate(), null);
         MissionRewardResponse reward = new MissionRewardResponse(MissionCode.MOOD_RECORDED, "기분 기록", 5, 5);
@@ -134,7 +133,6 @@ class MoodDiaryServiceTest {
     void createMoodDiary_FreeForm_Success() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L,
                 LocalDate.of(2025, 12, 2),
                 MoodType.PEACEFUL,
                 DiaryType.FREE_FORM,
@@ -161,7 +159,6 @@ class MoodDiaryServiceTest {
     void createMoodDiary_Duplicate_ThrowsException() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L,
                 LocalDate.now(),
                 MoodType.HAPPY,
                 DiaryType.TEMPLATE,
@@ -183,7 +180,7 @@ class MoodDiaryServiceTest {
     @DisplayName("같은 날짜 동시 생성: 존재 확인을 통과했어도 유니크 위반이면 DIARY_ALREADY_EXISTS (일반 409 아님)")
     void createMoodDiary_ConcurrentDuplicate_DiaryAlreadyExists() {
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L, LocalDate.of(2025, 12, 5), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
+                LocalDate.of(2025, 12, 5), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
         when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
         when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenThrow(
@@ -199,7 +196,7 @@ class MoodDiaryServiceTest {
     @DisplayName("유니크 위반이 아닌 저장 오류(값이 김 등)는 DIARY_ALREADY_EXISTS 로 덮지 않는다")
     void createMoodDiary_OtherIntegrityError_Propagates() {
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L, LocalDate.of(2025, 12, 6), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
+                LocalDate.of(2025, 12, 6), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
         when(moodDiaryRepository.existsByMemberAndDiaryDate(member, request.diaryDate())).thenReturn(false);
         when(moodDiaryRepository.saveAndFlush(any(MoodDiary.class))).thenThrow(
@@ -215,7 +212,6 @@ class MoodDiaryServiceTest {
     void createMoodDiary_InvalidTemplate_ThrowsException() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                1L,
                 LocalDate.now(),
                 MoodType.HAPPY,
                 DiaryType.TEMPLATE,
@@ -236,7 +232,6 @@ class MoodDiaryServiceTest {
     void createMoodDiary_MemberNotFound() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                2L,
                 LocalDate.now(),
                 MoodType.HAPPY,
                 DiaryType.FREE_FORM,

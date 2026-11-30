@@ -128,8 +128,8 @@ class MedicationScheduleControllerTest {
     }
 
     @Test
-    @DisplayName("Should get medication schedules by member ID successfully")
-    void getMedicationSchedules_ValidMemberId_ShouldReturnScheduleList() throws Exception {
+    @DisplayName("내 복약 스케줄 목록: 페이지 정보와 함께 돌려준다")
+    void getMyMedicationSchedules_ShouldReturnScheduleList() throws Exception {
         // given
         Long memberId = 1L;
         Pageable pageable = PageRequest.of(0, 10);
@@ -139,11 +139,11 @@ class MedicationScheduleControllerTest {
         List<MedicationSchedule> schedules = Arrays.asList(schedule1, schedule2);
         Page<MedicationSchedule> schedulePage = new PageImpl<>(schedules, pageable, schedules.size());
 
-        when(medicationScheduleService.getMedicationSchedules(eq(memberId), any(Pageable.class)))
+        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(memberId), eq(null), any(Pageable.class)))
                 .thenReturn(schedulePage);
 
         // when & then
-        mockMvc.perform(get("/medication-schedule/list/{member-id}", memberId)
+        mockMvc.perform(get("/medication-schedule")
                 .param("page", "0")
                 .param("size", "10"))
                 .andExpect(status().isOk())
@@ -155,26 +155,26 @@ class MedicationScheduleControllerTest {
                 .andExpect(jsonPath("$.currentPage").value(0))
                 .andExpect(jsonPath("$.pageSize").value(10));
 
-        verify(medicationScheduleService).getMedicationSchedules(eq(memberId), any(Pageable.class));
+        verify(medicationScheduleService).getMedicationSchedulesWithFilter(eq(memberId), eq(null), any(Pageable.class));
     }
 
     @Test
-    @DisplayName("Should return empty list when no medication schedules found")
-    void getMedicationSchedules_NoSchedules_ShouldReturnEmptyList() throws Exception {
+    @DisplayName("내 복약 스케줄 목록: 없으면 빈 목록")
+    void getMyMedicationSchedules_NoSchedules_ShouldReturnEmptyList() throws Exception {
         // given
         Long memberId = 1L;
         Page<MedicationSchedule> emptyPage = new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 10), 0);
 
-        when(medicationScheduleService.getMedicationSchedules(eq(memberId), any(Pageable.class)))
+        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(memberId), eq(null), any(Pageable.class)))
                 .thenReturn(emptyPage);
 
         // when & then
-        mockMvc.perform(get("/medication-schedule/list/{member-id}", memberId))
+        mockMvc.perform(get("/medication-schedule"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.schedules.length()").value(0))
                 .andExpect(jsonPath("$.totalCount").value(0));
 
-        verify(medicationScheduleService).getMedicationSchedules(eq(memberId), any(Pageable.class));
+        verify(medicationScheduleService).getMedicationSchedulesWithFilter(eq(memberId), eq(null), any(Pageable.class));
     }
 
     @Test
@@ -226,27 +226,11 @@ class MedicationScheduleControllerTest {
     }
 
     @Test
-    @DisplayName("옛 경로 /search/{member-id}·/filter/{member-id} 도 같은 서비스를 부른다 (별칭)")
-    void legacySearchAndFilterAliases() throws Exception {
-        // given
-        when(medicationScheduleService.searchMedicationSchedules(eq(1L), eq("비타민"), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
-        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(1L), eq(true), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
-
-        // when & then
-        mockMvc.perform(get("/medication-schedule/search/{member-id}", 1L).param("keyword", "비타민"))
-                .andExpect(status().isOk());
-        mockMvc.perform(get("/medication-schedule/filter/{member-id}", 1L).param("active", "true"))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    @DisplayName("등록: data.memberId 를 생략해도 토큰 회원으로 만든다")
-    void createMedicationSchedule_WithoutMemberId_UsesPrincipal() throws Exception {
+    @DisplayName("등록: 회원은 토큰으로 정한다 (data 에 회원 ID 없음)")
+    void createMedicationSchedule_UsesPrincipal() throws Exception {
         // given
         MedicationScheduleCreateRequest request = new MedicationScheduleCreateRequest(
-                null, "Test Medication", null, null, null, java.time.LocalDate.of(2026, 11, 29), 7, 2,
+                "Test Medication", null, null, null, java.time.LocalDate.of(2026, 11, 29), 7, 2,
                 com.Hamalog.domain.medication.AlarmType.SOUND);
         MedicationSchedule created = createTestMedicationSchedule(9L);
         when(medicationScheduleService.createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any()))
@@ -260,20 +244,23 @@ class MedicationScheduleControllerTest {
     }
 
     @Test
-    @DisplayName("등록: data.memberId 가 토큰 회원과 다르면 서비스를 부르지 않는다 (403)")
-    void createMedicationSchedule_OtherMemberId_Rejected() throws Exception {
+    @DisplayName("등록: data 에 옛 앱의 memberId 가 남아 있어도 모르는 필드라 무시하고 토큰 회원으로 만든다")
+    void createMedicationSchedule_IgnoresLegacyMemberId() throws Exception {
         // given
-        MedicationScheduleCreateRequest request = new MedicationScheduleCreateRequest(
-                2L, "Test Medication", null, null, null, java.time.LocalDate.of(2026, 11, 29), 7, 2,
-                com.Hamalog.domain.medication.AlarmType.SOUND);
+        String data = """
+                {"memberId": 2, "name": "Test Medication", "startOfAd": "2026-11-29",
+                 "prescriptionDays": 7, "perDay": 2, "alarmType": "SOUND"}
+                """;
+        MedicationSchedule created = createTestMedicationSchedule(9L);
+        when(medicationScheduleService.createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any()))
+                .thenReturn(created);
 
-        // when & then (이 테스트의 예외 리졸버는 CustomException 을 5xx 로 바꾼다 - 실제 403 은 E2E 에서 확인)
-        mockMvc.perform(multipart("/medication-schedule")
-                        .part(createJsonPart("data", objectMapper.writeValueAsString(request))))
-                .andExpect(status().is5xxServerError());
+        // when & then
+        mockMvc.perform(multipart("/medication-schedule").part(createJsonPart("data", data)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.medicationScheduleId").value(9L));
 
-        verifyNoInteractions(medicationScheduleService);
-        verifyNoInteractions(fileStorageService);
+        verify(medicationScheduleService).createMedicationSchedule(eq(1L), any(MedicationScheduleCreateRequest.class), any());
     }
 
     @Test
@@ -436,17 +423,20 @@ class MedicationScheduleControllerTest {
         Long memberId = 1L;
         Page<MedicationSchedule> emptyPage = new PageImpl<>(Collections.emptyList(), PageRequest.of(1, 5), 0);
 
-        when(medicationScheduleService.getMedicationSchedules(eq(memberId), any(Pageable.class)))
+        when(medicationScheduleService.getMedicationSchedulesWithFilter(eq(memberId), eq(null), any(Pageable.class)))
                 .thenReturn(emptyPage);
 
         // when & then
-        mockMvc.perform(get("/medication-schedule/list/{member-id}", memberId)
+        mockMvc.perform(get("/medication-schedule")
                 .param("page", "1")
                 .param("size", "5")
                 .param("sort", "medicationName,asc"))
                 .andExpect(status().isOk());
 
-        verify(medicationScheduleService).getMedicationSchedules(eq(memberId), any(Pageable.class));
+        org.mockito.ArgumentCaptor<Pageable> captor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(medicationScheduleService).getMedicationSchedulesWithFilter(eq(memberId), eq(null), captor.capture());
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().getPageNumber()).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().getPageSize()).isEqualTo(5);
     }
 
     @Test
@@ -502,7 +492,6 @@ class MedicationScheduleControllerTest {
 
     private MedicationScheduleCreateRequest createTestCreateRequest() {
         return new MedicationScheduleCreateRequest(
-                1L, // memberId
                 "Test Medication", // name
                 "Test Hospital", // hospitalName
                 java.time.LocalDate.of(2024, 1, 1), // prescriptionDate

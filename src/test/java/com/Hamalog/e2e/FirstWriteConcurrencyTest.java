@@ -111,7 +111,7 @@ class FirstWriteConcurrencyTest extends BaseE2ETest {
     @DisplayName("같은 날짜 일기를 동시에 만들면 1건만 생기고 나머지는 DIARY_ALREADY_EXISTS")
     void concurrentDiaryCreate() throws Exception {
         Long memberId = testMember.getMemberId();
-        var request = new MoodDiaryCreateRequest(memberId, TestClockConfig.NOW.toLocalDate().minusDays(10),
+        var request = new MoodDiaryCreateRequest(TestClockConfig.NOW.toLocalDate().minusDays(10),
                 MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
 
         List<Object> outcomes = runConcurrently(() -> moodDiaryService.createMoodDiary(memberId, request));

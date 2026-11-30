@@ -57,9 +57,9 @@ class MedicationDoseConcurrencyTest extends BaseE2ETest {
         loginAsTestMember();
         Long memberId = testMember.getMemberId();
         String data = String.format("""
-            {"memberId": %d, "name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+            {"name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
              "alarmType": "SOUND"}
-            """, memberId, TODAY.minusDays(1));
+            """, TODAY.minusDays(1));
         String body = mockMvc.perform(multipart("/medication-schedule")
                         .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
                         .header("Authorization", bearerToken()))

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -186,8 +187,8 @@ class SideEffectControllerTest {
     class Recent {
 
         @Test
-        @DisplayName("성공: userId 없이 토큰 회원 기준 배열을 돌려준다")
-        void success_withoutUserId() throws Exception {
+        @DisplayName("성공: 토큰 회원 기준 배열을 돌려준다")
+        void success() throws Exception {
             when(recentSideEffectService.getRecentSideEffects(MEMBER_ID)).thenReturn(List.of(
                     new RecentSideEffectResponse(9L, "HEADACHE", "두통", SideEffectCategory.PHYSICAL, false,
                             LocalDateTime.of(2026, 11, 29, 9, 10))));
@@ -200,21 +201,15 @@ class SideEffectControllerTest {
         }
 
         @Test
-        @DisplayName("성공: 예전 클라이언트가 자기 userId 를 보내도 동작한다")
-        void success_withOwnUserId() throws Exception {
+        @DisplayName("옛 앱의 userId 쿼리는 모르는 인자라 무시하고 토큰 회원 것을 돌려준다")
+        void ignoresLegacyUserIdQuery() throws Exception {
             when(recentSideEffectService.getRecentSideEffects(MEMBER_ID)).thenReturn(List.of());
 
-            mockMvc.perform(get("/side-effect/recent").param("userId", "1"))
+            mockMvc.perform(get("/side-effect/recent").param("userId", "2"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$").isArray());
-        }
-
-        @Test
-        @DisplayName("실패: 다른 회원 userId 는 403")
-        void fail_otherUserId() throws Exception {
-            mockMvc.perform(get("/side-effect/recent").param("userId", "2"))
-                    .andExpect(status().isForbidden());
-            verifyNoInteractions(recentSideEffectService);
+            verify(recentSideEffectService).getRecentSideEffects(MEMBER_ID);
+            verifyNoMoreInteractions(recentSideEffectService);
         }
     }
 
@@ -296,7 +291,7 @@ class SideEffectControllerTest {
     }
 
     @Nested
-    @DisplayName("GET /side-effect/record (새 목록 경로) · /side-effect/list/{member-id} (옛 경로)")
+    @DisplayName("GET /side-effect/record")
     class ListRecords {
 
         private final SideEffectRecordListResponse empty = new SideEffectRecordListResponse(List.of(), 0, 0, 20, false, false);
@@ -322,11 +317,11 @@ class SideEffectControllerTest {
         }
 
         @Test
-        @DisplayName("옛 경로도 같은 서비스를 같은 인자로 부른다 (별칭)")
-        void legacyAlias() throws Exception {
+        @DisplayName("성공: 기간 없이 page·size 를 그대로 넘긴다")
+        void principalPath_Paging() throws Exception {
             when(sideEffectService.getSideEffectRecords(MEMBER_ID, 1, 10, null)).thenReturn(empty);
 
-            mockMvc.perform(get("/side-effect/list/{member-id}", MEMBER_ID).param("page", "1").param("size", "10"))
+            mockMvc.perform(get("/side-effect/record").param("page", "1").param("size", "10"))
                     .andExpect(status().isOk());
             verify(sideEffectService).getSideEffectRecords(MEMBER_ID, 1, 10, null);
         }

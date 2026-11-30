@@ -131,9 +131,9 @@ class MedicationImageCleanupE2ETest extends BaseE2ETest {
 
     private long createScheduleWithImage() throws Exception {
         String data = String.format("""
-                {"memberId": %d, "name": "비타민D", "startOfAd": "%s",
+                {"name": "비타민D", "startOfAd": "%s",
                  "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), TODAY);
+                """, TODAY);
         String body = mockMvc.perform(multipart("/medication-schedule")
                         .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
                         .file(new MockMultipartFile("image", "pill.png", "image/png", PNG))

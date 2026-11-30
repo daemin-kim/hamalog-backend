@@ -198,46 +198,6 @@ class ResourceOwnershipAspectTest {
     }
 
     @Test
-    @DisplayName("Should validate medication schedule by member ownership")
-    void checkResourceOwnership_MedicationScheduleByMember_ValidatesCorrectly() throws Throwable {
-        // given
-        setupAuthenticatedUser("testUser");
-        when(joinPoint.getArgs()).thenReturn(new Object[]{123L, "test"});
-        RequireResourceOwnership annotation = createAnnotation(
-            RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER, 
-            "id"
-        );
-        when(resourceOwnershipValidator.isOwnerByMemberId(123L, "testUser")).thenReturn(true);
-        when(joinPoint.proceed()).thenReturn("success");
-
-        // when
-        resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation);
-
-        // then
-        verify(resourceOwnershipValidator).isOwnerByMemberId(123L, "testUser");
-    }
-
-    @Test
-    @DisplayName("Should validate member ownership")
-    void checkResourceOwnership_Member_ValidatesCorrectly() throws Throwable {
-        // given
-        setupAuthenticatedUser("testUser");
-        when(joinPoint.getArgs()).thenReturn(new Object[]{123L, "test"});
-        RequireResourceOwnership annotation = createAnnotation(
-            RequireResourceOwnership.ResourceType.MEMBER, 
-            "id"
-        );
-        when(resourceOwnershipValidator.isOwnerByMemberId(123L, "testUser")).thenReturn(true);
-        when(joinPoint.proceed()).thenReturn("success");
-
-        // when
-        resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation);
-
-        // then
-        verify(resourceOwnershipValidator).isOwnerByMemberId(123L, "testUser");
-    }
-
-    @Test
     @DisplayName("Should handle THROUGH_SCHEDULE ownership strategy for medication record")
     void checkResourceOwnership_ThroughScheduleStrategy_ValidatesCorrectly() throws Throwable {
         // given
@@ -370,7 +330,7 @@ class ResourceOwnershipAspectTest {
         TestPrincipal notABody = principalWithMemberId(7L);
         when(joinPoint.getArgs()).thenReturn(new Object[]{null, null});
         RequireResourceOwnership annotation = mock(RequireResourceOwnership.class, withSettings().lenient());
-        when(annotation.resourceType()).thenReturn(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER);
+        when(annotation.resourceType()).thenReturn(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE);
         when(annotation.paramName()).thenReturn("request");
         when(annotation.source()).thenReturn(RequireResourceOwnership.ParameterSource.REQUEST_BODY);
         when(annotation.bodyField()).thenReturn("memberId");
@@ -380,7 +340,7 @@ class ResourceOwnershipAspectTest {
         assertThatThrownBy(() -> resourceOwnershipAspect.checkResourceOwnership(joinPoint, annotation))
                 .isInstanceOf(CustomException.class)
                 .hasMessage(ErrorCode.BAD_REQUEST.getMessage());
-        verifyNoInteractions(resourceOwnershipValidator);
+        verifyNoInteractions(resourceOwnershipValidator, medicationScheduleService);
         verify(joinPoint, never()).proceed();
     }
 

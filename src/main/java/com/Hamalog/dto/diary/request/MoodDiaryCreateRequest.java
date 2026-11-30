@@ -7,12 +7,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
 
+/**
+ * 마음 일기 생성 요청. 회원은 토큰으로 정한다 (본문에 회원 ID 없음 — 옛 앱이 보내던 {@code memberId} 는 모르는 필드라 무시된다).
+ */
 @Schema(description = "마음 일기 생성 요청")
 public record MoodDiaryCreateRequest(
-        @Schema(description = "(옛 앱 호환, 생략 권장) 회원은 토큰으로 정한다. 보내면 로그인한 회원 ID 와 같아야 함 (다르면 403)",
-                example = "1", nullable = true, deprecated = true)
-        Long memberId,
-
         @NotNull(message = "{moodDiary.diaryDate.notNull}")
         @Schema(description = "일기 날짜", example = "2025-12-01", requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDate diaryDate,

@@ -142,11 +142,27 @@ public class MedicationSchedule {
      * 예정 일시가 시각 삭제·복용 끝내기 전. 시각은 이 스케줄 소속이어야 한다 (호출하는 쪽이 확인).
      */
     public boolean hasDose(MedicationTime time, LocalDate logicalDate) {
+        return hasDose(time, logicalDate, false);
+    }
+
+    /**
+     * {@link #hasDose(MedicationTime, LocalDate)} + 기록 여부.
+     *
+     * <p>복용을 끝낸 시각 뒤에 예정됐던 회차라도 <b>끝내기 전에 기록했으면</b> 남긴다 (예: 저녁 약을 미리 먹고 복용 끝내기 -
+     * 예전에는 그 기록이 오늘 회차·요약·캘린더·리포트·내보내기에서 사라졌다, QA R4-001). 기록 없는 회차는 그대로 없다.
+     * 끝낸 뒤에는 새 기록을 받지 않으므로(기록 검증은 recorded=false 로 본다) 이 예외는 끝내기 전 기록에만 해당한다.
+     *
+     * @param recorded 이 회차(시각·날짜)에 복약 기록이 있는지
+     */
+    public boolean hasDose(MedicationTime time, LocalDate logicalDate, boolean recorded) {
         if (!isDoseTarget() || !isWithinPeriod(logicalDate) || !time.isEffectiveOn(logicalDate)) {
             return false;
         }
         LocalDateTime plannedAt = DosePolicy.plannedAt(logicalDate, time.getTakeTime());
-        return !time.isDeletedAt(plannedAt) && !isFinishedAt(plannedAt);
+        if (time.isDeletedAt(plannedAt)) {
+            return false;
+        }
+        return !isFinishedAt(plannedAt) || recorded;
     }
 
     /**

@@ -3,6 +3,8 @@ package com.Hamalog.domain.medication;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * 스케줄 하나의 진행 (홈 '(n/전체)'·누적 복용 횟수) - 회차 규칙({@link MedicationSchedule#hasDose})과 기록으로 계산한다.
@@ -23,12 +25,18 @@ public final class ScheduleDoseProgress {
     public record RecordedDose(Long timeId, LocalDate date, boolean taken) {
     }
 
+    private record DoseRef(Long timeId, LocalDate date) {
+    }
+
     private final MedicationSchedule schedule;
+    /** 기록이 있는 회차 - 복용을 끝낸 뒤 예정이던 회차도 기록이 있으면 센다 (R4-001) */
+    private final Set<DoseRef> recorded;
     private final long takenCount;
     private final int totalCount;
 
-    private ScheduleDoseProgress(MedicationSchedule schedule, long takenCount) {
+    private ScheduleDoseProgress(MedicationSchedule schedule, Set<DoseRef> recorded, long takenCount) {
         this.schedule = schedule;
+        this.recorded = recorded;
         this.takenCount = takenCount;
         int total = 0;
         for (MedicationTime time : schedule.getMedicationTimes()) {
@@ -46,16 +54,18 @@ public final class ScheduleDoseProgress {
      */
     public static ScheduleDoseProgress of(MedicationSchedule schedule, Collection<RecordedDose> records) {
         long taken = 0;
+        Set<DoseRef> recorded = new HashSet<>();
         for (RecordedDose record : records) {
             MedicationTime time = schedule.findMedicationTimeById(record.timeId());
-            if (time == null || record.date() == null || !schedule.hasDose(time, record.date())) {
-                continue; // 회차가 없는 기록(복용을 끝낸 뒤로 미리 기록 등)은 세지 않는다
+            if (time == null || record.date() == null || !schedule.hasDose(time, record.date(), true)) {
+                continue; // 회차가 없는 기록(기간 밖·시각 삭제 뒤 등)은 세지 않는다
             }
+            recorded.add(new DoseRef(record.timeId(), record.date()));
             if (record.taken()) {
                 taken++;
             }
         }
-        return new ScheduleDoseProgress(schedule, taken);
+        return new ScheduleDoseProgress(schedule, recorded, taken);
     }
 
     public long takenCount() {
@@ -86,7 +96,7 @@ public final class ScheduleDoseProgress {
     }
 
     private boolean counts(MedicationTime time, LocalDate date) {
-        return schedule.hasDose(time, date);
+        return schedule.hasDose(time, date, recorded.contains(new DoseRef(time.getMedicationTimeId(), date)));
     }
 
     private static boolean isEarlierId(MedicationTime a, MedicationTime b) {

@@ -319,24 +319,24 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("누적 복용 횟수는 회차가 있는 기록만 센다 (끝낸 뒤로 미리 기록해 둔 회차·기간 밖 기록 제외)")
+        @DisplayName("누적 복용 횟수는 회차가 있는 기록만 센다 (기간 밖 기록 제외, 끝내기 전에 미리 기록한 끝낸 뒤 회차는 포함 - R4-001)")
         void takenCountUsesDoseRule() {
             schedule.finish(TODAY.atTime(10, 0));
             when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
             when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of(
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY.minusDays(1), true),
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY, true),
-                    // 끝내기 전에 미리 기록한 오늘 19:00 (끝낸 뒤라 회차 없음)
+                    // 끝내기 전에 미리 기록한 오늘 19:00 (끝낸 뒤 회차지만 기록이 있어 남는다 - R4-001)
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 12L, TODAY, true),
                     // 기간 밖 (시작 전)
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY.minusDays(30), true)));
 
             var dose = service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null));
 
-            assertThat(dose.takenCount()).isEqualTo(2);
+            assertThat(dose.takenCount()).isEqualTo(3);
             assertThat(dose.takenCount()).isLessThanOrEqualTo(dose.totalCount());
-            // 시작 20일 전부터 오늘 아침까지: 하루 2회 × 20일 + 오늘 아침 1회
-            assertThat(dose.totalCount()).isEqualTo(41);
+            // 시작 20일 전부터 오늘 아침까지: 하루 2회 × 20일 + 오늘 아침 1회 + 기록이 있는 오늘 19:00
+            assertThat(dose.totalCount()).isEqualTo(42);
             assertThat(dose.doseIndex()).isEqualTo(41);
         }
     }

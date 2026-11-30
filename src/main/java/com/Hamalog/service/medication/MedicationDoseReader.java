@@ -100,10 +100,11 @@ public class MedicationDoseReader {
             for (MedicationTime time : schedule.getMedicationTimes()) {
                 for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
                     // 나중에 추가한 시각은 추가한 날부터, 삭제된 시각·복용을 끝낸 스케줄은 그 전에 예정됐던 회차만
-                    if (!schedule.hasDose(time, date)) {
+                    MedicationRecord record = recordByDose.get(new DoseKey(time.getMedicationTimeId(), date));
+                    // 복용을 끝낸 뒤 예정이던 회차도 끝내기 전에 기록했으면 남긴다 (R4-001)
+                    if (!schedule.hasDose(time, date, record != null)) {
                         continue;
                     }
-                    MedicationRecord record = recordByDose.get(new DoseKey(time.getMedicationTimeId(), date));
                     doses.add(MedicationDose.of(schedule, time, date, record, dosePolicy, now));
                 }
             }

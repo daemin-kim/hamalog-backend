@@ -169,7 +169,11 @@ public class MedicationDoseCommandService {
         if (time.isDeletedAt(plannedAt)) {
             throw new MedicationTimeNotFoundException();
         }
-        if (!schedule.hasDose(time, date)) {
+        // 복용을 끝낸 뒤 예정이던 회차라도 끝내기 전에 기록한 것은 보이므로(R4-001) 그 기록의 수정·취소는 받는다.
+        // 새 기록은 받지 않는다 (기록이 없으면 recorded=false 라 끝낸 뒤 회차는 없음)
+        boolean recorded = medicationRecordRepository
+                .existsByMedicationTime_MedicationTimeIdAndScheduledDate(time.getMedicationTimeId(), date);
+        if (!schedule.hasDose(time, date, recorded)) {
             // 복용을 끝낸 뒤, 나중에 추가한 시각의 적용일 전, 복용 끝(비활성) 스케줄 - 예전에는 기록돼 누적 횟수·연속 기록에 섞였다
             log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, date: {}", scheduleId, timeId, date);
             throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);

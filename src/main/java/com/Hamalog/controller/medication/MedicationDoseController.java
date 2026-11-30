@@ -69,8 +69,8 @@ public class MedicationDoseController {
             @ApiResponse(responseCode = "400", description = "기록할 수 없는 날짜(INVALID_DOSE_DATE), 미래 takenAt, 잘못된 status",
                     content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄", content = @Content),
-            @ApiResponse(responseCode = "404", description = "스케줄 없음, 스케줄 소속이 아닌 복용 시각, 그 회차 전에 삭제된 복용 시각",
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "스케줄 없음, 스케줄 소속이 아닌 복용 시각, 그 회차 전에 삭제된 복용 시각 · 다른 회원의 것도 같은 404",
                     content = @Content),
             @ApiResponse(responseCode = "409", description = "기록이 없던 같은 회차를 정확히 동시에 처음 기록 (RESOURCE_CONFLICT)",
                     content = @Content)
@@ -96,8 +96,7 @@ public class MedicationDoseController {
             @ApiResponse(responseCode = "204", description = "취소 성공", content = @Content),
             @ApiResponse(responseCode = "400", description = "기록할 수 없는 날짜 (INVALID_DOSE_DATE)", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄", content = @Content),
-            @ApiResponse(responseCode = "404", description = "스케줄 또는 복용 시각 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "스케줄 또는 복용 시각 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @DeleteMapping("/{schedule-id}/{time-id}/{date}")
     public ResponseEntity<Void> cancelDose(
@@ -123,8 +122,8 @@ public class MedicationDoseController {
                             schema = @Schema(implementation = DailyDoseResponse.class))),
             @ApiResponse(responseCode = "400", description = "유효성 검증 실패, 기록할 수 없는 날짜", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄 포함", content = @Content),
-            @ApiResponse(responseCode = "404", description = "스케줄 또는 복용 시각 없음", content = @Content)
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "스케줄 또는 복용 시각 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @PostMapping("/batch")
     public ResponseEntity<DailyDoseResponse> recordDosesBatch(

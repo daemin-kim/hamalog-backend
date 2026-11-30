@@ -106,8 +106,8 @@ public class MedicationScheduleController {
                             schema = @Schema(implementation = MedicationScheduleResponse.class))),
             @ApiResponse(responseCode = "400", description = "잘못된 요청 데이터 (처방일수 1~365일, 복용 시작일 오늘 기준 ±1년 등)",
                     content = @Content),
-            @ApiResponse(responseCode = "403", description = "copyImageFromScheduleId 가 다른 회원의 스케줄", content = @Content),
-            @ApiResponse(responseCode = "404", description = "회원이 존재하지 않음", content = @Content)
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "회원이 존재하지 않음 · copyImageFromScheduleId 가 없거나 다른 회원의 스케줄(SCHEDULE_NOT_FOUND)", content = @Content)
     })
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<MedicationScheduleResponse> createMedicationSchedule(
@@ -163,13 +163,15 @@ public class MedicationScheduleController {
     }
 
     @Operation(summary = "복용 중/복용 끝 전환",
-            description = "active=false 로 '복용 끝내기'(기록·통계 보존), true 로 다시 복용합니다. 삭제와 달리 복용 기록이 남습니다.")
+            description = "active=false 로 '복용 끝내기'(기록·통계 보존), true 로 다시 복용합니다. 삭제와 달리 복용 기록이 남습니다. "
+                    + "다시 복용하면 쉰 기간에는 회차가 없고, 끝낸 다음 날 이후면 복용 시각이 오늘부터 새 ID 로 바뀝니다 "
+                    + "(시각 목록을 다시 받아 알림 ID 를 바꾼다).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "전환 성공",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = MedicationScheduleResponse.class))),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 스케줄", content = @Content),
-            @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @PatchMapping("/{medication-schedule-id}/active")
     public ResponseEntity<MedicationScheduleResponse> changeActive(
@@ -189,8 +191,8 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "200", description = "지정 성공 (groupId·groupName·groupColor 포함)",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = MedicationScheduleResponse.class))),
-            @ApiResponse(responseCode = "403", description = "FORBIDDEN: 다른 회원의 약", content = @Content),
-            @ApiResponse(responseCode = "404", description = "SCHEDULE_NOT_FOUND / MEDICATION_GROUP_NOT_FOUND(없거나 남의 그룹)",
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "SCHEDULE_NOT_FOUND / MEDICATION_GROUP_NOT_FOUND(없거나 남의 그룹) · 다른 회원의 것도 같은 404",
                     content = @Content)
     })
     @PutMapping("/{medication-schedule-id}/group")

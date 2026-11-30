@@ -100,8 +100,8 @@ public class SleepRecordController {
                             schema = @Schema(implementation = SleepRecordResponse.class))),
             @ApiResponse(responseCode = "400", description = "기상 ≤ 취침 또는 24시간 초과", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 기록", content = @Content),
-            @ApiResponse(responseCode = "404", description = "기록 없음", content = @Content),
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "기록 없음 · 다른 회원의 것도 같은 404", content = @Content),
             @ApiResponse(responseCode = "409", description = "바뀐 날짜에 다른 기록 있음", content = @Content)
     })
     @PutMapping("/{sleep-record-id}")
@@ -118,8 +118,7 @@ public class SleepRecordController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 기록", content = @Content),
-            @ApiResponse(responseCode = "404", description = "기록 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "기록 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @DeleteMapping("/{sleep-record-id}")
     public ResponseEntity<Void> deleteSleepRecord(

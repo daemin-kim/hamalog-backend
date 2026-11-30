@@ -640,37 +640,6 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 - 필수 약관에 동의한 적 없는 회원은 `409 TERMS_NOT_AGREED` (먼저 `POST /member/terms`), 바꿀 항목이 없으면 `400 NO_CONSENT_UPDATE_DATA`.
 
 ---
-| 내 정보 조회 | `/member/profile` | `GET` | JWT 인증 필수 |
-| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 (생략·null = 그대로). 휴대폰 번호는 빈 문자열 `""` 이면 지운다 |
-| 비밀번호 변경 | `/member/password` | `PUT` | 현재 비밀번호 확인 필요. `204` |
-
-**회원 프로필 데이터 구조**
-
-**프로필 응답**
-
-```json
-{
-  "memberId": 1,
-  "loginId": "user@example.com",
-  "name": "홍길동",
-  "nickName": "길동이",
-  "phoneNumber": "01012345678",
-  "birth": "1990-01-01",
-  "createdAt": "2025-01-01T12:00:00"
-}
-```
-
-**비밀번호 변경 요청**
-
-```json
-{
-  "currentPassword": "currentPassword123",
-  "newPassword": "newPassword456!",
-  "confirmPassword": "newPassword456!"
-}
-```
-
----
 
 **복약 스케줄 API (`/medication-schedule`)**
 
@@ -940,7 +909,7 @@ formData.append('image', imageFile); // 선택
 - 포함 대상 (회차 조회·기록 검증·`totalCount`·`takenCount` 가 모두 같은 규칙):
   복용 중이거나 복용을 끝낸 스케줄 && `startOfAd ≤ date ≤ startOfAd + prescriptionDays − 1` && 복용 시각의 적용일(나중에 추가한 시각은 추가한 날) 이후 &&
   예정 일시가 시각 삭제·복용 끝내기 **전**. 삭제·변경된 복용 시각과 복용을 끝낸 스케줄은 그 전에 예정됐던 회차만 남습니다.
-- **시간대(slot)**: `MORNING` 04:00–10:59 / `LUNCH` 11:00–16:59 / `EVENING` 17:00–03:59. 응답의 `slots` 는 항상 이 순서로 3개이며 회차가 없으면 `doses: []`.
+- **시간대(slot)**: `MORNING` 04:00–10:59 / `LUNCH` 11:00–16:59 / `EVENING` 17:00–03:59. 응답의 `slots` 는 항상 이 순서로 3개이며 회차가 없으면 `doses: []` (그때도 `summary` 는 있고 모두 0).
 - slot 안 정렬: `plannedAt` 오름차순 → 같은 시각이면 약 이름순.
 
 **회차 상태 (서버 계산, 저장되는 값은 복용/안 먹음과 복용 시각뿐)**
@@ -985,9 +954,10 @@ formData.append('image', imageFile); // 선택
         }
       ]
     },
-    { "slot": "LUNCH", "doses": [] },
+    { "slot": "LUNCH", "summary": { "scheduled": 0, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 }, "doses": [] },
     {
       "slot": "EVENING",
+      "summary": { "scheduled": 2, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 },
       "doses": [
         {
           "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
@@ -1076,8 +1046,12 @@ formData.append('image', imageFile); // 선택
 ```json
 {
   "date": "2026-11-29",
-  "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0 },
-  "slots": [ { "slot": "MORNING", "doses": [ … ] }, { "slot": "LUNCH", "doses": [] }, { "slot": "EVENING", "doses": [] } ],
+  "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0, "beforeRegistration": 0 },
+  "slots": [
+    { "slot": "MORNING", "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0, "beforeRegistration": 0 }, "doses": [ … ] },
+    { "slot": "LUNCH", "summary": { "scheduled": 0, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 }, "doses": [] },
+    { "slot": "EVENING", "summary": { "scheduled": 0, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 }, "doses": [] }
+  ],
   "rewards": [
     { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 15 }
   ]
@@ -2315,7 +2289,9 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `DUPLICATE_MEMBER` | 이미 존재하는 회원입니다. | 409 |
 | `RESERVED_EMAIL_DOMAIN` | 사용할 수 없는 이메일 주소입니다. (소셜 로그인 내부 주소 `…@oauth2.internal` 로 가입·확인) | 400 |
 | `INVALID_CURRENT_PASSWORD` | 현재 비밀번호가 일치하지 않습니다. | 400 |
-| `PASSWORD_CONFIRM_MISMATCH` | 비밀번호와 확인이 일치하지 않습니다. | 400 |
+| `PASSWORD_CONFIRM_MISMATCH` | 새 비밀번호와 확인 비밀번호가 일치하지 않습니다. | 400 |
+| `SAME_AS_CURRENT_PASSWORD` | 새 비밀번호는 현재 비밀번호와 달라야 합니다. | 400 |
+| `NO_PROFILE_UPDATE_DATA` | 수정할 프로필 정보가 없습니다. (`PUT /member/profile` 에 바꿀 필드가 하나도 없음) | 400 |
 | `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. (`required` 객체 없이 서버 검증을 거치지 않은 호출만 — 앱 요청의 항목 누락·false 는 `INVALID_INPUT` + `violations`) | 400 |
 | `TERMS_VERSION_MISMATCH` | 약관이 개정되었습니다. 최신 약관을 확인해 주세요. | 400 |
 | `TERMS_NOT_AGREED` | 필수 약관에 동의한 뒤 변경할 수 있습니다. | 409 |
@@ -2350,6 +2326,7 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
 | `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
 | `INVALID_START_DATE` | 복용 시작일은 오늘 기준 1년 전부터 1년 뒤까지 정할 수 있어요. (스케줄 등록, 수정에서 시작일을 바꿀 때) | 400 |
+| `INVALID_PER_DAY` | 1일 복용 횟수는 1회 이상이어야 합니다. (1~10 밖, 요청 검증을 거치지 않은 호출 방어 — 앱 요청은 보통 `INVALID_INPUT` + `violations.perDay`) | 400 |
 | `INVALID_PRESCRIPTION_DAYS` | 처방일수는 1~365일로 입력해 주세요. (요청 검증을 거치지 않은 호출 방어 — 앱 요청은 보통 `INVALID_INPUT` + `violations.prescriptionDays`) | 400 |
 | `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다. (오늘−6일 이전·미래·기간 밖·복용을 끝낸 다음 날부터 끝낸 뒤 회차·시각 적용 전 회차. `/medication-doses`·`/medication-record` 공통) | 400 |
 | `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`·`realTakeTime`, 날짜 형식 오류 등) | 400 |
@@ -2384,7 +2361,8 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
 | `MOOD_DIARY_NOT_FOUND` | 마음 일기를 찾을 수 없습니다. | 404 |
-| `DIARY_ALREADY_EXISTS` | 해당 날짜에 이미 일기가 존재합니다. | 409 |
+| `DIARY_ALREADY_EXISTS` | 해당 날짜에 이미 일기가 작성되어 있습니다. | 409 |
+| `INVALID_DIARY_TYPE` | 유효하지 않은 일기 형식입니다. (`TEMPLATE` 인데 답이 4개가 아님, `FREE_FORM` 인데 `freeContent` 없음 등) | 400 |
 
 **하마씨 꾸미기 · 코인 관련**
 

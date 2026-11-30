@@ -168,8 +168,7 @@ public class SideEffectController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = SideEffectRecordResponse.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패"),
-            @ApiResponse(responseCode = "403", description = "권한 없음"),
-            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음 · 다른 회원의 것도 같은 404")
     })
     @GetMapping("/{record-id}")
     public ResponseEntity<SideEffectRecordResponse> getSideEffectRecord(
@@ -190,8 +189,7 @@ public class SideEffectController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "부작용 기록 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패"),
-            @ApiResponse(responseCode = "403", description = "권한 없음"),
-            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음 · 다른 회원의 것도 같은 404")
     })
     @DeleteMapping("/{record-id}")
     public ResponseEntity<Void> deleteSideEffectRecord(

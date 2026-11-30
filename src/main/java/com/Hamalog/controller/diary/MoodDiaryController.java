@@ -75,8 +75,7 @@ public class MoodDiaryController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = MoodDiaryResponse.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음 (다른 사용자의 일기)", content = @Content),
-            @ApiResponse(responseCode = "404", description = "마음 일기를 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "마음 일기를 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @GetMapping("/{mood-diary-id}")
     @RequireResourceOwnership(
@@ -139,8 +138,8 @@ public class MoodDiaryController {
                             schema = @Schema(implementation = MoodDiaryResponse.class))),
             @ApiResponse(responseCode = "400", description = "잘못된 요청 (유효성 검증 실패)", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음 (다른 사용자의 일기)", content = @Content),
-            @ApiResponse(responseCode = "404", description = "마음 일기를 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "마음 일기를 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @PutMapping("/{mood-diary-id}")
     @RequireResourceOwnership(
@@ -163,8 +162,7 @@ public class MoodDiaryController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "마음 일기 삭제 성공", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음 (다른 사용자의 일기)", content = @Content),
-            @ApiResponse(responseCode = "404", description = "마음 일기를 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "마음 일기를 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @DeleteMapping("/{mood-diary-id}")
     @RequireResourceOwnership(

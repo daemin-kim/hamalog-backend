@@ -195,7 +195,8 @@ class MedicationScheduleGroupServiceTest {
         void renameToDuplicate() {
             when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L))
                     .thenReturn(Optional.of(group(10L, me, "영양제", MedicationGroupColor.GREEN)));
-            when(groupRepository.existsByMember_MemberIdAndName(1L, "정신과 약")).thenReturn(true);
+            when(groupRepository.existsByMember_MemberIdAndNameAndMedicationScheduleGroupIdNot(1L, "정신과 약", 10L))
+                    .thenReturn(true);
 
             assertThatThrownBy(() -> groupService.updateGroup(1L, 10L,
                     new MedicationScheduleGroupUpdateRequest("정신과 약", null, null)))

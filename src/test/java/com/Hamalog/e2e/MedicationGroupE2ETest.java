@@ -162,6 +162,28 @@ class MedicationGroupE2ETest extends BaseE2ETest {
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("DUPLICATE_GROUP_NAME"));
         }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("대소문자만 바꾸는 이름 바꾸기(vitamin → Vitamin)는 자기 자신과 겹치지 않는다 (MySQL ai_ci 에서 409 였음), 다른 그룹 이름은 409")
+        void renameByCaseOnly() throws Exception {
+            loginAsTestMember();
+            long vitamin = createGroup("{\"name\":\"vitamin\"}");
+            createGroup("{\"name\":\"omega\"}");
+
+            mockMvc.perform(put("/medication-group/{id}", vitamin)
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Vitamin\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("Vitamin"));
+            mockMvc.perform(put("/medication-group/{id}", vitamin)
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"omega\"}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("DUPLICATE_GROUP_NAME"));
+        }
     }
 
     @Nested

@@ -106,7 +106,9 @@ public class MedicationScheduleGroupService {
         String newDescription = request.description() != null ? request.description() : group.getDescription();
         MedicationGroupColor newColor = request.color() != null ? request.color() : group.getColor();
 
-        if (!newName.equals(group.getName()) && groupRepository.existsByMember_MemberIdAndName(memberId, newName)) {
+        // 자기 행은 빼고 찾는다 - DB 비교 규칙(대소문자·악센트 무시)으로 "vitamin" → "Vitamin" 이 자기 자신과 겹쳐 409 였다
+        if (!newName.equals(group.getName()) && groupRepository
+                .existsByMember_MemberIdAndNameAndMedicationScheduleGroupIdNot(memberId, newName, groupId)) {
             throw new CustomException(ErrorCode.DUPLICATE_GROUP_NAME);
         }
 

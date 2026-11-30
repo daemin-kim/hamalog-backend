@@ -538,6 +538,62 @@ class FileStorageServiceTest {
         }
     }
 
+    @org.junit.jupiter.api.Nested
+    @DisplayName("deleteUnlessCommitted: 트랜잭션 안에서 새로 저장한 파일은 커밋되지 않으면 지운다 (사진 교체)")
+    class DeleteUnlessCommitted {
+
+        @org.junit.jupiter.api.AfterEach
+        void clearSynchronization() {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        private void complete(int status) {
+            org.springframework.transaction.support.TransactionSynchronizationUtils.invokeAfterCompletion(
+                    org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations(), status);
+        }
+
+        @Test
+        @DisplayName("롤백·알 수 없음(커밋 실패)이면 지우고, 커밋되면 남긴다")
+        void deletesUnlessCommitted() throws IOException {
+            java.nio.file.Path rolledBack = java.nio.file.Files.writeString(tempDir.resolve("rolled-back.png"), "x");
+            java.nio.file.Path unknown = java.nio.file.Files.writeString(tempDir.resolve("unknown.png"), "x");
+            java.nio.file.Path committed = java.nio.file.Files.writeString(tempDir.resolve("committed.png"), "x");
+
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            fileStorageService.deleteUnlessCommitted("rolled-back.png");
+            assertThat(rolledBack).exists();
+            complete(org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            fileStorageService.deleteUnlessCommitted("unknown.png");
+            complete(org.springframework.transaction.support.TransactionSynchronization.STATUS_UNKNOWN);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            fileStorageService.deleteUnlessCommitted("committed.png");
+            complete(org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED);
+
+            assertThat(rolledBack).doesNotExist();
+            assertThat(unknown).doesNotExist();
+            assertThat(committed).exists();
+        }
+
+        @Test
+        @DisplayName("트랜잭션 밖이거나 이름이 없으면 아무것도 하지 않는다")
+        void noopWithoutTransaction() throws IOException {
+            java.nio.file.Path file = java.nio.file.Files.writeString(tempDir.resolve("pill.png"), "x");
+
+            fileStorageService.deleteUnlessCommitted("pill.png");
+            fileStorageService.deleteUnlessCommitted(null);
+            fileStorageService.deleteUnlessCommitted(" ");
+
+            assertThat(file).exists();
+        }
+    }
+
     @Test
     @DisplayName("저장된 파일이 없으면 404 FILE_NOT_FOUND (예전 FILE_SAVE_FAIL)")
     void getFile_Missing_NotFound() {

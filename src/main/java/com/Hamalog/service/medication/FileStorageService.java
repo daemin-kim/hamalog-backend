@@ -339,6 +339,29 @@ public class FileStorageService {
         });
     }
 
+    /**
+     * 트랜잭션 안에서 새로 저장한 파일을, 그 트랜잭션이 커밋되지 않으면(롤백·커밋 실패) 지운다 (사진 교체).
+     * DB 가 새 파일을 가리키지 못한 채 고아 파일이 남지 않게 한다. 커밋되면 그대로 둔다. 트랜잭션 밖에서는 아무것도 하지 않는다.
+     */
+    public void deleteUnlessCommitted(String fileName) {
+        if (fileName == null || fileName.isBlank() || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) {
+                    return;
+                }
+                try {
+                    delete(fileName);
+                } catch (RuntimeException e) {
+                    log.warn("Failed to delete file after rollback: {}", fileName, e);
+                }
+            }
+        });
+    }
+
     public boolean delete(String fileName) {
         if (fileName == null || fileName.isBlank()) {
             log.warn("Attempt to delete file with null or blank filename");

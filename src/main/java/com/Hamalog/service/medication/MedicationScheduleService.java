@@ -13,7 +13,6 @@ import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.member.MemberRepository;
-import com.Hamalog.security.annotation.RequireResourceOwnership;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @Transactional(readOnly = true)
@@ -59,8 +59,17 @@ public class MedicationScheduleService {
     }
 
     /**
-     * 소유권 검증 전용. {@link RequireResourceOwnership} 이 붙지 않아야 한다 —
-     * ResourceOwnershipAspect 가 이 메서드를 호출하므로, 어노테이션이 붙은 메서드를 부르면 무한 재귀가 된다.
+     * 이 회원의 스케줄. 없거나 다른 회원의 스케줄이면 SCHEDULE_NOT_FOUND (남의 ID 가 있는지 드러내지 않게, 쿼리 1번).
+     *
+     * @param memberId 인증 주체 ({@code @CurrentMemberId})
+     */
+    @Transactional(readOnly = true)
+    public MedicationSchedule getMedicationSchedule(Long memberId, Long medicationScheduleId) {
+        return findOwnedSchedule(memberId, medicationScheduleId);
+    }
+
+    /**
+     * ResourceOwnershipAspect 의 스케줄 소유권 검사 (로그인 ID 기준). 복용 시각·예전 기록 API 를 옮기면 애스펙트와 함께 지운다.
      */
     @Transactional(readOnly = true)
     public boolean isOwnerOfSchedule(Long medicationScheduleId, String loginId) {
@@ -70,34 +79,6 @@ public class MedicationScheduleService {
         return medicationScheduleRepository.findById(medicationScheduleId)
                 .map(schedule -> schedule.getMember().getLoginId().equals(loginId))
                 .orElse(false);
-    }
-
-    /**
-     * 스케줄이 이 회원 것인지 (없는 스케줄이면 false). 컨트롤러가 회원 ID(@CurrentMemberId)로 직접 확인할 때 쓴다
-     * (예: '기존 약에서 가져오기' 사진 복사 원본). {@link RequireResourceOwnership} 이 붙지 않아야 한다 (위와 같은 까닭).
-     */
-    @Transactional(readOnly = true)
-    public boolean isOwnedByMember(Long medicationScheduleId, Long memberId) {
-        if (medicationScheduleId == null || memberId == null) {
-            return false;
-        }
-        return medicationScheduleRepository.findById(medicationScheduleId)
-                .map(schedule -> memberId.equals(schedule.getMember().getMemberId()))
-                .orElse(false);
-    }
-
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "medicationScheduleId",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
-    @Transactional(readOnly = true)
-    public MedicationSchedule getMedicationSchedule(Long medicationScheduleId) {
-        if (medicationScheduleId == null || medicationScheduleId <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
-        }
-        return medicationScheduleRepository.findById(medicationScheduleId)
-                .orElseThrow(MedicationScheduleNotFoundException::new);
     }
 
     /**
@@ -148,24 +129,17 @@ public class MedicationScheduleService {
         return medicationScheduleRepository.save(medicationSchedule);
     }
 
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "medicationScheduleId",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule updateMedicationSchedule(
+            Long memberId,
             Long medicationScheduleId,
             MedicationScheduleUpdateRequest medicationSchedule
     ) {
-        if (medicationScheduleId == null || medicationScheduleId <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
-        }
+        // 소유권 먼저 - 남의 ID 면 본문이 잘못돼도 400 이 아니라 404
+        MedicationSchedule existingMedicationSchedule = findOwnedSchedule(memberId, medicationScheduleId);
 
         // 입력값 검증
         validateMedicationScheduleUpdateRequest(medicationSchedule);
-
-        MedicationSchedule existingMedicationSchedule = getMedicationSchedule(medicationScheduleId);
 
         // 비즈니스 로직 검증
         validateDateRange(medicationSchedule.prescriptionDate(), medicationSchedule.startOfAd());
@@ -194,15 +168,9 @@ public class MedicationScheduleService {
      * 복용 중/복용 끝 상태 전환. '복용 끝내기'는 삭제가 아니라 비활성화라서 과거 기록과 통계가 보존된다.
      * 다시 복용하면 쉰 기간에는 회차가 없다 ({@link MedicationSchedule#resume} - 날이 바뀐 뒤면 시각이 새 ID 로 바뀐다).
      */
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "medicationScheduleId",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     @Transactional(rollbackFor = {Exception.class})
-    public MedicationSchedule changeActive(Long medicationScheduleId, boolean active) {
-        MedicationSchedule schedule = medicationScheduleRepository.findById(medicationScheduleId)
-                .orElseThrow(MedicationScheduleNotFoundException::new);
+    public MedicationSchedule changeActive(Long memberId, Long medicationScheduleId, boolean active) {
+        MedicationSchedule schedule = findOwnedSchedule(memberId, medicationScheduleId);
         LocalDateTime now = LocalDateTime.now(clock);
         if (!active) {
             schedule.finish(now);
@@ -217,18 +185,9 @@ public class MedicationScheduleService {
         return schedule;
     }
 
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "medicationScheduleId",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     @Transactional(rollbackFor = {Exception.class})
-    public void deleteMedicationSchedule(Long medicationScheduleId) {
-        if (medicationScheduleId == null || medicationScheduleId <= 0) {
-            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
-        }
-
-        MedicationSchedule medicationSchedule = getMedicationSchedule(medicationScheduleId);
+    public void deleteMedicationSchedule(Long memberId, Long medicationScheduleId) {
+        MedicationSchedule medicationSchedule = findOwnedSchedule(memberId, medicationScheduleId);
 
         String imagePath = medicationSchedule.getImagePath();
 
@@ -243,6 +202,14 @@ public class MedicationScheduleService {
         medicationScheduleRepository.delete(medicationSchedule);
         // 약 사진(개인 건강 정보)도 지운다. 삭제가 커밋된 뒤에 (롤백되면 사진은 그대로)
         fileStorageService.deleteAfterCommit(imagePath);
+    }
+
+    /**
+     * 회원 범위 조회 - 없거나 남의 스케줄이면 SCHEDULE_NOT_FOUND (같은 404)
+     */
+    private MedicationSchedule findOwnedSchedule(Long memberId, Long medicationScheduleId) {
+        return medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(medicationScheduleId, memberId)
+                .orElseThrow(MedicationScheduleNotFoundException::new);
     }
 
     // ========== Private Validation Methods ==========
@@ -370,22 +337,26 @@ public class MedicationScheduleService {
     // ========== Image Management Methods ==========
 
     /**
-     * 복약 스케줄 이미지 조회
+     * 이 회원 스케줄의 사진 파일 이름 (없으면 null). 사진 조회와 '기존 약에서 가져오기' 원본 확인에 쓴다.
+     *
+     * @throws MedicationScheduleNotFoundException 없거나 다른 회원의 스케줄
      */
     @Transactional(readOnly = true)
-    public String getScheduleImagePath(Long scheduleId) {
-        MedicationSchedule schedule = getMedicationSchedule(scheduleId);
-        return schedule.getImagePath();
+    public String getScheduleImagePath(Long memberId, Long scheduleId) {
+        return findOwnedSchedule(memberId, scheduleId).getImagePath();
     }
 
     /**
-     * 복약 스케줄 사진 교체. 새 파일은 호출 전에 검증·저장돼 있어야 한다 (FileStorageService.save).
-     * 이전 사진 파일은 DB 변경이 커밋된 뒤에 지운다 - 실패하면 DB 는 이전 사진을 그대로 가리키고 파일도 남는다.
+     * 복약 스케줄 사진 교체. 순서: 소유권 확인 → 새 파일 검증·저장 → DB 갱신 → (커밋 후) 이전 파일 삭제.
+     * 남의 스케줄이면 파일을 만들지 않고 404, 새 파일이 거절되면 400 이고 DB·이전 파일은 그대로다.
+     * 저장 뒤 어느 단계가 실패해도(커밋 실패 포함) 새 파일만 지운다 - DB 는 이전 사진을 그대로 가리키고 그 파일도 남는다.
      * (예전에는 이전 파일을 먼저 지우고 새 파일을 저장해, 새 파일 검증·저장이 실패하면 DB 가 지워진 파일을 가리켰다)
      */
     @Transactional(rollbackFor = {Exception.class})
-    public MedicationSchedule updateScheduleImage(Long scheduleId, String imagePath) {
-        MedicationSchedule schedule = getMedicationSchedule(scheduleId);
+    public MedicationSchedule updateScheduleImage(Long memberId, Long scheduleId, MultipartFile image) {
+        MedicationSchedule schedule = findOwnedSchedule(memberId, scheduleId);
+        String imagePath = fileStorageService.save(image);
+        fileStorageService.deleteUnlessCommitted(imagePath);
         String oldImagePath = schedule.getImagePath();
         schedule.updateImagePath(imagePath);
         MedicationSchedule saved = medicationScheduleRepository.save(schedule);
@@ -399,8 +370,8 @@ public class MedicationScheduleService {
      * 복약 스케줄 사진 삭제. 파일은 DB 변경이 커밋된 뒤에 지운다.
      */
     @Transactional(rollbackFor = {Exception.class})
-    public MedicationSchedule removeScheduleImage(Long scheduleId) {
-        MedicationSchedule schedule = getMedicationSchedule(scheduleId);
+    public MedicationSchedule removeScheduleImage(Long memberId, Long scheduleId) {
+        MedicationSchedule schedule = findOwnedSchedule(memberId, scheduleId);
         String oldImagePath = schedule.getImagePath();
         schedule.removeImage();
         MedicationSchedule saved = medicationScheduleRepository.save(schedule);

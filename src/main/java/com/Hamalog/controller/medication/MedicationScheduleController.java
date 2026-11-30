@@ -12,7 +12,6 @@ import com.Hamalog.dto.medication.response.MedicationScheduleResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.annotation.CurrentMemberId;
-import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.FileStorageService;
 import com.Hamalog.service.medication.MedicationScheduleGroupService;
 import com.Hamalog.service.medication.MedicationScheduleService;
@@ -85,16 +84,12 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
     })
     @GetMapping("/{medication-schedule-id}")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-        paramName = "medication-schedule-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<MedicationScheduleResponse> getMedicationScheduleById(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("medication-schedule-id") Long medicationScheduleId
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @CurrentMemberId Long memberId
     ){
-        MedicationSchedule medicationSchedule = medicationScheduleService.getMedicationSchedule(medicationScheduleId);
+        MedicationSchedule medicationSchedule = medicationScheduleService.getMedicationSchedule(memberId, medicationScheduleId);
         return ResponseEntity.ok(toResponse(medicationSchedule));
     }
 
@@ -147,19 +142,16 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
     })
     @PutMapping("/{medication-schedule-id}")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-        paramName = "medication-schedule-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<MedicationScheduleResponse> updateMedicationSchedule(
             @Parameter(description = "수정할 복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("medication-schedule-id") Long medicationScheduleId,
 
             @Parameter(description = "복약 스케줄 수정 요청 데이터", required = true)
-            @RequestBody @Valid MedicationScheduleUpdateRequest medicationScheduleUpdateRequest
+            @RequestBody @Valid MedicationScheduleUpdateRequest medicationScheduleUpdateRequest,
+            @CurrentMemberId Long memberId
     ) {
-        MedicationSchedule updatedMedicationSchedule = medicationScheduleService.updateMedicationSchedule(medicationScheduleId, medicationScheduleUpdateRequest);
+        MedicationSchedule updatedMedicationSchedule = medicationScheduleService.updateMedicationSchedule(
+                memberId, medicationScheduleId, medicationScheduleUpdateRequest);
         return ResponseEntity.ok(toResponse(updatedMedicationSchedule));
     }
 
@@ -178,10 +170,10 @@ public class MedicationScheduleController {
     public ResponseEntity<MedicationScheduleResponse> changeActive(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("medication-schedule-id") Long medicationScheduleId,
-            @Valid @RequestBody MedicationScheduleActiveRequest request
+            @Valid @RequestBody MedicationScheduleActiveRequest request,
+            @CurrentMemberId Long memberId
     ) {
-        // 소유권 검증은 서비스 메서드의 @RequireResourceOwnership 에서 처리
-        MedicationSchedule schedule = medicationScheduleService.changeActive(medicationScheduleId, request.active());
+        MedicationSchedule schedule = medicationScheduleService.changeActive(memberId, medicationScheduleId, request.active());
         return ResponseEntity.ok(toResponse(schedule));
     }
 
@@ -213,16 +205,12 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
     })
     @DeleteMapping("/{medication-schedule-id}")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-        paramName = "medication-schedule-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<Void> deleteMedicationSchedule(
             @Parameter(description = "삭제할 복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("medication-schedule-id") Long medicationScheduleId
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @CurrentMemberId Long memberId
     ) {
-        medicationScheduleService.deleteMedicationSchedule(medicationScheduleId);
+        medicationScheduleService.deleteMedicationSchedule(memberId, medicationScheduleId);
         return ResponseEntity.noContent().build();
     }
 
@@ -261,19 +249,15 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "404", description = "이미지가 존재하지 않음", content = @Content)
     })
     @GetMapping("/{medication-schedule-id}/image")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-        paramName = "medication-schedule-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<byte[]> getScheduleImage(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("medication-schedule-id") Long medicationScheduleId,
             @Parameter(description = "사진 버전 (스케줄·회차 응답의 imageVersion) - 같으면 오래 캐시", example = "f18fa579-….png")
             @RequestParam(value = "v", required = false) String version,
-            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
+            @CurrentMemberId Long memberId
     ) {
-        String imagePath = medicationScheduleService.getScheduleImagePath(medicationScheduleId);
+        String imagePath = medicationScheduleService.getScheduleImagePath(memberId, medicationScheduleId);
 
         if (imagePath == null || imagePath.isBlank()) {
             return ResponseEntity.notFound().build();
@@ -309,28 +293,16 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
     })
     @PutMapping(value = "/{medication-schedule-id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-        paramName = "medication-schedule-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<MedicationScheduleResponse> updateScheduleImage(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("medication-schedule-id") Long medicationScheduleId,
             @Parameter(description = "새 이미지 파일 (최대 5MB)", required = true)
-            @RequestPart("image") @ValidImage(maxSize = 5 * 1024 * 1024) MultipartFile image
+            @RequestPart("image") @ValidImage(maxSize = 5 * 1024 * 1024) MultipartFile image,
+            @CurrentMemberId Long memberId
     ) {
-        // 순서: 새 파일 검증·저장 → DB 갱신 → (커밋 후) 이전 파일 삭제.
-        // 어느 단계가 실패해도 DB 는 이전 사진을 가리키고 그 파일은 남는다 (새 파일만 정리).
-        String newImagePath = fileStorageService.save(image);
-        try {
-            MedicationSchedule updatedSchedule =
-                    medicationScheduleService.updateScheduleImage(medicationScheduleId, newImagePath);
-            return ResponseEntity.ok(toResponse(updatedSchedule));
-        } catch (RuntimeException e) {
-            fileStorageService.delete(newImagePath);
-            throw e;
-        }
+        // 소유권 확인 → 새 파일 검증·저장 → DB 갱신 → (커밋 후) 이전 파일 삭제 (실패하면 새 파일만 정리, 서비스)
+        MedicationSchedule updatedSchedule = medicationScheduleService.updateScheduleImage(memberId, medicationScheduleId, image);
+        return ResponseEntity.ok(toResponse(updatedSchedule));
     }
 
     @Operation(summary = "복약 스케줄 이미지 삭제",
@@ -340,17 +312,13 @@ public class MedicationScheduleController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄이 존재하지 않음", content = @Content)
     })
     @DeleteMapping("/{medication-schedule-id}/image")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-        paramName = "medication-schedule-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<Void> deleteScheduleImage(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("medication-schedule-id") Long medicationScheduleId
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @CurrentMemberId Long memberId
     ) {
         // 파일은 DB 에서 사진을 뺀 변경이 커밋된 뒤에 지운다 (서비스)
-        medicationScheduleService.removeScheduleImage(medicationScheduleId);
+        medicationScheduleService.removeScheduleImage(memberId, medicationScheduleId);
         return ResponseEntity.noContent().build();
     }
 
@@ -377,13 +345,11 @@ public class MedicationScheduleController {
     }
 
     /**
-     * '기존 약에서 가져오기' 사진 복사 (G22). 내 스케줄만 허용하고, 원본에 사진이 없으면 사진 없이 만든다.
+     * '기존 약에서 가져오기' 사진 복사 (G22). 내 스케줄만 허용하고(없거나 남의 것 → 404 SCHEDULE_NOT_FOUND),
+     * 원본에 사진이 없으면 사진 없이 만든다.
      */
     private String copyImageFromOwnSchedule(Long sourceScheduleId, Long memberId) {
-        if (!medicationScheduleService.isOwnedByMember(sourceScheduleId, memberId)) {
-            throw new CustomException(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND); // 없거나 남의 것 → 404
-        }
-        String sourceImage = medicationScheduleService.getScheduleImagePath(sourceScheduleId);
+        String sourceImage = medicationScheduleService.getScheduleImagePath(memberId, sourceScheduleId);
         if (sourceImage == null || sourceImage.isBlank()) {
             return null;
         }

@@ -194,7 +194,7 @@ class ResourceOwnershipAspectTest {
 
         // then: 애스펙트가 감싸는 getMedicationSchedule() 을 다시 부르면 무한 재귀가 되므로 호출하면 안 된다
         verify(medicationScheduleService).isOwnerOfSchedule(123L, "testUser");
-        verify(medicationScheduleService, never()).getMedicationSchedule(anyLong());
+        verify(medicationScheduleService, never()).getMedicationSchedule(anyLong(), anyLong());
     }
 
     @Test

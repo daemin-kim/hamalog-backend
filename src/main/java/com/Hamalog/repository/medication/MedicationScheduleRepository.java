@@ -28,6 +28,12 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
     Optional<MedicationSchedule> findById(Long id);
 
     /**
+     * 회원의 스케줄 하나 (소유권 확인 겸 조회 - 쿼리 1번). 없거나 다른 회원의 스케줄이면 비어 있다 → 둘 다 SCHEDULE_NOT_FOUND.
+     */
+    @EntityGraph(attributePaths = {"member"})
+    Optional<MedicationSchedule> findByMedicationScheduleIdAndMember_MemberId(Long medicationScheduleId, Long memberId);
+
+    /**
      * 스케줄 행 잠금 읽기 (SELECT … FOR UPDATE). 복용 시각 추가·수정이 같은 스케줄에서 동시에 일어나도 시각 개수 상한·
      * 같은 시각 중복 확인이 차례로 되게 한다. 쓰기 트랜잭션 안에서만 부를 수 있다.
      */

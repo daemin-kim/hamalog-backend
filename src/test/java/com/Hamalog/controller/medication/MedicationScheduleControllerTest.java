@@ -270,7 +270,7 @@ class MedicationScheduleControllerTest {
         Long scheduleId = 1L;
         MedicationSchedule schedule = createTestMedicationSchedule(scheduleId);
 
-        when(medicationScheduleService.getMedicationSchedule(scheduleId)).thenReturn(schedule);
+        when(medicationScheduleService.getMedicationSchedule(1L, scheduleId)).thenReturn(schedule);
 
         // when & then
         mockMvc.perform(get("/medication-schedule/{medication-schedule-id}", scheduleId))
@@ -279,7 +279,7 @@ class MedicationScheduleControllerTest {
                 .andExpect(jsonPath("$.medicationScheduleId").value(scheduleId))
                 .andExpect(jsonPath("$.name").value("Test Medication"));
 
-        verify(medicationScheduleService).getMedicationSchedule(scheduleId);
+        verify(medicationScheduleService).getMedicationSchedule(1L, scheduleId);
     }
 
     @Test
@@ -335,24 +335,20 @@ class MedicationScheduleControllerTest {
     }
 
     @Test
-    @DisplayName("사진 교체: 새 파일을 먼저 저장하고 DB 갱신이 실패하면 새 파일만 지운다 (이전 사진 파일은 건드리지 않음)")
-    void updateScheduleImage_ServiceFails_KeepsOldFile() throws Exception {
+    @DisplayName("사진 교체: 회원 ID 와 사진을 서비스에 넘긴다 (소유권 확인 → 새 파일 저장 → DB 갱신은 서비스가, 컨트롤러는 파일을 만들지 않음)")
+    void updateScheduleImage_DelegatesToServiceWithMember() throws Exception {
         byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46};
         MockMultipartFile imageFile = new MockMultipartFile("image", "new.jpg", "image/jpeg", jpeg);
-        when(fileStorageService.save(any())).thenReturn("new-stored.jpg");
-        when(medicationScheduleService.updateScheduleImage(1L, "new-stored.jpg"))
-                .thenThrow(new org.springframework.orm.ObjectOptimisticLockingFailureException(MedicationSchedule.class, 1L));
+        MedicationSchedule updated = createTestMedicationSchedule(7L);
+        when(medicationScheduleService.updateScheduleImage(eq(1L), eq(7L), any())).thenReturn(updated);
 
-        mockMvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/medication-schedule/{id}/image", 1L)
+        mockMvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/medication-schedule/{id}/image", 7L)
                         .file(imageFile))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.medicationScheduleId").value(7L));
 
-        org.mockito.InOrder order = inOrder(fileStorageService, medicationScheduleService);
-        order.verify(fileStorageService).save(any());
-        order.verify(medicationScheduleService).updateScheduleImage(1L, "new-stored.jpg");
-        order.verify(fileStorageService).delete("new-stored.jpg");
-        verify(fileStorageService, never()).delete(org.mockito.ArgumentMatchers.argThat(name -> !"new-stored.jpg".equals(name)));
-        verify(medicationScheduleService, never()).getScheduleImagePath(any());
+        verify(medicationScheduleService).updateScheduleImage(eq(1L), eq(7L), any());
+        verifyNoInteractions(fileStorageService);
     }
 
     @Test
@@ -363,7 +359,7 @@ class MedicationScheduleControllerTest {
         MedicationScheduleUpdateRequest request = createTestUpdateRequest();
         MedicationSchedule updatedSchedule = createTestMedicationSchedule(scheduleId);
 
-        when(medicationScheduleService.updateMedicationSchedule(eq(scheduleId), any(MedicationScheduleUpdateRequest.class)))
+        when(medicationScheduleService.updateMedicationSchedule(eq(1L), eq(scheduleId), any(MedicationScheduleUpdateRequest.class)))
                 .thenReturn(updatedSchedule);
 
         // when & then
@@ -374,7 +370,7 @@ class MedicationScheduleControllerTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.medicationScheduleId").value(scheduleId));
 
-        verify(medicationScheduleService).updateMedicationSchedule(eq(scheduleId), any(MedicationScheduleUpdateRequest.class));
+        verify(medicationScheduleService).updateMedicationSchedule(eq(1L), eq(scheduleId), any(MedicationScheduleUpdateRequest.class));
     }
 
     @Test
@@ -382,13 +378,13 @@ class MedicationScheduleControllerTest {
     void deleteMedicationSchedule_ValidId_ShouldReturnNoContent() throws Exception {
         // given
         Long scheduleId = 1L;
-        doNothing().when(medicationScheduleService).deleteMedicationSchedule(scheduleId);
+        doNothing().when(medicationScheduleService).deleteMedicationSchedule(1L, scheduleId);
 
         // when & then
         mockMvc.perform(delete("/medication-schedule/{medication-schedule-id}", scheduleId))
                 .andExpect(status().isNoContent());
 
-        verify(medicationScheduleService).deleteMedicationSchedule(scheduleId);
+        verify(medicationScheduleService).deleteMedicationSchedule(1L, scheduleId);
     }
 
     @Test
@@ -396,14 +392,14 @@ class MedicationScheduleControllerTest {
     void getMedicationSchedule_ServiceException_ShouldReturnError() throws Exception {
         // given
         Long scheduleId = 1L;
-        when(medicationScheduleService.getMedicationSchedule(scheduleId))
+        when(medicationScheduleService.getMedicationSchedule(1L, scheduleId))
                 .thenThrow(new RuntimeException("Schedule not found"));
 
         // when & then
         mockMvc.perform(get("/medication-schedule/{medication-schedule-id}", scheduleId))
                 .andExpect(status().isInternalServerError());
 
-        verify(medicationScheduleService).getMedicationSchedule(scheduleId);
+        verify(medicationScheduleService).getMedicationSchedule(1L, scheduleId);
     }
 
     @Test

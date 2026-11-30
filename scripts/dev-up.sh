@@ -5,6 +5,18 @@
 #   HAMALOG_LOCAL_DB=h2 scripts/dev-up.sh  → 예전처럼 H2 인메모리 (재시작하면 데이터 초기화)
 #   scripts/dev-db-reset.sh                → 로컬 MySQL 데이터를 지우고 처음부터
 # 사용: scripts/dev-up.sh   (Ctrl+C 로 종료)
+#
+# QA: 서버 시각 옮기기 (local 프로필 전용 /dev/clock, 로그인 필요 — docs/shared/API-specification.md 의 '로컬 개발 전용')
+#   업무 시각(오늘·04:00 논리적 날짜·기록 시각·탈퇴 예정일)만 옮겨지고 JWT·세션·잠금은 실제 시각이라 로그인은 그대로다.
+#   서버를 다시 띄우면 실제 시각으로 돌아간다. 같은 서버를 쓰는 모든 기기에 적용된다.
+#   TOKEN=$(curl -s -X POST localhost:8080/auth/login -H 'Content-Type: application/json' \
+#     -d '{"loginId":"demo@hamalog.local","password":"HamalogDemo1!"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+#   curl -s localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"                       # 지금 앱 시각·논리적 날짜
+#   curl -s -X PUT localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+#     -H 'Content-Type: application/json' -d '{"at":"2026-12-01T03:59:30"}'                  # 그 시각으로 (계속 흐름)
+#   curl -s -X PUT localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+#     -H 'Content-Type: application/json' -d '{"offsetSeconds":86400}'                       # 하루 뒤 ({"fixed":true} 를 더하면 멈춤)
+#   curl -s -X DELETE localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"             # 실제 시각으로
 set -euo pipefail
 cd "$(dirname "$0")/.."
 redis-cli -n 5 ping >/dev/null 2>&1 || { echo "Redis(localhost:6379) 가 필요합니다: brew services start redis"; exit 1; }
@@ -47,4 +59,5 @@ done
 python3 scripts/seed-local.py
 echo "DB: $DB_MODE (프로필 $PROFILES)"
 echo "API: http://localhost:8080  Swagger: http://localhost:8080/swagger-ui/index.html"
+echo "서버 시각 옮기기(QA): GET/PUT/DELETE /dev/clock - 사용법은 이 스크립트 맨 위 주석"
 wait $PID

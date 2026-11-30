@@ -32,6 +32,7 @@ Hamalog/
 │   ├── main/
 │   │   ├── java/com/Hamalog/
 │   │   │   ├── HamalogApplication.java      # 애플리케이션 진입점
+│   │   │   ├── common/time/                 # 업무 시각 (AppClock, 로컬 개발용 ShiftableClock)
 │   │   │   ├── config/                      # 설정 클래스
 │   │   │   ├── controller/                  # REST 컨트롤러
 │   │   │   ├── domain/                      # 엔티티 및 도메인 모델
@@ -330,6 +331,7 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `AlertProperties.java` | 알림 프로퍼티 **(신규)** |
 | `AsyncConfig.java` | 비동기 처리 설정 |
 | `SchedulingConfig.java` | 스케줄링 설정 |
+| `ClockConfig.java` | 업무 시각 Clock 빈 (시스템 시계, `local` 프로필은 옮길 수 있는 `ShiftableClock` + `/dev/clock`). 엔티티용 `common/time/AppClock` 연결. 인프라 시각(JWT·토큰 만료·잠금)은 실제 시각 — 코딩 컨벤션 2.5 |
 
 ---
 

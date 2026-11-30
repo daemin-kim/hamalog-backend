@@ -277,6 +277,20 @@ public class MedicationScheduleController {
   (QA·서버 요청 로그로 옛 경로 호출이 없는 것을 확인하고) 지운다. 지운 경로는 404, 이전 표에는 완료 날짜를 적는다
   (예: 회원 ID 경로 별칭 — 2026-11 추가, 2026-11-30 삭제). 요청 DTO 에서 뺀 필드는 보내도 Jackson 이 무시한다.
 
+### 2.5 현재 시각 읽기 (업무 시각 vs 인프라 시각)
+
+| 구분 | 무엇 | 어떻게 |
+|------|------|--------|
+| **업무 시각** | 오늘·04:00 논리적 날짜, 회차 상태, 기록·등록·동의·탈퇴 접수 시각, 탈퇴 예정일, 미션·코인, 리포트·통계 기간, 내보내기 생성 시각, 엔티티 `createdAt`·`updatedAt` | 서비스·컨트롤러는 `Clock` 주입 → `LocalDateTime.now(clock)`. 엔티티(`@PrePersist`·생성 기본값)는 `AppClock.now()`/`today()`. 호출하는 쪽이 이미 `now` 를 알면 인자로 넘긴다 (`schedule.finish(now)`) |
+| **인프라 시각** | JWT iat/exp, refresh token·세션 만료, CSRF·복구 토큰 TTL, 토큰 차단 목록·종료 세션 TTL, 로그인 잠금·요청 제한, 로그인 기록 보관, 요청 로그·에러 응답 `timestamp`, 알림 제한 | 실제 시각 그대로 (`System.currentTimeMillis()`, `Instant.now()` 등). 앱 `Clock` 빈을 쓰지 않는다 |
+
+- 앱 `Clock` 은 `ClockConfig` 하나 (시간대 `hamalog.time-zone`). 테스트는 `TestClockConfig`(고정) 를 `@Import` 하고, 엔티티의 `AppClock` 도
+  테스트마다 그 컨텍스트의 Clock 으로 맞춰진다 (`AppClockTestExecutionListener`). 단위 테스트는 `@Spy Clock clock = Clock.fixed(...)`.
+- `local` 프로필의 Clock 은 옮길 수 있다 (`/dev/clock`, API 명세 '로컬 개발 전용'). 업무 시각만 옮겨지므로 인프라 시각에 앱 Clock 을 쓰면
+  QA 가 시계를 옮길 때 토큰·잠금이 같이 만료된다 — 인프라는 실제 시각을 쓴다.
+- `BusinessClockRulesTest`(ArchUnit) 가 domain·service·controller·dto 에서 Clock 없이 현재 시각을 읽으면 실패한다.
+  인프라 클래스는 그 테스트의 허용 목록에 이유와 함께 올린다 (새 업무 코드는 올리지 않는다).
+
 ---
 
 ## 3. 에러 처리

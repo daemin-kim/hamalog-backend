@@ -2144,6 +2144,89 @@ formData.append('image', imageFile); // 선택
 
 ---
 
+<a id="dev-clock"></a>
+**⚠️ 로컬 개발 전용 — 서버 시각 옮기기 (`/dev/clock`)**
+
+> **앱 API 가 아닙니다.** `local` 프로필(`scripts/dev-up.sh`, `local,local-mysql` 포함)로 띄운 서버에만 있고,
+> 운영·dev·테스트 서버에는 없습니다 (로그인해도 `404 RESOURCE_NOT_FOUND`). OpenAPI(Swagger·`docs/openapi.json`)에도 나오지 않습니다.
+> 앱 코드에서 부르지 마세요 — QA 가 날짜 경계를 확인할 때 curl 로만 씁니다.
+
+04:00 논리적 하루 경계, 자정, 화면을 열어 둔 채 날짜 넘김, 7일 소급 기록 한도, 등록 전 회차, 연속 기록, 미션 하루 한도,
+리포트 기간, 탈퇴 예정일 같은 **업무 시각**을 실제 시각을 기다리지 않고 확인할 수 있게 서버의 앱 시계를 옮깁니다.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 지금 앱 시각 | `/dev/clock` | `GET` | |
+| 앱 시계 옮기기 | `/dev/clock` | `PUT` | `offsetSeconds` 또는 `at` 중 하나. 옮긴 뒤에도 흐름 (`fixed: true` 면 멈춤) |
+| 실제 시각으로 | `/dev/clock` | `DELETE` | 200 + 현재 상태 |
+
+- **로그인한 회원이면 누구나** 쓸 수 있습니다 (`Authorization: Bearer`, 없으면 401 — 같은 망의 다른 기기가 마음대로 못 바꾸게).
+- 서버 **전체**의 시계가 바뀝니다 (같은 로컬 서버를 쓰는 모든 기기·계정). 바꿀 때마다 서버 로그에 `WARN [DEV_CLOCK]` 이 남습니다.
+- 메모리에만 있어 **서버를 다시 띄우면 실제 시각**으로 돌아갑니다. 끝나면 `DELETE` 로 되돌려 두세요.
+- **옮겨지는 것 (업무 시각)**: 오늘·논리적 날짜(04:00 기준), 회차 상태(UPCOMING/DUE/MISSED), 기록·등록·동의·탈퇴 접수 시각,
+  탈퇴 예정일 비교, 미션·코인, 리포트·통계 기간, 내보내기 생성 시각, 저장 때 찍는 `createdAt`·`updatedAt`, 생년월일 `@Past` 검증.
+- **옮겨지지 않는 것 (인프라, 실제 시각)**: JWT 발급·만료, refresh token·세션 만료, CSRF·복구 토큰 만료, 로그인 잠금·요청 제한,
+  토큰 차단 목록, 로그인 기록(보관 기간), 요청 로그·에러 응답의 `timestamp`. → 시계를 하루 옮겨도 로그인이 풀리지 않습니다.
+- 매일 도는 작업(03:00 탈퇴 회원 삭제 등)은 **실제 시각에** 돌고, 돌 때 '예정일이 지났는지'만 앱 시각으로 봅니다.
+- 앱이 이미 받은 응답·들고 있는 날짜는 바뀌지 않습니다. 옮긴 뒤 앱에서 다시 조회하세요.
+
+**`PUT /dev/clock` 요청**
+
+| **필드** | **타입** | **설명** |
+| --- | --- | --- |
+| `offsetSeconds` | number | 실제 시각에서 옮길 초 (음수 = 과거, 최대 ±10년). 예: `86400` = 하루 뒤 |
+| `at` | string | 옮길 벽시계 시각 (서비스 시간대 Asia/Seoul, `yyyy-MM-ddTHH:mm:ss`, 2000~2100년) |
+| `fixed` | boolean | 선택. `true` 면 그 시각에서 **멈춤** (기본 `false`: 옮긴 시각부터 계속 흐름) |
+
+`offsetSeconds` 와 `at` 을 둘 다 보내거나 둘 다 빼면 `400 INVALID_INPUT`.
+
+**응답 (`GET`·`PUT`·`DELETE` 공통)**
+
+```json
+{
+  "now": "2026-12-01T03:59:30",
+  "logicalDate": "2026-11-30",
+  "offsetSeconds": 86400,
+  "fixed": false
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `now` | 앱(업무) 기준 현재 시각 (초 단위) |
+| `logicalDate` | `now` 의 논리적 날짜 (04:00 전이면 전날) |
+| `offsetSeconds` | 실제 시각과의 차이 (초, `0` = 실제 시각). 멈춘 시계는 시간이 지날수록 줄어듦 |
+| `fixed` | 멈춘 시계인지 |
+
+**curl 예시 (QA)**
+
+```bash
+# 로그인 (scripts/seed-local.py 의 데모 계정)
+TOKEN=$(curl -s -X POST http://localhost:8080/auth/login -H 'Content-Type: application/json' \
+  -d '{"loginId":"demo@hamalog.local","password":"HamalogDemo1!"}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+
+# 지금 앱 시각
+curl -s http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"
+
+# 04:00 경계: 03:59:30 으로 옮김 → 30초 뒤 논리적 날짜가 바뀜 (홈을 열어 둔 채 확인)
+curl -s -X PUT http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"at":"2026-12-01T03:59:30"}'
+
+# 자정 직전에서 멈춤
+curl -s -X PUT http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"at":"2026-11-30T23:59:59","fixed":true}'
+
+# 8일 뒤 (7일 소급 한도 밖이 된 회차 확인)
+curl -s -X PUT http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"offsetSeconds":691200}'
+
+# 실제 시각으로 되돌리기
+curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
 **에러 코드 목록**
 
 **인증 관련**

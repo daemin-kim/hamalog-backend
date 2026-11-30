@@ -967,6 +967,7 @@ formData.append('image', imageFile); // 선택
 | `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
 | `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |
 | `plannedAt` | 예정 일시 (04:00 이전 시각은 다음 날짜) |
+| `imageVersion` | 약 사진 버전 (스케줄 응답의 `imageVersion` 과 같은 값, 사진을 바꿀 때마다 달라짐) — 홈·복약 모달 이미지 캐시 키. 사진 없으면 `null` |
 | `beforeRegistration` | 등록하기 전에 예정됐던 회차인지 (D44, **기록 여부와 무관**). `true` 이고 기록이 없으면 `status` 는 `BEFORE_REGISTRATION` - 기록을 지우면(취소) 이 상태로 돌아가므로, 앱이 낙관적 갱신할 때 MISSED 대신 이 값을 쓴다 |
 | `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
 | `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지). 위 포함 대상 회차의 복용 기록만 센다 (기간 밖 기록 등은 빠짐) → 항상 `takenCount ≤ totalCount` |

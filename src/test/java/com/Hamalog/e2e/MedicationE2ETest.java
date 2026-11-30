@@ -150,6 +150,15 @@ class MedicationE2ETest extends BaseE2ETest {
             mockMvc.perform(get("/medication-schedule/{id}/image", copyId).header("Authorization", bearerToken()))
                 .andExpect(status().isOk());
 
+            // 회차 응답에도 같은 사진 버전 (홈·복약 모달 이미지 캐시 키)
+            mockMvc.perform(post("/medication-schedule/{id}/times", srcId).header("Authorization", bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"takeTime\":\"20:00\"}"))
+                .andExpect(status().isCreated());
+            mockMvc.perform(get("/medication-doses").param("date", TestClockConfig.NOW.toLocalDate().toString())
+                    .header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[2].doses[0].imageVersion").value(srcVersion));
+
             // 다른 회원은 남의 스케줄 사진을 복사할 수 없다
             String otherLoginId = "other" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
             createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");

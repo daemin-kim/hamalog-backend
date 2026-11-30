@@ -33,13 +33,16 @@ public interface MedicationScheduleRepository extends JpaRepository<MedicationSc
     @EntityGraph(attributePaths = {"member"})
     Optional<MedicationSchedule> findByMedicationScheduleIdAndMember_MemberId(Long medicationScheduleId, Long memberId);
 
+    /** 회원의 스케줄이 있는지 (없거나 남의 것이면 false → SCHEDULE_NOT_FOUND) */
+    boolean existsByMedicationScheduleIdAndMember_MemberId(Long medicationScheduleId, Long memberId);
+
     /**
      * 스케줄 행 잠금 읽기 (SELECT … FOR UPDATE). 복용 시각 추가·수정이 같은 스케줄에서 동시에 일어나도 시각 개수 상한·
      * 같은 시각 중복 확인이 차례로 되게 한다. 쓰기 트랜잭션 안에서만 부를 수 있다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT ms FROM MedicationSchedule ms WHERE ms.medicationScheduleId = :id")
-    Optional<MedicationSchedule> findByIdForUpdate(@Param("id") Long id);
+    @Query("SELECT ms FROM MedicationSchedule ms WHERE ms.medicationScheduleId = :id AND ms.member.memberId = :memberId")
+    Optional<MedicationSchedule> findByIdAndMemberIdForUpdate(@Param("id") Long id, @Param("memberId") Long memberId);
 
     // 회원당 스케줄 수 (등록 상한)
     long countByMember_MemberId(Long memberId);

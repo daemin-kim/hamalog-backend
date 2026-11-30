@@ -4,10 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.medication.request.MedicationTimeCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationTimeUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationTimeResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.annotation.CurrentMemberId;
-import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.MedicationTimeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -42,16 +39,12 @@ public class MedicationTimeController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @GetMapping(ApiVersion.MEDICATION_SCHEDULE + "/{schedule-id}/times")
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "schedule-id",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<List<MedicationTimeResponse>> getMedicationTimes(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("schedule-id") Long scheduleId
+            @PathVariable("schedule-id") Long scheduleId,
+            @CurrentMemberId Long memberId
     ) {
-        List<MedicationTimeResponse> times = medicationTimeService.getMedicationTimes(scheduleId);
+        List<MedicationTimeResponse> times = medicationTimeService.getMedicationTimes(memberId, scheduleId);
         return ResponseEntity.ok(times);
     }
 
@@ -67,17 +60,13 @@ public class MedicationTimeController {
             @ApiResponse(responseCode = "404", description = "복약 스케줄을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @PostMapping(ApiVersion.MEDICATION_SCHEDULE + "/{schedule-id}/times")
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "schedule-id",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<MedicationTimeResponse> createMedicationTime(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("schedule-id") Long scheduleId,
-            @Valid @RequestBody MedicationTimeCreateRequest request
+            @Valid @RequestBody MedicationTimeCreateRequest request,
+            @CurrentMemberId Long memberId
     ) {
-        MedicationTimeResponse response = medicationTimeService.createMedicationTime(scheduleId, request);
+        MedicationTimeResponse response = medicationTimeService.createMedicationTime(memberId, scheduleId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -101,8 +90,7 @@ public class MedicationTimeController {
             @Valid @RequestBody MedicationTimeUpdateRequest request,
             @CurrentMemberId Long memberId
     ) {
-        validateTimeOwnership(timeId, memberId);
-        MedicationTimeResponse response = medicationTimeService.updateMedicationTime(timeId, request);
+        MedicationTimeResponse response = medicationTimeService.updateMedicationTime(memberId, timeId, request);
         return ResponseEntity.ok(response);
     }
 
@@ -119,14 +107,7 @@ public class MedicationTimeController {
             @PathVariable("time-id") Long timeId,
             @CurrentMemberId Long memberId
     ) {
-        validateTimeOwnership(timeId, memberId);
-        medicationTimeService.deleteMedicationTime(timeId);
+        medicationTimeService.deleteMedicationTime(memberId, timeId);
         return ResponseEntity.noContent().build();
-    }
-
-    private void validateTimeOwnership(Long timeId, Long memberId) {
-        if (!medicationTimeService.isOwnedByMember(timeId, memberId)) {
-            throw new CustomException(ErrorCode.MEDICATION_TIME_NOT_FOUND); // 없거나 남의 것 → 404
-        }
     }
 }

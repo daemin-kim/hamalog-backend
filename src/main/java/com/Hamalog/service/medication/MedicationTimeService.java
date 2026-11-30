@@ -43,12 +43,12 @@ public class MedicationTimeService {
     static final int MAX_ACTIVE_TIMES_PER_SCHEDULE = 20;
 
     /**
-     * 스케줄별 알림 시간 목록 조회
+     * 회원 스케줄의 알림 시간 목록 조회 (없거나 남의 스케줄이면 SCHEDULE_NOT_FOUND)
      */
-    public List<MedicationTimeResponse> getMedicationTimes(Long scheduleId) {
+    public List<MedicationTimeResponse> getMedicationTimes(Long memberId, Long scheduleId) {
         log.info("복약 알림 시간 목록 조회 - scheduleId: {}", scheduleId);
 
-        if (!medicationScheduleRepository.existsById(scheduleId)) {
+        if (!medicationScheduleRepository.existsByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)) {
             throw new MedicationScheduleNotFoundException();
         }
 
@@ -62,12 +62,12 @@ public class MedicationTimeService {
     }
 
     /**
-     * 알림 시간 단건 조회
+     * 회원의 알림 시간 단건 조회 (없거나·삭제됐거나·남의 시각이면 TIME_NOT_FOUND)
      */
-    public MedicationTimeResponse getMedicationTime(Long timeId) {
+    public MedicationTimeResponse getMedicationTime(Long memberId, Long timeId) {
         log.info("복약 알림 시간 조회 - timeId: {}", timeId);
 
-        MedicationTime time = findActiveTime(timeId);
+        MedicationTime time = findActiveTime(memberId, timeId);
 
         return MedicationTimeResponse.from(time);
     }
@@ -86,11 +86,11 @@ public class MedicationTimeService {
      *                                               TOO_MANY_MEDICATION_TIMES(400) 시각 {@value #MAX_ACTIVE_TIMES_PER_SCHEDULE}개 초과
      */
     @Transactional(rollbackFor = {Exception.class})
-    public MedicationTimeResponse createMedicationTime(Long scheduleId, MedicationTimeCreateRequest request) {
+    public MedicationTimeResponse createMedicationTime(Long memberId, Long scheduleId, MedicationTimeCreateRequest request) {
         log.info("복약 알림 시간 생성 - scheduleId: {}, time: {}", scheduleId, request.takeTime());
 
-        // 같은 스케줄의 시각 추가·수정을 차례로 (개수 상한·중복 확인이 동시 요청에도 맞게)
-        MedicationSchedule schedule = medicationScheduleRepository.findByIdForUpdate(scheduleId)
+        // 같은 스케줄의 시각 추가·수정을 차례로 (개수 상한·중복 확인이 동시 요청에도 맞게). 없거나 남의 스케줄이면 404
+        MedicationSchedule schedule = medicationScheduleRepository.findByIdAndMemberIdForUpdate(scheduleId, memberId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
         validateTakeTime(schedule, request.takeTime(), null);
 
@@ -118,15 +118,15 @@ public class MedicationTimeService {
      * @throws com.Hamalog.exception.CustomException DUPLICATE_MEDICATION_TIME(409) 바꿀 시각이 이미 다른 시각으로 있음
      */
     @Transactional(rollbackFor = {Exception.class})
-    public MedicationTimeResponse updateMedicationTime(Long timeId, MedicationTimeUpdateRequest request) {
+    public MedicationTimeResponse updateMedicationTime(Long memberId, Long timeId, MedicationTimeUpdateRequest request) {
         log.info("복약 알림 시간 수정 - timeId: {}, newTime: {}", timeId, request.takeTime());
 
-        MedicationTime oldTime = findActiveTime(timeId);
+        MedicationTime oldTime = findActiveTime(memberId, timeId);
         if (oldTime.getTakeTime().equals(request.takeTime())) {
             return MedicationTimeResponse.from(oldTime);
         }
         MedicationSchedule schedule = medicationScheduleRepository
-                .findByIdForUpdate(oldTime.getMedicationSchedule().getMedicationScheduleId())
+                .findByIdAndMemberIdForUpdate(oldTime.getMedicationSchedule().getMedicationScheduleId(), memberId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
         validateTakeTime(schedule, request.takeTime(), oldTime);
 
@@ -155,10 +155,10 @@ public class MedicationTimeService {
      * 삭제한 논리일 전 회차·기록·통계는 그대로, 삭제한 날은 기록이 있는 회차만 남는다 ({@link #retire}).
      */
     @Transactional(rollbackFor = {Exception.class})
-    public void deleteMedicationTime(Long timeId) {
+    public void deleteMedicationTime(Long memberId, Long timeId) {
         log.info("복약 알림 시간 삭제 - timeId: {}", timeId);
 
-        MedicationTime time = findActiveTime(timeId);
+        MedicationTime time = findActiveTime(memberId, timeId);
         LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
         if (!eraseOnRegistrationDay(time.getMedicationSchedule(), time, today)) {
             retire(time, today);
@@ -205,19 +205,12 @@ public class MedicationTimeService {
     }
 
     /**
-     * 삭제되지 않은 알림 시간 조회 (삭제된 시간은 404)
+     * 회원의 삭제되지 않은 알림 시간 조회 - 없거나·삭제됐거나·남의 시각이면 모두 TIME_NOT_FOUND (쿼리 1번)
      */
-    private MedicationTime findActiveTime(Long timeId) {
-        return medicationTimeRepository.findByIdWithScheduleAndMember(timeId)
+    private MedicationTime findActiveTime(Long memberId, Long timeId) {
+        return medicationTimeRepository.findByIdAndMemberIdWithSchedule(timeId, memberId)
                 .filter(time -> !time.isDeleted())
                 .orElseThrow(MedicationTimeNotFoundException::new);
-    }
-
-    /**
-     * 알림 시간이 특정 회원의 것인지 확인
-     */
-    public boolean isOwnedByMember(Long timeId, Long memberId) {
-        return medicationTimeRepository.existsByIdAndMemberId(timeId, memberId);
     }
 
     /**

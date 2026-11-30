@@ -651,7 +651,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 등록 | `/medication-schedule` | `POST` | multipart/form-data, 이미지 최대 5MB |
 | 수정 | `/medication-schedule/{id}` | `PUT` | - |
 | 삭제 | `/medication-schedule/{id}` | `DELETE` | 204 No Content |
-| 이미지 조회 | `/medication-schedule/{id}/image` | `GET` | 없으면 404 |
+| 이미지 조회 | `/medication-schedule/{id}/image?v={imageVersion}` | `GET` | 없으면 404. `v` 가 현재 사진 버전(스케줄·회차 응답의 `imageVersion`)과 같으면 `Cache-Control: private, max-age=31536000, immutable`(사진을 바꾸면 버전·주소가 바뀜), 없거나 다르면 `private, no-cache` + `ETag` — `If-None-Match` 가 같으면 304 |
 | 이미지 수정 | `/medication-schedule/{id}/image` | `PUT` | 이미지 교체 |
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
 | 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 (삭제한 시각 제외) |

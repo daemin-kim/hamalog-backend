@@ -33,6 +33,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -250,10 +251,13 @@ public class MedicationScheduleController {
     // ========== Image Management APIs ==========
 
     @Operation(summary = "복약 스케줄 이미지 조회",
-            description = "복약 스케줄에 첨부된 이미지를 조회합니다.")
+            description = "복약 스케줄에 첨부된 이미지를 조회합니다. `?v={imageVersion}` 이 현재 사진 버전과 같으면 "
+                    + "`Cache-Control: private, max-age=31536000, immutable` 로 오래 캐시하고(사진을 바꾸면 버전이 달라져 주소가 바뀜), "
+                    + "없거나 다르면 `private, no-cache` + ETag 로 매번 확인한다(`If-None-Match` 가 같으면 304).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "이미지 조회 성공",
                     content = @Content(mediaType = "image/*")),
+            @ApiResponse(responseCode = "304", description = "If-None-Match 가 현재 사진 버전과 같음", content = @Content),
             @ApiResponse(responseCode = "404", description = "이미지가 존재하지 않음", content = @Content)
     })
     @GetMapping("/{medication-schedule-id}/image")
@@ -264,7 +268,10 @@ public class MedicationScheduleController {
     )
     public ResponseEntity<byte[]> getScheduleImage(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("medication-schedule-id") Long medicationScheduleId
+            @PathVariable("medication-schedule-id") Long medicationScheduleId,
+            @Parameter(description = "사진 버전 (스케줄·회차 응답의 imageVersion) - 같으면 오래 캐시", example = "f18fa579-….png")
+            @RequestParam(value = "v", required = false) String version,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch
     ) {
         String imagePath = medicationScheduleService.getScheduleImagePath(medicationScheduleId);
 
@@ -272,10 +279,22 @@ public class MedicationScheduleController {
             return ResponseEntity.notFound().build();
         }
 
+        // 버전을 맞춰 부른 주소는 내용이 바뀌지 않으므로 기기(비공개) 캐시에 오래 둔다 - 웹에서 시간대 접기·탭 이동마다
+        // 사진을 다시 받던 것 (QA R4-011, 예전에는 Spring Security 기본 no-store). 건강 정보라 공유 캐시는 막는다(private).
+        String etag = "\"" + imagePath + "\"";
+        CacheControl cacheControl = imagePath.equals(version)
+                ? CacheControl.maxAge(365, java.util.concurrent.TimeUnit.DAYS).cachePrivate().immutable()
+                : CacheControl.noCache().cachePrivate();
+        if (etag.equals(ifNoneMatch)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(cacheControl).build();
+        }
+
         byte[] imageData = fileStorageService.getFile(imagePath);
         String contentType = fileStorageService.getContentType(imagePath);
 
         return ResponseEntity.ok()
+                .eTag(etag)
+                .cacheControl(cacheControl)
                 .contentType(MediaType.parseMediaType(contentType))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + imagePath + "\"")
                 .body(imageData);

@@ -715,6 +715,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 > - `hospitalName`, `prescriptionDate` 는 **선택값**입니다 (영양제·자가 복용 약). 처방일이 있으면 `startOfAd` 는 그 이후여야 합니다.
 > - 회원은 토큰으로 정합니다. `data` 에 `memberId` 필드는 없습니다 (옛 앱처럼 보내도 모르는 필드라 무시).
 > - `prescriptionDays` 1~365일 (넘으면 `400 INVALID_INPUT` + `violations.prescriptionDays`), `perDay` 1~10.
+> - 회원당 스케줄 **200개**까지 (복용을 끝낸 약 포함). 넘으면 `400 TOO_MANY_MEDICATION_SCHEDULES` (예전에는 무제한).
 > - `startOfAd` 는 오늘(04:00 기준) **1년 전 ~ 1년 뒤** (넘으면 `400 INVALID_START_DATE`). 수정(`PUT`)은 시작일을 **바꿀 때만** 이 범위를 본다 — 오래 먹어 온 약의 이름·메모는 그대로 고칠 수 있다.
 
 ```jsx
@@ -2074,7 +2075,7 @@ formData.append('image', imageFile); // 선택
 | 요청 | `Content-Disposition` |
 | --- | --- |
 | `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul 04:00 기준 — 새벽 1시면 전날) |
-| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 끝 = 오늘(04:00 기준), 시작 = 그 3개월 전.) |
+| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 끝 = 오늘(04:00 기준), 시작 = 그 3개월 전. 기간은 양 끝 포함 **최대 366일** — 넘거나 시작 > 끝이면 `400 INVALID_QUERY_RANGE`, 예전에는 무제한) |
 
 - 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
 
@@ -2345,6 +2346,7 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
 | `DUPLICATE_MEDICATION_TIME` | 이미 같은 복용 시각이 있어요. (복용 중인 다른 시각과 같은 시각으로 추가·수정) | 409 |
 | `TOO_MANY_MEDICATION_TIMES` | 약 하나에 복용 시각은 20개까지 둘 수 있어요. | 400 |
+| `TOO_MANY_MEDICATION_SCHEDULES` | 약은 200개까지 등록할 수 있어요. (복용을 끝낸 약 포함) | 400 |
 | `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
 | `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
 | `INVALID_START_DATE` | 복용 시작일은 오늘 기준 1년 전부터 1년 뒤까지 정할 수 있어요. (스케줄 등록, 수정에서 시작일을 바꿀 때) | 400 |
@@ -2374,7 +2376,7 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats` 366일, `/mood-diary/calendar` 월·연도 범위) | 400 |
+| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats`·`/export/medication-records` 366일, `/mood-diary/calendar` 월·연도 범위) | 400 |
 | `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**

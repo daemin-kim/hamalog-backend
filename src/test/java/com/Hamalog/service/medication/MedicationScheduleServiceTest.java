@@ -173,6 +173,18 @@ class MedicationScheduleServiceTest {
     }
 
     @Test
+    @DisplayName("등록: 회원의 스케줄이 이미 200개면 400 TOO_MANY_MEDICATION_SCHEDULES (복용을 끝낸 약 포함)")
+    void createMedicationSchedule_TooMany() {
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
+        when(medicationScheduleRepository.countByMember_MemberId(1L)).thenReturn(200L);
+
+        assertThatThrownBy(() -> medicationScheduleService.createMedicationSchedule(1L, createRequest, null))
+                .isInstanceOf(InvalidInputException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.TOO_MANY_MEDICATION_SCHEDULES);
+        verify(medicationScheduleRepository, never()).save(any(MedicationSchedule.class));
+    }
+
+    @Test
     @DisplayName("등록: 인자로 받은 회원(토큰)의 스케줄로 만든다 (요청 본문에는 회원 ID 가 없다)")
     void createMedicationSchedule_UsesGivenMember() {
         // given

@@ -123,4 +123,26 @@ class QueryRangeE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.pageSize").value(100));
         }
     }
+
+    @Nested
+    @DisplayName("진료용 CSV GET /export/medication-records")
+    class MedicationCsv {
+
+        private ResultActions csv(LocalDate from, LocalDate to) throws Exception {
+            return mockMvc.perform(get("/export/medication-records")
+                    .param("startDate", from.toString())
+                    .param("endDate", to.toString())
+                    .header("Authorization", bearerToken()));
+        }
+
+        @Test
+        @DisplayName("기간 367일·100년은 400 INVALID_QUERY_RANGE (예전엔 무제한), 366일은 200")
+        void rangeIsBounded() throws Exception {
+            csv(LocalDate.of(1926, 1, 1), END)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_QUERY_RANGE"));
+            csv(END.minusDays(366), END).andExpect(status().isBadRequest());
+            csv(END.minusDays(365), END).andExpect(status().isOk());
+        }
+    }
 }

@@ -28,6 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("E2E: 입력 한도 (한글 최대 길이 저장 · 초과 400)")
 class InputLimitE2ETest extends RecordE2ESupport {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.Hamalog.repository.medication.MedicationScheduleRepository medicationScheduleRepository;
+
     @Nested
     @DisplayName("마음 일기")
     class MoodDiary {
@@ -206,6 +209,32 @@ class InputLimitE2ETest extends RecordE2ESupport {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(json(Map.of("name", "혈압약", "startOfAd", startOfAd.toString(),
                             "prescriptionDays", days, "perDay", 1, "alarmType", "SOUND")));
+        }
+    }
+
+    @Nested
+    @DisplayName("스케줄 수 상한 (회원당 200개)")
+    class ScheduleCount {
+
+        @Test
+        @DisplayName("이미 200개(복용을 끝낸 약 포함)면 201번째 등록은 400 TOO_MANY_MEDICATION_SCHEDULES (예전엔 무제한)")
+        void rejectsTwoHundredFirst() throws Exception {
+            loginAsTestMember();
+            java.util.List<com.Hamalog.domain.medication.MedicationSchedule> existing = new java.util.ArrayList<>();
+            for (int i = 0; i < 200; i++) {
+                existing.add(new com.Hamalog.domain.medication.MedicationSchedule(testMember, "약" + i, null, null, null,
+                        TODAY, 7, 1, com.Hamalog.domain.medication.AlarmType.SOUND));
+            }
+            medicationScheduleRepository.saveAll(existing);
+
+            String data = String.format("""
+                    {"name": "새 약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
+                    """, TODAY);
+            mockMvc.perform(multipart("/medication-schedule")
+                            .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
+                            .header("Authorization", bearerToken()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("TOO_MANY_MEDICATION_SCHEDULES"));
         }
     }
 

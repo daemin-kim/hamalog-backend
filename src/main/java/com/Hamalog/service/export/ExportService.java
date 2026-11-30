@@ -40,6 +40,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -74,6 +75,8 @@ public class ExportService {
 
     static final String FORMAT_VERSION = "2.0";
     static final int PAGE_SIZE = 500;
+    /** 진료용 CSV 기간 상한 (양 끝 포함 일수) */
+    public static final int MAX_CSV_DAYS = 366;
     static final String CSV_HEADER = "날짜,예정 시각,약 이름,상태,복용 시각\n";
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -153,7 +156,8 @@ public class ExportService {
      * 아직 오지 않은 회차와 기록하지 않은 등록 전 회차(D44)는 뺀다.
      */
     public String exportMedicationRecordsAsCsv(Long memberId, LocalDate startDate, LocalDate endDate) {
-        if (startDate.isAfter(endDate)) {
+        // 기간은 양 끝 포함 최대 366일 (앱의 '1년 안' 과 같음) - 날짜마다 회차를 펼치므로 묶는다 (예전에는 무제한)
+        if (startDate.isAfter(endDate) || ChronoUnit.DAYS.between(startDate, endDate) + 1 > MAX_CSV_DAYS) {
             throw new CustomException(ErrorCode.INVALID_QUERY_RANGE);
         }
         LocalDateTime now = LocalDateTime.now(clock);

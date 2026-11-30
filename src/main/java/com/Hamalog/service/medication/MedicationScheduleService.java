@@ -33,6 +33,11 @@ public class MedicationScheduleService {
     /** 복용 시작일은 오늘(04:00 기준 논리적 날짜) 기준 앞뒤 1년 안 - 처방일수 최대 365일이라 1년보다 먼 과거는 이미 끝난 일정 */
     private static final int START_DATE_WINDOW_YEARS = 1;
     private static final int MAX_PER_DAY = 10;
+    /**
+     * 회원당 스케줄 수 상한 (복용을 끝낸 약 포함). 회차 계산이 스케줄 수에 비례하므로 묶는다 (DoS 방지, 예전에는 무제한).
+     * 동시 등록이 겹치면 조금 넘을 수 있다 - 정확한 개수 제한이 아니라 폭주를 막는 상한이다.
+     */
+    static final int MAX_SCHEDULES_PER_MEMBER = 200;
     private static final int MIN_PAGE_SIZE = 1;
     private static final int MAX_PAGE_SIZE = 100;
 
@@ -111,6 +116,10 @@ public class MedicationScheduleService {
 
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
+        if (medicationScheduleRepository.countByMember_MemberId(memberId) >= MAX_SCHEDULES_PER_MEMBER) {
+            log.warn("스케줄 수 상한 - memberId: {}, max: {}", memberId, MAX_SCHEDULES_PER_MEMBER);
+            throw new InvalidInputException(ErrorCode.TOO_MANY_MEDICATION_SCHEDULES);
+        }
 
         // 비즈니스 로직 검증
         validateDateRange(medicationScheduleCreateRequest.prescriptionDate(), medicationScheduleCreateRequest.startOfAd());

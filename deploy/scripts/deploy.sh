@@ -12,6 +12,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."   # /opt/hamalog
 NEW_TAG="${1:?사용법: deploy.sh <이미지 태그>}"
+# 태그는 .env(sed)·정규식에 그대로 들어가므로 Docker 태그 문법만 받는다 (수동 실행 image_tag 입력 오타·특수문자 방지)
+[[ "$NEW_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "[deploy] 잘못된 이미지 태그: $NEW_TAG" >&2; exit 2; }
 ENV_FILE=".env"
 IMAGE_REPO="ghcr.io/daemin-kim/hamalog-backend"
 KEEP_IMAGES=5
@@ -34,19 +36,25 @@ set_tag() {
   fi
 }
 
+# "<상태> <재시작 횟수>" - 상태: healthy·starting·unhealthy·restarting·exited·missing ...
 app_health() {
   local cid
   cid="$(docker compose ps -q app 2>/dev/null || true)"
-  [[ -n "$cid" ]] || { echo missing; return; }
-  docker inspect -f '{{if ne .State.Status "running"}}{{.State.Status}}{{else if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}}' "$cid" 2>/dev/null || echo missing
+  [[ -n "$cid" ]] || { echo "missing 0"; return; }
+  docker inspect -f '{{if ne .State.Status "running"}}{{.State.Status}}{{else if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}} {{.RestartCount}}' "$cid" 2>/dev/null || echo "missing 0"
 }
 
-# 컨테이너 헬스체크 healthy + nginx 를 거친 내부 요청이 UP 이면 성공
+# 컨테이너 헬스체크 healthy + nginx 를 거친 내부 요청이 UP 이면 성공. HEALTH_TIMEOUT_SECONDS 는 실제 경과 시간으로 잰다
 wait_until_healthy() {
-  local status down=0
-  for _ in $(seq 1 $((HEALTH_TIMEOUT_SECONDS / 5))); do
-    status="$(app_health)"
-    # 기동 중 죽어서 재시작을 반복하면 (30초 넘게 running 이 아님) 바로 실패로 본다
+  local status restarts down=0 deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  while (( SECONDS < deadline )); do
+    read -r status restarts <<<"$(app_health)"
+    # 기동 중 죽어서 재시작을 반복하면 바로 실패로 본다. Spring 은 죽기 전 수십 초 running(starting) 이라
+    # 상태만 보면 놓치므로 재시작 횟수(새 컨테이너 기준)도 본다
+    if (( ${restarts:-0} >= 2 )); then
+      log "app 이 기동 중 ${restarts}번 재시작했습니다 (기동 실패 반복)"
+      return 1
+    fi
     case "$status" in
       restarting|exited|dead|missing) down=$((down + 1)); [[ $down -ge 6 ]] && return 1 ;;
       *) down=0 ;;
@@ -59,10 +67,12 @@ wait_until_healthy() {
         return 0
       fi
     elif [[ "$status" == "unhealthy" ]]; then
+      log "app 헬스체크가 unhealthy 입니다"
       return 1
     fi
     sleep 5
   done
+  log "${HEALTH_TIMEOUT_SECONDS}초 안에 healthy 가 되지 않았습니다 (마지막 상태: ${status:-?})"
   return 1
 }
 

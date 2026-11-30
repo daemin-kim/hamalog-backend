@@ -249,16 +249,15 @@ public class MedicationScheduleController {
 
     @Operation(summary = "복약 스케줄 상세 조회")
     @GetMapping("/{id}")
-    @RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
-    public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(scheduleService.findById(id));
+    public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id, @CurrentMemberId Long memberId) {
+        // 소유권은 서비스가 회원 범위 조회로 본다 (없거나 남의 것 → SCHEDULE_NOT_FOUND)
+        return ResponseEntity.ok(scheduleService.findById(memberId, id));
     }
-    
+
     @Operation(summary = "복약 스케줄 삭제")
     @DeleteMapping("/{id}")
-    @RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        scheduleService.delete(id);
+    public ResponseEntity<Void> delete(@PathVariable Long id, @CurrentMemberId Long memberId) {
+        scheduleService.delete(memberId, id);
         return ResponseEntity.noContent().build();
     }
 }
@@ -270,12 +269,41 @@ public class MedicationScheduleController {
   `@AuthenticationPrincipal`·`SecurityContextHolder` 를 직접 쓰거나 `getAuthenticatedMemberId` 같은 도우미를 복사하지 않는다.
 - 회원 ID 를 **경로·쿼리·본문에 넣지 않는다**. 목록은 생성(`POST`)과 같은 컬렉션의 `GET`(`GET /mood-diary`), 목록의 변형은
   이름 붙은 하위 경로 + 쿼리(`/mood-diary/stats?startDate=`), 날짜 하나는 경로에 날짜(`/sleep-record/date/{date}`).
-- 다른 리소스 ID(스케줄·일기 등)를 받는 경로는 `@RequireResourceOwnership` 이나 회원 ID 비교로 소유권을 확인한다.
+- 다른 리소스 ID(스케줄·일기 등)를 받는 경로는 **서비스가 회원 범위로 찾는다** (2.4.2). 컨트롤러는 `@CurrentMemberId` 를 넘기기만 한다.
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (`ResponseEntity<Void>`). 문자열 본문(text/plain)을 응답으로 쓰지 않는다.
 - `Authorization: Bearer` 헤더가 필요하면 `BearerTokens.resolve(request)` 를 쓴다.
 - 경로를 바꿔야 하면 옛 경로를 `@Deprecated` + `@Operation(deprecated = true)` 별칭으로 남기고 API 명세의 이전 표에 적은 뒤, 앱이 옮기면
   (QA·서버 요청 로그로 옛 경로 호출이 없는 것을 확인하고) 지운다. 지운 경로는 404, 이전 표에는 완료 날짜를 적는다
   (예: 회원 ID 경로 별칭 — 2026-11 추가, 2026-11-30 삭제). 요청 DTO 에서 뺀 필드는 보내도 Jackson 이 무시한다.
+
+#### 2.4.2 리소스 소유권 (회원 범위 조회)
+
+정책(2026-11-30): **다른 회원의 리소스 ID 는 없는 ID 와 같은 404 `*_NOT_FOUND`** (403 을 주지 않는다 — 남의 ID 가 있는지 드러나므로).
+
+- 서비스 메서드는 `memberId` 를 받고, 회원 ID 를 조건에 넣은 저장소 메서드로 **한 번에** 찾는다. 비면 그 리소스의 NotFound 예외.
+  ```java
+  private MedicationSchedule findOwnedSchedule(Long memberId, Long scheduleId) {
+      return medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
+              .orElseThrow(MedicationScheduleNotFoundException::new);   // 없거나 남의 것 → 같은 404
+  }
+  ```
+  | 리소스 | 저장소 메서드 |
+  |--------|---------------|
+  | 복약 스케줄 | `findByMedicationScheduleIdAndMember_MemberId` · `existsBy…` · `findByIdAndMemberIdForUpdate`(잠금) · `findAllByMedicationScheduleIdInAndMember_MemberId`(여러 개) |
+  | 복약 기록 | `findByMedicationRecordIdAndMedicationSchedule_Member_MemberId` · `findAllByMedicationRecordIdIn…`(일괄) |
+  | 복용 시각 | `findByIdAndMemberIdWithSchedule` (스케줄·회원 JOIN), 이미 찾은 내 스케줄 아래는 `findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId` |
+  | 마음 일기 · 증상 기록 | `findByIdAndMemberId` |
+  | 수면 기록 · 복약 그룹 · 로그인 세션 | `findBySleepRecordIdAndMember_MemberId` · `findByMedicationScheduleGroupIdAndMember_MemberId` · `findBySessionIdAndMember_MemberId` |
+- 회원 범위 메서드 이름에는 `MemberId` 를 넣는다. `findById` 로 읽고 나서 `getMember().getMemberId()` 를 비교하지 않는다
+  (쿼리가 둘이 되고, 비교를 빠뜨리기 쉽다). 컨트롤러·서비스 양쪽에서 확인하지 않는다 — 서비스 한 곳, 쿼리 한 번.
+- 소유권을 **본문 검증보다 먼저** 본다. 남의 ID 에 잘못된 본문을 보내도 400 이 아니라 404 (`CrossMemberAccessE2ETest`).
+  사진 교체처럼 파일을 저장하는 API 도 소유권을 확인한 뒤에 저장한다.
+- 일괄 API 는 대상 ID 를 IN 조회 한 번으로 찾아 개수가 모자라면(없거나 남의 것) 아무것도 바꾸기 전에 404.
+- 요청에 딸린 선택 ID 가 남의 것이면 없는 ID 와 같게 다룬다 (예: 증상 기록의 `linkedMedicationScheduleId` 는 연결하지 않고 저장).
+- `MemberScopedLookupRulesTest`(ArchUnit) 가 저장소 밖에서 회원 소유 엔티티 저장소의 `findById`·`existsById`·`findAllById`·
+  `getReferenceById`·`deleteById` 등과 `MemberId` 없는 `findById…` 맞춤 메서드를 부르면 실패한다. 새 회원 소유 엔티티의 저장소는 그 목록에 더한다.
+- 새 API 는 `CrossMemberAccessE2ETest` 에 "다른 회원 → 없는 ID 와 같은 404, 데이터 그대로" 테스트를 더한다.
+- 예전 `@RequireResourceOwnership` + `ResourceOwnershipAspect`(컨트롤러·서비스 이중 검사)는 2026-12 에 없앴다.
 
 ### 2.5 현재 시각 읽기 (업무 시각 vs 인프라 시각)
 

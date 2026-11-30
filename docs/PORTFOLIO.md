@@ -1,5 +1,7 @@
 # 🏥 Hamalog - 백엔드 포트폴리오
 
+> ℹ️ 2026-12-01 이후 현재 코드: `@RequireResourceOwnership`·`ResourceOwnershipAspect`·`ResourceOwnershipValidator` 는 없앴고, 리소스 소유권은 서비스의 회원 범위 조회(`findBy<Entity>IdAndMember_MemberId`, 남의 ID = 없는 ID 와 같은 404 `*_NOT_FOUND`)로 한다 — ArchUnit `MemberScopedLookupRulesTest` 가 강제 ([보안 패턴 3장](internal/patterns/SECURITY-PATTERNS.md#3-리소스-소유권-검증)). 이 문서의 `@RequireResourceOwnership`·애스펙트 언급은 당시 기록이다.
+
 > **헬스케어 복약 관리 시스템 백엔드 개발**
 >
 > 복약 스케줄, 마음 일기, 부작용 추적을 통합 관리하는 Spring Boot 기반 REST API 서버

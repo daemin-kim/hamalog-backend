@@ -2,6 +2,8 @@
 
 # 🎯 Hamalog 프로젝트 실무 평가 리포트
 
+> ℹ️ 2026-12-01 이후 현재 코드: `@RequireResourceOwnership`·`ResourceOwnershipAspect`·`ResourceOwnershipValidator` 는 없앴고, 리소스 소유권은 서비스의 회원 범위 조회(`findBy<Entity>IdAndMember_MemberId`, 남의 ID = 없는 ID 와 같은 404 `*_NOT_FOUND`)로 한다 — ArchUnit `MemberScopedLookupRulesTest` 가 강제 ([보안 패턴 3장](patterns/SECURITY-PATTERNS.md#3-리소스-소유권-검증)). 이 문서의 `@RequireResourceOwnership`·애스펙트 언급은 당시 기록이다.
+
 > **평가 기준**: 신입 개발자 포트폴리오 + 스타트업 프로덕션 코드 기준
 > 
 > **평가 일자**: 2026-01-14

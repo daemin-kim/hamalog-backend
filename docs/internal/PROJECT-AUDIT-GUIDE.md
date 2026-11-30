@@ -830,12 +830,8 @@ echo -e "\n=== Quick Check 완료 ==="
 └─────────────────────────────────────────────────────────────────┘
                                  ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Resource Ownership AOP                        │
-│  @RequireResourceOwnership → 리소스 소유자 검증                  │
-└─────────────────────────────────────────────────────────────────┘
-                                 ↓
-┌─────────────────────────────────────────────────────────────────┐
 │                         Controller                               │
+│  @CurrentMemberId → 서비스가 회원 범위 조회 (남의 ID = 같은 404)  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1102,102 +1098,52 @@ grep -A5 "allowedHeaders" src/main/java/com/Hamalog/config/SecurityConfig.java
 
 ## 2.4 리소스 소유권 검증 점검
 
-### 2.4.1 @RequireResourceOwnership 어노테이션
+정책(2026-11-30): **다른 회원의 리소스 ID 는 없는 ID 와 같은 404 `*_NOT_FOUND`** (403 이면 남의 ID 가 있는지 드러난다).
+`@RequireResourceOwnership`·`ResourceOwnershipAspect` 는 2026-12-01 에 없앴다 — 소유권은 서비스의 회원 범위 조회다
+([보안 패턴 3장](./patterns/SECURITY-PATTERNS.md#3-리소스-소유권-검증), [코딩 컨벤션 2.4.2](./CODING-CONVENTIONS.md)).
+
+### 2.4.1 회원 범위 조회
 
 ```java
-@Target({ElementType.METHOD})
-@Retention(RetentionPolicy.RUNTIME)
-public @interface RequireResourceOwnership {
-    ResourceType resourceType();          // 리소스 타입
-    String paramName();                    // 리소스 ID 파라미터명
-    ParameterSource source() default ParameterSource.PATH_VARIABLE;  // 파라미터 추출 전략
-    String bodyField() default "";         // REQUEST_BODY 시 필드명
-}
+// 컨트롤러: 회원 ID 를 넘긴다
+@GetMapping("/{medication-schedule-id}")
+public ResponseEntity<MedicationScheduleResponse> getMedicationScheduleById(
+        @PathVariable("medication-schedule-id") Long medicationScheduleId, @CurrentMemberId Long memberId) { ... }
+
+// 서비스: 회원 ID 를 조건에 넣어 한 번에 (없거나 남의 것 → 같은 404)
+medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
+        .orElseThrow(MedicationScheduleNotFoundException::new);
 ```
 
-### 2.4.2 리소스 타입별 검증 전략
-
-| ResourceType | 검증 방식 | 쿼리 경로 |
-|--------------|-----------|-----------|
-| `MEDICATION_SCHEDULE` | 스케줄 → 회원 | `schedule.getMember().getMemberId()` |
-| `MEDICATION_RECORD` | 기록 → 스케줄 → 회원 | `record.getSchedule().getMember().getMemberId()` |
-| `MOOD_DIARY` | 일기 → 회원 | `diary.getMember().getMemberId()` |
-
-> 회원 ID 자체를 받던 `MEMBER`·`MEDICATION_SCHEDULE_BY_MEMBER`·`MOOD_DIARY_BY_MEMBER` 는 2026-11-30 에 옛 경로와 함께 없앴다.
-> "내 것" 조회는 `@CurrentMemberId` 로 회원을 정하고, 증상 기록 상세처럼 애노테이션이 없는 곳은 컨트롤러에서 회원 ID 를 비교한다.
-
-### 2.4.3 적용 예시
-
-```java
-// 리소스 ID로 소유권 검증
-@GetMapping("/{id}")
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE,
-    paramName = "id"
-)
-public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id) {
-    return ResponseEntity.ok(service.findById(id));
-}
-
-// 내 목록: 회원은 토큰으로 (경로·쿼리·본문에 회원 ID 없음)
-@GetMapping
-public ResponseEntity<MedicationScheduleListResponse> getMine(@CurrentMemberId Long memberId) {
-    return ResponseEntity.ok(service.findAllByMember(memberId));
-}
-
-// Request Body 의 다른 리소스 ID 검증 (본문의 스케줄 ID 가 내 것인지)
-@PostMapping
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE,
-    paramName = "request",
-    source = ParameterSource.REQUEST_BODY,
-    bodyField = "medicationScheduleId"
-)
-public ResponseEntity<MedicationRecordResponse> create(
-    @Valid @RequestBody MedicationRecordCreateRequest request
-) {
-    return ResponseEntity.status(HttpStatus.CREATED)
-        .body(service.create(request));
-}
-```
-
-### 2.4.4 소유권 검증 누락 위험 API
+### 2.4.2 소유권 검증 누락 위험 API
 
 | API 유형 | 위험도 | 점검 필요 |
 |----------|:------:|----------|
-| 단건 조회 `GET /{id}` | 🔴 High | 반드시 `@RequireResourceOwnership` 적용 |
-| 수정 `PUT /{id}` | 🔴 High | 반드시 `@RequireResourceOwnership` 적용 |
-| 삭제 `DELETE /{id}` | 🔴 High | 반드시 `@RequireResourceOwnership` 적용 |
+| 단건 조회·수정·삭제 `/{id}` | 🔴 High | 서비스가 `…AndMember_MemberId`(기록·시각은 스케줄 회원 JOIN)로 찾는지 |
+| 본문·쿼리의 다른 리소스 ID (일괄 기록·그룹 구성·사진 복사·연계 스케줄) | 🔴 High | 같은 회원 범위 조회인지, 일괄은 IN 조회 한 번으로 모두 확인하는지 |
 | 목록 조회 `GET /{resource}` | 🟠 Medium | `@CurrentMemberId` 로 회원을 정하는지 (회원 ID 를 경로·쿼리·본문으로 받지 않는지) |
-| 생성 `POST` | 🟡 Low | Request Body의 memberId 검증 |
 
-### 2.4.5 리소스 소유권 점검 체크리스트
+### 2.4.3 리소스 소유권 점검 체크리스트
 
 | 점검 항목 | 상태 | 점검 방법 | 심각도 |
 |-----------|:----:|----------|:------:|
-| 모든 단건 조회 API에 소유권 검증 적용 | ☐ | Controller `@GetMapping("/{id}")` 확인 | 🔴 Critical |
-| 모든 수정 API에 소유권 검증 적용 | ☐ | Controller `@PutMapping` 확인 | 🔴 Critical |
-| 모든 삭제 API에 소유권 검증 적용 | ☐ | Controller `@DeleteMapping` 확인 | 🔴 Critical |
-| 목록 조회에 회원 ID 검증 적용 | ☐ | Controller 확인 | 🟠 High |
-| 생성 API에서 Request Body memberId 검증 | ☐ | Controller 확인 | 🟠 High |
-| ResourceOwnershipAspect 정상 동작 | ☐ | 테스트 코드 확인 | 🔴 Critical |
+| 회원 소유 엔티티를 ID 만으로 읽지 않음 | ☐ | `MemberScopedLookupRulesTest`(ArchUnit) 통과 | 🔴 Critical |
+| 리소스 ID 를 받는 모든 API 에 다른 회원 → 404·데이터 그대로 테스트 | ☐ | `CrossMemberAccessE2ETest` | 🔴 Critical |
+| 남의 ID 에 403·다른 에러 코드를 주지 않음 | ☐ | 없는 ID 와 같은 code·message (`assertNotFoundLikeMissing`) | 🔴 Critical |
+| 소유권을 본문 검증보다 먼저 봄 | ☐ | 남의 ID + 잘못된 본문 → 404 | 🟠 High |
+| 목록 조회는 토큰 회원 기준 | ☐ | `@CurrentMemberId` | 🟠 High |
 
-### 2.4.6 자동 점검 스크립트
+### 2.4.4 자동 점검 스크립트
 
 ```bash
-# @RequireResourceOwnership 없는 API 찾기 (위험)
-for controller in $(find src/main/java/com/Hamalog/controller -name "*Controller.java"); do
-  echo "=== $controller ==="
-  # GetMapping/{id} 패턴에서 @RequireResourceOwnership 없는 경우
-  grep -B5 '@GetMapping.*{.*id\|@PutMapping.*{.*id\|@DeleteMapping.*{.*id' "$controller" | \
-    grep -v "@RequireResourceOwnership"
-done
+# 회원 소유 엔티티를 ID 만으로 읽는 코드 (실패하면 위반 위치가 나온다)
+./gradlew test --tests 'com.Hamalog.architecture.MemberScopedLookupRulesTest'
 
-# ResourceOwnershipAspect 존재 확인
-find src/main/java -name "*OwnershipAspect*" -o -name "*ResourceOwnership*"
+# 다른 회원 접근 E2E
+./gradlew test --tests 'com.Hamalog.e2e.CrossMemberAccessE2ETest'
 
-# 테스트 코드에서 403 Forbidden 테스트 확인
-grep -rn "Forbidden\|isForbidden\|403" src/test/java --include="*.java"
+# 남의 것에 403 을 주는 코드가 남았는지 (없어야 한다)
+grep -rn "ErrorCode.FORBIDDEN" src/main/java/com/Hamalog/service src/main/java/com/Hamalog/controller --include="*.java"
 ```
 
 ---
@@ -1620,8 +1566,8 @@ echo -e "\n[3] 비밀번호 로그 출력 확인"
 grep -rn "log.*password" src/main/java --include="*.java" && \
   echo "⚠️ 비밀번호 로깅 가능성" || echo "✅ 없음"
 
-echo -e "\n[4] @RequireResourceOwnership 사용 현황"
-grep -rn "@RequireResourceOwnership" src/main/java/com/Hamalog/controller --include="*.java" | wc -l
+echo -e "\n[4] 회원 범위 조회 규칙 (ArchUnit)"
+./gradlew test --tests 'com.Hamalog.architecture.MemberScopedLookupRulesTest' -q && echo "✅ 통과" || echo "❌ 회원 소유 엔티티를 ID 만으로 읽는 코드"
 
 echo -e "\n[5] Rate Limiting 설정"
 grep -rn "rate-limit" src/main/resources/application*.yml && echo "✅ 설정됨" || echo "⚠️ 미설정"
@@ -3633,7 +3579,7 @@ grep -rn "FetchType.EAGER" src/main/java --include="*.java" 2>/dev/null && echo 
 # Part 2: 보안
 echo -e "\n━━━ Part 2: 보안 ━━━"
 grep -rn "jwt.*secret.*\${" src/main/resources/application*.yml && echo "✅ JWT Secret 환경변수" || echo "❌ 하드코딩 위험"
-echo "@RequireResourceOwnership 사용: $(grep -rn "@RequireResourceOwnership" src/main/java/com/Hamalog/controller 2>/dev/null | wc -l) 개"
+echo "회원 범위 조회 메서드: $(grep -rhoE "(find|exists)[A-Za-z_]*MemberId[A-Za-z_]*\(" src/main/java/com/Hamalog/repository 2>/dev/null | sort -u | wc -l) 개"
 
 # Part 4: JPA
 echo -e "\n━━━ Part 4: JPA ━━━"
@@ -3738,7 +3684,7 @@ git-cliff -o CHANGELOG.md
 보안 관련 Critical 항목만 점검
 
 1. JWT Secret 환경변수 확인
-2. `@RequireResourceOwnership` 적용 확인
+2. 리소스 ID 를 받는 API 의 회원 범위 조회 확인 (`MemberScopedLookupRulesTest`·`CrossMemberAccessE2ETest`)
 3. 비밀번호 로깅 없음 확인
 4. CORS 와일드카드 없음 확인
 

@@ -3,7 +3,11 @@
 ## 상태
 Superseded (2026-11-29)
 
-> ⚠️ 2026-11-29: 이 ADR 의 Aspect 중 `ResourceOwnershipAspect`(`security/aspect/`) 만 남았습니다. `BusinessAuditAspect`(LoginHistory 와 중복, 결과 문자열 앞부분을 감사 로그에 남겨 토큰 일부가 기록됨)와 `CachingAspect`(SpEL 키를 평가하지 않아 모든 회원이 캐시 키 하나를 공유하는 버그, 호출처 없음)는 제거했고, 로깅·성능·재시도 Aspect 는 그 전에 제거됐습니다. 요청 로그는 `RequestLoggingFilter` 한 곳입니다. 이 문서는 당시 결정 기록으로만 보존합니다.
+> ⚠️ 2026-12-01: 마지막 남은 `ResourceOwnershipAspect`(`@RequireResourceOwnership`)도 없앴습니다 — 컨트롤러·서비스에 둘 다 붙어
+> 요청마다 소유권 쿼리를 두세 번 더 했고, 일괄 API 등은 못 덮어 따로 비교하고 있었습니다. 이제 서비스의 회원 범위 조회
+> (`findBy<Entity>IdAndMember_MemberId`, ArchUnit `MemberScopedLookupRulesTest`)입니다. Aspect 는 하나도 없습니다.
+>
+> ⚠️ 2026-11-29: 이 ADR 의 Aspect 중 `ResourceOwnershipAspect`(`security/aspect/`) 만 남았습니다.`BusinessAuditAspect`(LoginHistory 와 중복, 결과 문자열 앞부분을 감사 로그에 남겨 토큰 일부가 기록됨)와 `CachingAspect`(SpEL 키를 평가하지 않아 모든 회원이 캐시 키 하나를 공유하는 버그, 호출처 없음)는 제거했고, 로깅·성능·재시도 Aspect 는 그 전에 제거됐습니다. 요청 로그는 `RequestLoggingFilter` 한 곳입니다. 이 문서는 당시 결정 기록으로만 보존합니다.
 
 ## 컨텍스트
 

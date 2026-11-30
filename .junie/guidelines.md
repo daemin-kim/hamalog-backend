@@ -175,9 +175,11 @@ com.Hamalog/
 - Avoid `@AllArgsConstructor` in entities
 
 ### AOP Configuration
-The only remaining aspect is `ResourceOwnershipAspect` (`security/aspect/`, `@RequireResourceOwnership`).
-The former logging / performance / audit / retry / caching aspects and their `app.aop.*` properties were removed
-(request logging lives in `RequestLoggingFilter`, one line per request).
+There are no aspects. The former logging / performance / audit / retry / caching aspects and their `app.aop.*` properties
+were removed (request logging lives in `RequestLoggingFilter`, one line per request), and the last one,
+`ResourceOwnershipAspect` (`@RequireResourceOwnership`), was replaced on 2026-12-01 by member-scoped lookups in services:
+controllers pass `@CurrentMemberId`, services load with `findBy<Entity>IdAndMember_MemberId` (another member's id → the same
+404 `*_NOT_FOUND` as a missing id). `MemberScopedLookupRulesTest` (ArchUnit) fails on `findById`-style loads of member-owned entities.
 
 ### Security Implementation
 - **JWT Authentication**: Custom token provider with blacklisting

@@ -100,14 +100,15 @@ else
     ((CRITICAL_ISSUES++))
 fi
 
-# @RequireResourceOwnership 사용 현황
-echo -n "[2.2] @RequireResourceOwnership 사용 현황: "
-OWNERSHIP_COUNT=$(grep -rn "@RequireResourceOwnership" src/main/java/com/Hamalog/controller --include="*.java" 2>/dev/null | wc -l | tr -d ' ')
-if [ "$OWNERSHIP_COUNT" -gt "0" ]; then
-    echo -e "${GREEN}✅ ${OWNERSHIP_COUNT}개 API에 적용됨${NC}"
+# 리소스 소유권: 서비스의 회원 범위 조회 (남의 ID = 없는 ID 와 같은 404). ArchUnit MemberScopedLookupRulesTest 가 강제한다
+echo -n "[2.2] 회원 범위 조회 규칙·다른 회원 접근 E2E: "
+SCOPED_COUNT=$(grep -rhoE "(find|exists)[A-Za-z_]*MemberId[A-Za-z_]*\(" src/main/java/com/Hamalog/repository --include="*.java" 2>/dev/null | sort -u | wc -l | tr -d ' ')
+if [ -f src/test/java/com/Hamalog/architecture/MemberScopedLookupRulesTest.java ] \
+        && [ -f src/test/java/com/Hamalog/e2e/CrossMemberAccessE2ETest.java ]; then
+    echo -e "${GREEN}✅ 규칙·E2E 있음 (회원 범위 조회 메서드 ${SCOPED_COUNT}개)${NC}"
     ((PASSED++))
 else
-    echo -e "${YELLOW}⚠️ 리소스 소유권 검증 미적용${NC}"
+    echo -e "${YELLOW}⚠️ MemberScopedLookupRulesTest 또는 CrossMemberAccessE2ETest 없음${NC}"
     ((WARNINGS++))
 fi
 

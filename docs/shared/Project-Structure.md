@@ -306,11 +306,8 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `security/encryption/` | `DataEncryptionUtil.java` | 데이터 암호화 유틸리티 |
 | | `EncryptedStringConverter.java` | 암호화된 문자열 변환기 |
 | | `EncryptedLocalDateConverter.java` | 암호화된 날짜 변환기 |
-| `security/authorization/` | `ResourceOwnershipValidator.java` | 리소스 소유권 검증 |
 | `security/validation/` | `InputValidationUtil.java` | 입력 검증 유틸리티 |
-| `security/annotation/` | `RequireResourceOwnership.java` | 리소스 소유권 어노테이션 |
-| | `CurrentMemberId.java` · `CurrentSessionId.java` | 로그인한 회원 ID · 세션 ID 를 받는 컨트롤러 인자 (OpenAPI 에 숨김) |
-| `security/aspect/` | `ResourceOwnershipAspect.java` | 리소스 소유권 AOP |
+| `security/annotation/` | `CurrentMemberId.java` · `CurrentSessionId.java` | 로그인한 회원 ID · 세션 ID 를 받는 컨트롤러 인자 (OpenAPI 에 숨김). 리소스 소유권은 서비스가 이 회원 ID 로 회원 범위 조회 (아래 '리소스 소유권') |
 
 ---
 
@@ -336,10 +333,16 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 
 ---
 
-### 8. AOP
+### 8. AOP · 리소스 소유권
 
-남아 있는 Aspect 는 리소스 소유권 검증 하나뿐입니다 (`security/aspect/ResourceOwnershipAspect.java`).
-예전 `aop/` 패키지(로깅·성능·감사·재시도·캐싱 Aspect)는 2026-11-29 까지 모두 제거했습니다 (요청 로그는 `RequestLoggingFilter` 한 곳).
+Aspect 는 없습니다. 예전 `aop/` 패키지(로깅·성능·감사·재시도·캐싱 Aspect)는 2026-11-29 까지, 마지막 남은 리소스 소유권 Aspect
+(`@RequireResourceOwnership` · `ResourceOwnershipAspect` · `ResourceOwnershipValidator`)는 2026-12-01 에 지웠습니다 (요청 로그는 `RequestLoggingFilter` 한 곳).
+
+리소스 소유권은 **서비스의 회원 범위 조회**입니다. 컨트롤러가 `@CurrentMemberId` 를 넘기고, 서비스가 `findBy<Entity>IdAndMember_MemberId`
+처럼 회원 ID 를 조건에 넣은 저장소 메서드로 한 번에 찾습니다 (없거나 남의 것 → 같은 404 `*_NOT_FOUND`).
+`test/.../architecture/MemberScopedLookupRulesTest`(ArchUnit)가 저장소 밖에서 회원 소유 엔티티를 ID 만으로 읽으면 실패시키고,
+`test/.../e2e/CrossMemberAccessE2ETest` 가 리소스 ID 를 받는 모든 API 의 다른 회원 접근을 확인합니다
+([보안 패턴 3장](../internal/patterns/SECURITY-PATTERNS.md#3-리소스-소유권-검증)).
 
 ---
 
@@ -560,7 +563,6 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 |------|-----------|------|
 | **Repository Pattern** | `repository/` | 데이터 접근 추상화 |
 | **DTO Pattern** | `dto/` | 계층 간 데이터 전송 |
-| **AOP** | `security/aspect/` | 리소스 소유권 검증 |
 | **Strategy Pattern** | `security/filter/` | 다양한 필터 전략 |
 | **Template Method** | `logging/` | 로깅 템플릿 |
 
@@ -574,7 +576,7 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 | **CSRF 보호** | `security/csrf/`, `security/filter/` | CSRF 토큰 검증 |
 | **Rate Limiting** | `security/filter/RateLimitingFilter.java` | 요청 제한 |
 | **봇 차단** | `security/filter/BotProtectionFilter.java` | 악성 봇 차단 |
-| **리소스 소유권 검증** | `security/authorization/` | 본인 데이터만 접근 가능 |
+| **리소스 소유권 검증** | `service/` (회원 범위 조회 `…AndMember_MemberId`) | 남의 리소스 ID 는 없는 ID 와 같은 404, ArchUnit `MemberScopedLookupRulesTest` 가 강제 |
 | **데이터 암호화** | `security/encryption/` | 민감 데이터 암호화 저장 |
 | **SSRF 방지** | `security/ssrf/` | 서버 사이드 요청 위조 방지 |
 | **입력 검증** | `security/validation/`, `validation/` | XSS, SQL Injection 방지 |
@@ -615,6 +617,7 @@ src/test/java/com/Hamalog/
 | 1.6.0 | 2026-11-29 | - | 서버 푸시(FCM)·Redis Stream 큐·알림 스케줄러 제거, 알림 설정을 기기 로컬 알림용으로 재구성 |
 | 1.7.0 | 2026-11-29 | - | 운영을 AWS Lightsail + GHCR + SSH 배포로 이전, Flyway 운영 적용, 실제 MySQL 마이그레이션 검증 추가 |
 | 1.8.0 | 2026-11-29 | - | 동작 없는 인프라 제거: 도메인 이벤트 저장소·로그용 이벤트 핸들러, CachingAspect·MemberCacheService·BusinessAuditAspect, BI·JVM·보안 모니터·트랜잭션 메트릭 스케줄러, QueryDSL, Kotlin |
+| 1.9.0 | 2026-12-01 | - | 리소스 소유권 Aspect(`@RequireResourceOwnership`·`ResourceOwnershipAspect`·`ResourceOwnershipValidator`) 제거 → 서비스의 회원 범위 조회, ArchUnit `MemberScopedLookupRulesTest` |
 
 ---
 

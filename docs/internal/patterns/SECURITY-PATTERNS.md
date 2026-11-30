@@ -38,12 +38,13 @@
 └─────────────────────────────────────────────────────────────────┘
                                  ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                    Resource Ownership AOP                        │
-│  @RequireResourceOwnership → 리소스 소유자 검증                  │
+│                         Controller                               │
+│  @CurrentMemberId → 서비스에 회원 ID 를 넘긴다                    │
 └─────────────────────────────────────────────────────────────────┘
                                  ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                         Controller                               │
+│                          Service                                 │
+│  회원 범위 조회 (…AndMember_MemberId) → 없거나 남의 것 = 같은 404 │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -158,40 +159,53 @@ public ResponseEntity<TokenRefreshResponse> refresh(
 
 ## 3. 리소스 소유권 검증
 
-### 3.1 AOP 기반 선언적 검증
+정책(2026-11-30): **다른 회원의 리소스 ID 는 없는 ID 와 같은 404 `*_NOT_FOUND`** — 403 이면 남의 ID 가 있는지 드러난다.
+
+### 3.1 서비스의 회원 범위 조회
+
+소유권은 서비스가 회원 ID 를 조건에 넣은 저장소 메서드로 **한 번에** 찾아 확인한다. 비면 그 리소스의 NotFound 예외.
 
 ```java
-@GetMapping("/{id}")
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE,
-    paramName = "id"
-)
-public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id) {
-    // AOP에서 이미 소유권 검증 완료
-    return ResponseEntity.ok(scheduleService.findById(id));
+// 컨트롤러: 회원 ID 를 넘기기만 한다
+@GetMapping("/{medication-schedule-id}")
+public ResponseEntity<MedicationScheduleResponse> getMedicationScheduleById(
+        @PathVariable("medication-schedule-id") Long medicationScheduleId, @CurrentMemberId Long memberId) {
+    return ResponseEntity.ok(toResponse(medicationScheduleService.getMedicationSchedule(memberId, medicationScheduleId)));
+}
+
+// 서비스: 쿼리 1번 - 없거나 남의 것이면 같은 404
+private MedicationSchedule findOwnedSchedule(Long memberId, Long scheduleId) {
+    return medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
+            .orElseThrow(MedicationScheduleNotFoundException::new);
 }
 ```
 
-### 3.2 검증 흐름
+### 3.2 규칙
 
-```
-1. @RequireResourceOwnership 어노테이션 감지
-2. SecurityContext에서 현재 사용자 ID 추출
-3. paramName으로 리소스 ID 추출
-4. resourceType에 맞는 Repository로 리소스 조회
-5. 리소스.getMemberId() == 현재사용자ID 비교
-6. 불일치 시 ErrorCode.FORBIDDEN 예외
-```
+1. 서비스 메서드가 `memberId` 를 받는다 (`@CurrentMemberId` 에서). 경로·쿼리·본문의 회원 ID 는 쓰지 않는다 (3.4).
+2. 회원 범위 메서드(`findBy<Entity>IdAndMember_MemberId`, 기록·시각은 스케줄의 회원 JOIN)로 찾는다. 이름에 `MemberId` 를 넣는다.
+3. `findById` 뒤에 `getMember().getMemberId()` 를 비교하지 않는다. 컨트롤러·서비스 양쪽에서 확인하지 않는다.
+4. 소유권을 본문 검증보다 먼저 본다 (남의 ID + 잘못된 본문 → 400 이 아니라 404). 파일 저장도 소유권 확인 뒤.
+5. 일괄 API 는 IN 조회 한 번 → 개수가 모자라면 아무것도 바꾸기 전에 404.
 
-### 3.3 리소스 타입별 검증 전략
+### 3.3 리소스별 조회
 
-| ResourceType | 검증 쿼리 |
-|--------------|-----------|
-| MEDICATION_SCHEDULE | `scheduleRepository.findById(id)` → `getMember().getMemberId()` |
-| MEDICATION_RECORD | `recordRepository.findById(id)` → `getSchedule().getMember().getMemberId()` |
-| MOOD_DIARY | `diaryRepository.findById(id)` → `getMember().getMemberId()` |
+| 리소스 | 저장소 메서드 | 404 |
+|--------|---------------|-----|
+| 복약 스케줄 (사진·시각 목록·기록 목록·회차 포함) | `MedicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId` · `existsBy…` · `findByIdAndMemberIdForUpdate` · `findAllByMedicationScheduleIdInAndMember_MemberId` | `SCHEDULE_NOT_FOUND` |
+| 복약 기록 | `MedicationRecordRepository.findByMedicationRecordIdAndMedicationSchedule_Member_MemberId` · `findAllByMedicationRecordIdIn…` | `RECORD_NOT_FOUND` |
+| 복용 시각 | `MedicationTimeRepository.findByIdAndMemberIdWithSchedule` · (내 스케줄 아래) `findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId` | `TIME_NOT_FOUND` |
+| 마음 일기 | `MoodDiaryRepository.findByIdAndMemberId` | `MOOD_DIARY_NOT_FOUND` |
+| 증상 기록 | `SideEffectRecordRepository.findByIdAndMemberId` | `SIDE_EFFECT_NOT_FOUND` |
+| my 증상 (카탈로그) | `SideEffectRepository.findById(…)` + `isAccessibleBy(memberId)` (시스템 증상은 모두 공용) | `SIDE_EFFECT_NOT_FOUND` |
+| 수면 기록 | `SleepRecordRepository.findBySleepRecordIdAndMember_MemberId` | `SLEEP_RECORD_NOT_FOUND` |
+| 복약 그룹 | `MedicationScheduleGroupRepository.findByMedicationScheduleGroupIdAndMember_MemberId` | `MEDICATION_GROUP_NOT_FOUND` |
+| 로그인 세션 | `LoginHistoryRepository.findBySessionIdAndMember_MemberId` | `SESSION_NOT_FOUND` |
 
-회원 ID 자체를 받는 종류(`MEMBER`·`*_BY_MEMBER`)는 2026-11-30 에 없앴다 — 회원 ID 는 요청으로 받지 않는다 (3.4).
+`MemberScopedLookupRulesTest`(ArchUnit) 가 저장소 밖에서 회원 소유 엔티티 저장소를 ID 만으로 읽으면(`findById`·`existsById`·
+`findAllById`·`getReferenceById`·`deleteById`, `MemberId` 없는 `findById…` 맞춤 메서드) 실패한다.
+예전 `@RequireResourceOwnership` + `ResourceOwnershipAspect`(컨트롤러와 서비스에 둘 다 붙어 요청마다 소유권 쿼리를 두세 번 더 했다)는
+2026-12 에 회원 범위 조회로 바꾸고 지웠다.
 
 ### 3.4 로그인한 회원 (`@CurrentMemberId`)
 
@@ -200,27 +214,10 @@ public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id)
 (`@RequireResourceOwnership(MEMBER / *_BY_MEMBER)` 별칭)는 앱 이전을 확인한 뒤 2026-11-30 에 지웠다 — 이제 404
 ([API 명세 이전 표](../../shared/API-specification.md#app-api-migration)). 본문의 옛 `memberId`·쿼리의 옛 `userId` 는 모르는 값이라 무시된다.
 
-### 3.5 수동 검증 (fallback)
+### 3.5 테스트
 
-AOP를 사용하지 못하는 경우:
-
-```java
-private void validateOwnership(Long resourceMemberId, Long currentMemberId) {
-    if (!resourceMemberId.equals(currentMemberId)) {
-        throw ErrorCode.FORBIDDEN.toException();
-    }
-}
-
-public MedicationScheduleResponse update(Long currentMemberId, Long id, UpdateRequest request) {
-    MedicationSchedule schedule = scheduleRepository.findById(id)
-        .orElseThrow(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND::toException);
-    
-    // currentMemberId 는 컨트롤러가 @CurrentMemberId 로 받아 넘긴다
-    validateOwnership(schedule.getMember().getMemberId(), currentMemberId);
-    
-    // 업데이트 로직...
-}
-```
+`CrossMemberAccessE2ETest` 가 리소스 ID 를 받는 모든 API 를 회원 B 가 A 의 ID 로 불러, 없는 ID 로 부른 것과 같은 404 code·message 이고
+A 의 데이터가 그대로인지 (테스트 트랜잭션 없이) 확인한다. 새 API 는 여기에 더한다.
 
 ---
 
@@ -359,7 +356,8 @@ Content-Security-Policy: default-src 'self'
 ### 7.1 새 API 추가 시 체크리스트
 
 - [ ] 인증 필요 여부 확인 (`SecurityConfig`에 제외 경로 추가?)
-- [ ] `@RequireResourceOwnership` 적용 (리소스 접근 API)
+- [ ] 리소스 ID 를 받으면 서비스가 회원 범위로 찾기 (`findBy…AndMember_MemberId`, 없거나 남의 것 → 같은 404)
+- [ ] `CrossMemberAccessE2ETest` 에 다른 회원 → 404·데이터 그대로 테스트 추가
 - [ ] `@Valid` 적용 (요청 DTO 검증)
 - [ ] 민감 데이터 로깅 제외 (`@NoLogging` 또는 마스킹)
 - [ ] 에러 메시지에 민감 정보 미포함
@@ -367,38 +365,29 @@ Content-Security-Policy: default-src 'self'
 ### 7.2 코드 리뷰 체크리스트
 
 ```java
-// ❌ 잘못된 예
-@GetMapping("/{id}")
-public ResponseEntity<?> get(@PathVariable Long id) {
-    return ResponseEntity.ok(service.findById(id));
-    // 소유권 검증 누락!
+// ❌ 잘못된 예 - ID 만으로 읽고 나서 비교 (쿼리 2번, 비교를 빠뜨리기 쉽다, 남의 것에 403 을 주기 쉽다)
+MedicationSchedule schedule = scheduleRepository.findById(id).orElseThrow(MedicationScheduleNotFoundException::new);
+if (!schedule.getMember().getMemberId().equals(memberId)) {
+    throw new CustomException(ErrorCode.FORBIDDEN);
 }
 
-// ✅ 올바른 예
-@GetMapping("/{id}")
-@RequireResourceOwnership(resourceType = ResourceType.MEDICATION_SCHEDULE, paramName = "id")
-public ResponseEntity<?> get(@PathVariable Long id) {
-    return ResponseEntity.ok(service.findById(id));
-}
+// ✅ 올바른 예 - 회원 범위로 한 번에 (없거나 남의 것 → 같은 404)
+MedicationSchedule schedule = scheduleRepository.findByMedicationScheduleIdAndMember_MemberId(id, memberId)
+        .orElseThrow(MedicationScheduleNotFoundException::new);
 ```
 
 ### 7.3 보안 테스트
 
 ```java
 @Test
-@DisplayName("다른 사용자의 리소스 접근 시 403 반환")
-void accessOtherUserResource_forbidden() {
-    // given
-    Long otherUserResourceId = createResourceForOtherUser();
-    
-    // when & then
-    mockMvc.perform(get("/api/medication-schedule/{id}", otherUserResourceId)
-            .header("Authorization", "Bearer " + myAccessToken)
-            .header("X-CSRF-TOKEN", myCsrfToken))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+@DisplayName("GET 상세 → SCHEDULE_NOT_FOUND")
+void read() throws Exception {
+    // 회원 B 가 A 의 ID 로 부른 응답 = 없는 ID 로 부른 응답 (같은 404 code·message)
+    assertNotFoundLikeMissing("SCHEDULE_NOT_FOUND", id -> get("/medication-schedule/{id}", id), scheduleA);
 }
 ```
+
+(`CrossMemberAccessE2ETest`)
 
 ---
 
@@ -410,5 +399,5 @@ void accessOtherUserResource_forbidden() {
 
 ---
 
-> 📝 최종 업데이트: 2026년 1월 13일
+> 📝 최종 업데이트: 2026년 12월 1일 (소유권: 애스펙트 → 서비스의 회원 범위 조회)
 

@@ -71,7 +71,7 @@
 
 | 항목 | 구현 내용 | 문서 |
 |------|-----------|------|
-| **선언적 보안** | `@RequireResourceOwnership` - 한 줄로 리소스 소유권 검증 | `docs/patterns/SECURITY-PATTERNS.md` |
+| **리소스 소유권** | 서비스의 회원 범위 조회 (`findBy…AndMember_MemberId`, 남의 ID = 없는 ID 와 같은 404), ArchUnit 으로 강제 | `docs/internal/patterns/SECURITY-PATTERNS.md` |
 | **선언적 로깅** | `@ServiceLogging`, `@ApiLogging` - AOP 기반 자동 로깅 | `docs/patterns/ANNOTATION-GUIDE.md` |
 | **선언적 재시도** | `@Retryable` - 실패 시 자동 재시도 | `docs/patterns/ANNOTATION-GUIDE.md` |
 | **선언적 캐싱** | `@Cacheable`, `@CacheEvict` - Redis 캐시 투명 적용 | `docs/patterns/CACHING-PATTERNS.md` |
@@ -168,11 +168,11 @@ Hamalog는 Spring Boot 3.5.16 기반의 헬스케어 백엔드 시스템입니�
 1. DTO는 Java Record 사용
 2. 엔티티는 JPA @Entity + Lombok 최소화 (생성자 직접 정의)
 3. 서비스는 SRP 준수 (Auth → Registration/Authentication/Deletion 분리)
-4. 모든 API는 @RequireResourceOwnership으로 리소스 소유권 검증
+4. 리소스 ID 를 받는 API 는 서비스가 회원 범위로 찾는다 (findBy<Entity>IdAndMember_MemberId, 없거나 남의 것 → 같은 404)
 5. 에러는 ErrorCode Enum + CustomException 사용
 
 ## Key Patterns
-- @RequireResourceOwnership(resourceType, idParam) - 리소스 소유권 AOP 검증
+- repository.findBy<Entity>IdAndMember_MemberId(id, memberId) - 리소스 소유권 (회원 범위 조회, MemberScopedLookupRulesTest 가 강제)
 - @Retryable(maxAttempts, delay) - 재시도 AOP
 - ErrorCode.XXX.toException() - 표준 예외 생성
 
@@ -238,26 +238,19 @@ public XxxResponse createXxx(XxxRequest request) {
 
 ## 5. 선언적 패턴 가이드
 
-### 5.1 리소스 소유권 검증 (@RequireResourceOwnership)
+### 5.1 리소스 소유권 검증 (회원 범위 조회)
 
 ```java
-// 사용 전: 수동 검증
-@GetMapping("/{id}")
-public ResponseEntity<?> get(@PathVariable Long id) {
-    Resource resource = service.findById(id);
-    if (!resource.getMemberId().equals(getCurrentUserId())) {
-        throw ErrorCode.FORBIDDEN.toException();
-    }
-    return ResponseEntity.ok(resource);
-}
+// 하지 않는다: ID 로 읽고 비교 (쿼리 2번, 비교를 빠뜨리기 쉽다)
+MedicationSchedule schedule = scheduleRepository.findById(id).orElseThrow(MedicationScheduleNotFoundException::new);
+if (!schedule.getMember().getMemberId().equals(memberId)) { ... }
 
-// 사용 후: 선언적 검증
-@GetMapping("/{id}")
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
-public ResponseEntity<?> get(@PathVariable Long id) {
-    return ResponseEntity.ok(service.findById(id));
-}
+// 한다: 컨트롤러는 @CurrentMemberId 를 넘기고, 서비스가 회원 범위로 한 번에 (없거나 남의 것 → 같은 404)
+MedicationSchedule schedule = scheduleRepository.findByMedicationScheduleIdAndMember_MemberId(id, memberId)
+        .orElseThrow(MedicationScheduleNotFoundException::new);
 ```
+
+`@RequireResourceOwnership` 애스펙트는 2026-12 에 없앴다. `MemberScopedLookupRulesTest`(ArchUnit)가 회원 소유 엔티티를 ID 만으로 읽으면 실패시킨다.
 
 ### 5.2 재시도 패턴 (@Retryable)
 

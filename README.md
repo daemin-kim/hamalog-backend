@@ -17,7 +17,7 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 ### 1. 인증 및 보안 (Security First)
 - **JWT + CSRF 정책**: Authorization 헤더 기반 JWT 인증, 쿠키 자격 증명 요청에만 CSRF 검증 (모바일 앱·Bearer 요청은 면제, ADR-0002).
 - **Refresh Token Rotation**: 보안 강화를 위한 리프레시 토큰 로테이션 및 블랙리스트 관리.
-- **리소스 소유권 검증**: AOP(`@RequireResourceOwnership`)를 활용한 선언적 데이터 접근 제어.
+- **리소스 소유권 검증**: 서비스의 회원 범위 조회(`findBy…AndMember_MemberId`) — 다른 회원의 ID 는 없는 ID 와 같은 404, ArchUnit 으로 강제.
 - **Rate Limiting**: Redis 기반의 엔드포인트별 요청 제한 (Auth/API 분리).
 - **데이터 암호화**: AES 기반의 민감 데이터 필드 단위 암호화 저장.
 
@@ -165,8 +165,8 @@ Hamalog는 **AI와 협업하기 최적화된 "바이브 코딩" 프로젝트**�
 
 ### 선언적 패턴
 ```java
-// 한 줄로 리소스 소유권 검증
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
+// 리소스 소유권: 회원 ID 를 조건에 넣어 한 번에 (없거나 남의 것 → 같은 404)
+medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
 
 // 한 줄로 재시도 로직 적용
 @Retryable(maxAttempts = 3, delay = 1000)

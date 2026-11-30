@@ -27,7 +27,9 @@
 
 
 ```
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
+        .orElseThrow(MedicationScheduleNotFoundException::new);
+MedicationSchedule schedule = medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
+// 다른 회원의 ID 는 없는 ID 와 같은 404 - 서비스가 회원 ID 를 조건에 넣어 한 번에 찾는다 (@RequireResourceOwnership 은 2026-12 에 없앴다)
 ```java
 ### 리소스 소유권 검증
 
@@ -78,9 +80,8 @@ throw ErrorCode.MEMBER_NOT_FOUND.toException();
 
 ```
 }
-    return ResponseEntity.ok(xxxService.findById(id));
-public ResponseEntity<XxxResponse> getById(@PathVariable Long id) {
-@RequireResourceOwnership(resourceType = "XXX", idParam = "id")
+    return ResponseEntity.ok(xxxService.findById(memberId, id)); // 서비스가 회원 범위로 찾는다
+public ResponseEntity<XxxResponse> getById(@PathVariable Long id, @CurrentMemberId Long memberId) {
 @GetMapping("/{id}")
 
 }

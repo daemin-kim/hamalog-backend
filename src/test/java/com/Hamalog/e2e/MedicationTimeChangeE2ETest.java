@@ -2,7 +2,9 @@ package com.Hamalog.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -100,6 +102,119 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         assertThat(timeIds(today)).containsExactly(morning);
         assertThat(statusOf(today, morning)).isIn("TAKEN", "TAKEN_LATE");
         assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.plusDays(1)))).containsExactly(newMorning);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("수정 두 번: 오늘 08:00 기록 → 20:00 → 21:00 이어도 오늘 회차는 기록한 08:00 하나, 요약·전체 회차 그대로")
+    void editTwiceOnRecordedDayKeepsSingleDose() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+        JsonNode before = getJson("/medication-doses?date={d}", TODAY);
+        int totalBefore = dose(before, morning).get("totalCount").asInt();
+
+        long evening = editTime(morning, "20:00").get("medicationTimeId").asLong();
+        JsonNode edited = editTime(evening, "21:00");
+
+        assertThat(edited.get("effectiveFrom").asText()).as("아직 적용 전이던 20:00 의 적용일(내일)을 이어받음")
+                .isEqualTo(TODAY.plusDays(1).toString());
+        JsonNode today = getJson("/medication-doses?date={d}", TODAY);
+        assertThat(timeIds(today)).containsExactly(morning);
+        assertThat(today.get("summary")).isEqualTo(before.get("summary"));
+        assertThat(dose(today, morning).get("totalCount").asInt()).isEqualTo(totalBefore).isEqualTo(7);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.plusDays(1))))
+                .containsExactly(edited.get("medicationTimeId").asLong());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("지웠다 다시 넣기: 오늘 기록한 08:00 을 지우고 08:00 을 다시 넣으면 새 시각은 내일부터 (오늘 08:00 회차 하나)")
+    void deleteThenReAddSameTimeStartsTomorrow() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+
+        deleteTime(morning);
+        JsonNode reAdded = postTime(scheduleId, "08:00");
+
+        assertThat(reAdded.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(morning);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.plusDays(1))))
+                .containsExactly(reAdded.get("medicationTimeId").asLong());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("시각 검증: 복용 중인 같은 시각은 409 DUPLICATE_MEDICATION_TIME (추가·수정), 복용 중인 시각 20개 뒤 추가는 400")
+    void rejectsDuplicateAndTooManyTimes() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY, 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        addTime(scheduleId, "09:00");
+
+        mockMvc.perform(timeRequest(post("/medication-schedule/{id}/times", scheduleId), "08:00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_MEDICATION_TIME"));
+        mockMvc.perform(timeRequest(put("/medication-time/{id}", morning), "09:00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_MEDICATION_TIME"));
+        // 지운 시각과 같은 시각은 다시 넣을 수 있다
+        deleteTime(morning);
+        postTime(scheduleId, "08:00");
+
+        for (int hour = 10; hour < 28; hour++) {
+            postTime(scheduleId, String.format("%02d:00", hour % 24));
+        }
+        mockMvc.perform(timeRequest(post("/medication-schedule/{id}/times", scheduleId), "04:30"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_MEDICATION_TIMES"));
+        assertThat(getJson("/medication-schedule/{id}/times", scheduleId)).hasSize(20);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("등록한 날 추가한 시각은 적용일 null - 나중에 시작일을 앞당기면 앞당긴 날짜에도 회차가 있고 소급 기록·전체 회차가 맞다")
+    void timesAddedOnRegistrationDayFollowMovedStartDate() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createScheduleRegisteredNow(TODAY, 7, "혈압약");
+        JsonNode added = postTime(scheduleId, "08:00");
+        long morning = added.get("medicationTimeId").asLong();
+        assertThat(added.get("effectiveFrom").isNull()).as("등록한 날 = 처음부터 있던 시각").isTrue();
+
+        mockMvc.perform(put("/medication-schedule/{id}", scheduleId)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("name", "혈압약",
+                                "startOfAd", TODAY.minusDays(3).toString(), "prescriptionDays", 7, "perDay", 1,
+                                "alarmType", "SOUND"))))
+                .andExpect(status().isOk());
+
+        JsonNode earliest = getJson("/medication-doses?date={d}", TODAY.minusDays(3));
+        assertThat(timeIds(earliest)).containsExactly(morning);
+        assertThat(statusOf(earliest, morning)).isEqualTo("BEFORE_REGISTRATION");
+        recordDose(scheduleId, morning, TODAY.minusDays(3), "TAKEN");
+        JsonNode recorded = dose(getJson("/medication-doses?date={d}", TODAY.minusDays(3)), morning);
+        assertThat(recorded.get("doseIndex").asInt()).isEqualTo(1);
+        assertThat(recorded.get("totalCount").asInt()).isEqualTo(7);
+        assertThat(dose(getJson("/medication-doses?date={d}", TODAY), morning).get("doseIndex").asInt()).isEqualTo(4);
+    }
+
+    /** 시각 추가 (RecordE2ESupport.addTime 과 달리 적용일을 되돌리지 않는다) */
+    private JsonNode postTime(long scheduleId, String takeTime) throws Exception {
+        String body = mockMvc.perform(timeRequest(post("/medication-schedule/{id}/times", scheduleId), takeTime))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body);
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder timeRequest(
+            org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder, String takeTime) {
+        return builder.header("Authorization", bearerToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"takeTime\":\"" + takeTime + "\"}");
     }
 
     private void deleteTime(long timeId) throws Exception {

@@ -170,7 +170,7 @@ class MedicationTimeServiceTest {
             when(savedTime.getMedicationSchedule()).thenReturn(mockSchedule);
             when(savedTime.getTakeTime()).thenReturn(LocalTime.of(12, 30));
 
-            when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
+            when(medicationScheduleRepository.findByIdForUpdate(scheduleId)).thenReturn(Optional.of(mockSchedule));
             when(medicationTimeRepository.save(any(MedicationTime.class))).thenReturn(savedTime);
 
             // when
@@ -189,7 +189,7 @@ class MedicationTimeServiceTest {
             Long scheduleId = 999L;
             MedicationTimeCreateRequest request = new MedicationTimeCreateRequest(LocalTime.of(12, 30));
 
-            when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.empty());
+            when(medicationScheduleRepository.findByIdForUpdate(scheduleId)).thenReturn(Optional.empty());
 
             // when & then
             assertThatThrownBy(() -> medicationTimeService.createMedicationTime(scheduleId, request))
@@ -208,6 +208,7 @@ class MedicationTimeServiceTest {
             oldTime = new MedicationTime(mockSchedule, LocalTime.of(9, 0), LocalDate.of(2026, 11, 1));
             org.springframework.test.util.ReflectionTestUtils.setField(oldTime, "medicationTimeId", 1L);
             lenient().when(medicationTimeRepository.findByIdWithScheduleAndMember(1L)).thenReturn(Optional.of(oldTime));
+            lenient().when(medicationScheduleRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(mockSchedule));
             lenient().when(medicationTimeRepository.save(any(MedicationTime.class))).thenAnswer(invocation -> {
                 MedicationTime saved = invocation.getArgument(0);
                 org.springframework.test.util.ReflectionTestUtils.setField(saved, "medicationTimeId", 2L);
@@ -247,6 +248,21 @@ class MedicationTimeServiceTest {
             assertThat(result.effectiveFrom()).isEqualTo(NOW.toLocalDate().plusDays(1));
             assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().plusDays(1).atTime(4, 0));
             assertThat(oldTime.isDeletedAt(NOW.toLocalDate().atTime(9, 0))).as("오늘 09:00 회차는 남음").isFalse();
+        }
+
+        @Test
+        @DisplayName("성공: 옛 시각이 아직 적용 전(내일부터)이면 새 시각도 그 적용일부터 (같은 날 두 번 바꿔도 오늘 회차가 둘이 되지 않음)")
+        void success_inheritsNotYetEffectiveStart() {
+            MedicationTime pending = new MedicationTime(mockSchedule, LocalTime.of(20, 0), NOW.toLocalDate().plusDays(1));
+            org.springframework.test.util.ReflectionTestUtils.setField(pending, "medicationTimeId", 3L);
+            when(medicationTimeRepository.findByIdWithScheduleAndMember(3L)).thenReturn(Optional.of(pending));
+            when(medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(3L, NOW.toLocalDate()))
+                    .thenReturn(false);
+
+            MedicationTimeResponse result = medicationTimeService.updateMedicationTime(
+                    3L, new MedicationTimeUpdateRequest(LocalTime.of(21, 0)));
+
+            assertThat(result.effectiveFrom()).isEqualTo(NOW.toLocalDate().plusDays(1));
         }
 
         @Test

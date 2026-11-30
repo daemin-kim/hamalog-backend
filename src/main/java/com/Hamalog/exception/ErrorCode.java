@@ -33,6 +33,9 @@ public enum ErrorCode {
     DUPLICATE_GROUP_NAME(HttpStatus.CONFLICT, "DUPLICATE_GROUP_NAME", "이미 존재하는 그룹 이름입니다."),
     DUPLICATE_MEDICATION_RECORD(HttpStatus.CONFLICT, "DUPLICATE_MEDICATION_RECORD", "해당 날짜의 복용 기록이 이미 있습니다."),
     INVALID_DOSE_DATE(HttpStatus.BAD_REQUEST, "INVALID_DOSE_DATE", "기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다."),
+    TOO_MANY_MEDICATION_TIMES(HttpStatus.BAD_REQUEST, "TOO_MANY_MEDICATION_TIMES", "약 하나에 복용 시각은 20개까지 둘 수 있어요."),
+    DUPLICATE_MEDICATION_TIME(HttpStatus.CONFLICT, "DUPLICATE_MEDICATION_TIME", "이미 같은 복용 시각이 있어요."),
+    TOO_MANY_MEDICATION_SCHEDULES(HttpStatus.BAD_REQUEST, "TOO_MANY_MEDICATION_SCHEDULES", "약은 200개까지 등록할 수 있어요."),
 
     // Business Logic Errors - Side Effect
     SIDE_EFFECT_NOT_FOUND(HttpStatus.NOT_FOUND, "SIDE_EFFECT_NOT_FOUND", "부작용 정보를 찾을 수 없습니다."),

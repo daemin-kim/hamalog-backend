@@ -683,15 +683,15 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 이미지 조회 | `/medication-schedule/{id}/image` | `GET` | 없으면 404 |
 | 이미지 수정 | `/medication-schedule/{id}/image` | `PUT` | 이미지 교체 |
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
+| 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 (삭제한 시각 제외) |
+| 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | 201. 같은 시각 409 `DUPLICATE_MEDICATION_TIME`, 시각 20개 넘으면 400 `TOO_MANY_MEDICATION_TIMES` (아래 알림 시간 API) |
+| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
+| 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
 
 - **사진 파일 정리**: 스케줄 삭제·사진 삭제·회원 최종 삭제 때 서버의 사진 파일도 지운다 (DB 변경이 커밋된 뒤).
 - **사진 교체**(`PUT .../image`)는 새 파일을 먼저 검증·저장하고 DB 를 바꾼 뒤 이전 파일을 지운다. 새 파일이 거절되면
   (`400 INVALID_FILE_TYPE`·`413 FILE_SIZE_EXCEEDED`) 이전 사진이 그대로 남는다 (예전에는 이전 파일부터 지워 사진이 사라졌다).
 - 사진 조회에서 파일이 없으면 `404` (`FILE_NOT_FOUND`).
-| 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 |
-| 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
-| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
-| 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
 
 **복약 스케줄 데이터 구조**
 
@@ -783,9 +783,15 @@ formData.append('image', imageFile); // 선택
   - 응답의 `medicationTimeId` 는 **새 시각 ID** 입니다 (요청 경로의 ID 와 다름). 앱은 복용 알림·화면의 시각 ID 를 새 ID 로 바꿔야 하고, 옛 ID 는 목록·조회·수정·삭제에서 404 입니다.
   - 옛 시각의 회차는 삭제와 같은 규칙으로 남습니다 (지난 회차 그대로, 오늘 회차는 기록이 있으면 남음). 지난 날짜의 회차·기록은 옛 시각 ID 로 조회됩니다.
   - 새 시각은 오늘 옛 시각에 기록이 있으면 **내일부터**, 없으면 **오늘부터** 적용됩니다 (`effectiveFrom`). 같은 날 회차가 둘이 되지 않습니다.
+    옛 시각이 아직 적용 전이면(오늘 한 번 바꿔 내일부터인 시각을 또 바꿈) 그 적용일을 이어받습니다 — 08:00 을 기록한 날 20:00 → 21:00 으로
+    두 번 바꿔도 오늘 회차는 기록한 08:00 하나, 21:00 은 내일부터 (예전에는 두 번째 수정이 오늘부터라 오늘 회차가 둘이었습니다).
   - 새 시각의 오늘 회차가 이미 지난 시각이면 `BEFORE_REGISTRATION` (등록 전 회차, 기록 가능) 입니다.
   - 같은 시각으로 보내면 아무것도 바뀌지 않고 같은 ID 를 돌려줍니다.
 - 삭제된 시간은 목록·단건 조회·수정·재삭제에서 404 입니다.
+- **같은 시각 중복 금지**: 복용 중인(삭제 안 된) 다른 시각과 같은 시각으로 추가·수정하면 `409 DUPLICATE_MEDICATION_TIME`. 지운 시각과 같은 시각은 다시 넣을 수 있다.
+- **시각 개수 상한**: 약 하나에 복용 중인 시각 **20개**까지 (1일 복용 횟수 최대 10의 두 배 — 앱이 시각을 바꿀 때 새 시각을 먼저 더하고 옛 시각을 지우므로 잠깐 늘어나도 되게). 넘게 추가하면 `400 TOO_MANY_MEDICATION_TIMES`. (예전에는 무제한)
+- **추가한 시각의 적용일**: 스케줄을 **만든 날**(04:00 기준) 추가한 시각은 처음부터 있던 시각이라 `effectiveFrom: null`(복용 시작일부터) — 나중에 시작일을 앞당기면 앞당긴 날짜에도 회차가 생기고 소급 기록·`totalCount` 가 맞습니다 (예전에는 그때의 시작일을 적용일로 저장해 앞당긴 날짜의 회차가 없고 소급 기록이 400 이었습니다. 이미 저장된 행은 V36 이 고칩니다). 그 뒤에 추가한 시각은 **추가한 날부터**.
+- **오늘 지운 시각을 다시 넣기**: 오늘 기록이 있어 회차가 남은 시각(예: 기록한 08:00 을 지움)과 같은 시각을 다시 넣으면 새 시각은 **내일부터** (오늘 08:00 회차가 둘이 되지 않게). 아직 적용 전이던 시각을 지우고 다시 넣으면 그 적용일부터.
 
 **알림 시간 생성/수정 요청**
 
@@ -806,7 +812,7 @@ formData.append('image', imageFile); // 선택
 }
 ```
 
-- `effectiveFrom`: 이 시각이 적용되기 시작하는 날짜 (`null` 이면 복용 시작일부터). 복용 중에 추가하거나 수정한 시각에 있다.
+- `effectiveFrom`: 이 시각이 적용되기 시작하는 날짜 (`null` 이면 복용 시작일부터 — 스케줄을 만든 날 추가한 시각, 시작일을 바꾸면 따라간다). 복용 중에 추가하거나 수정한 시각에 있다.
 
 ---
 
@@ -2317,6 +2323,8 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `RECORD_NOT_FOUND` | 복약 기록을 찾을 수 없습니다. | 404 |
 | `TIME_NOT_FOUND` | 복약 시간 정보를 찾을 수 없습니다. | 404 |
 | `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
+| `DUPLICATE_MEDICATION_TIME` | 이미 같은 복용 시각이 있어요. (복용 중인 다른 시각과 같은 시각으로 추가·수정) | 409 |
+| `TOO_MANY_MEDICATION_TIMES` | 약 하나에 복용 시각은 20개까지 둘 수 있어요. | 400 |
 | `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
 | `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
 | `INVALID_START_DATE` | 복용 시작일은 오늘 기준 1년 전부터 1년 뒤까지 정할 수 있어요. (스케줄 등록, 수정에서 시작일을 바꿀 때) | 400 |

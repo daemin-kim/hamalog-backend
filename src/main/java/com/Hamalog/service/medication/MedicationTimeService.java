@@ -6,6 +6,8 @@ import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.dto.medication.request.MedicationTimeCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationTimeUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationTimeResponse;
+import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
@@ -14,6 +16,7 @@ import com.Hamalog.repository.medication.MedicationTimeRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +34,13 @@ public class MedicationTimeService {
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final MedicationRecordRepository medicationRecordRepository;
     private final Clock clock;
+
+    /**
+     * 스케줄 하나의 복용 중(삭제 안 된) 시각 상한. 1일 복용 횟수 상한(10)의 두 배 - 앱은 시각을 바꿀 때 새 시각을 먼저 더하고
+     * 옛 시각을 지우므로(중간에 실패해도 0개가 되지 않게) 잠깐 perDay 보다 많아진다. 시각 수만큼 회차 계산이 늘어나므로 묶는다
+     * (예전에는 무제한이라 시각 125개도 201 이었다).
+     */
+    static final int MAX_ACTIVE_TIMES_PER_SCHEDULE = 20;
 
     /**
      * 스케줄별 알림 시간 목록 조회
@@ -63,21 +73,36 @@ public class MedicationTimeService {
     }
 
     /**
-     * 알림 시간 추가
+     * 알림 시간 추가.
+     *
+     * <ul>
+     *   <li>스케줄을 만든 날(논리적 날짜)에 추가한 시각은 처음부터 있던 시각 = 적용일 null (복용 시작일부터).
+     *       나중에 시작일을 앞당겨도 그 날짜들에 회차가 생긴다 (예전에는 그때의 시작일을 적용일로 저장해 앞당긴 날짜의 회차가 없었다)</li>
+     *   <li>그 뒤에 추가한 시각은 추가한 날부터 (지난 날짜에 놓친 회차가 생기지 않게)</li>
+     *   <li>오늘 지우거나 바꾼 같은 시각을 다시 넣으면 그 시각이 오늘 남긴 회차와 겹치지 않게 미룬다 ({@link #reAddedEffectiveFrom})</li>
+     * </ul>
+     *
+     * @throws com.Hamalog.exception.CustomException DUPLICATE_MEDICATION_TIME(409) 이미 같은 시각이 있음,
+     *                                               TOO_MANY_MEDICATION_TIMES(400) 시각 {@value #MAX_ACTIVE_TIMES_PER_SCHEDULE}개 초과
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationTimeResponse createMedicationTime(Long scheduleId, MedicationTimeCreateRequest request) {
         log.info("복약 알림 시간 생성 - scheduleId: {}, time: {}", scheduleId, request.takeTime());
 
-        MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId)
+        // 같은 스케줄의 시각 추가·수정을 차례로 (개수 상한·중복 확인이 동시 요청에도 맞게)
+        MedicationSchedule schedule = medicationScheduleRepository.findByIdForUpdate(scheduleId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
+        validateTakeTime(schedule, request.takeTime(), null);
 
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = DosePolicy.logicalDateOf(now);
+        LocalDate effectiveFrom = later(isRegistrationDay(schedule, today) ? null : today,
+                reAddedEffectiveFrom(schedule, request.takeTime(), today));
         // 생긴 시각 (D44: 이 시각 전에 예정된 회차는 기록이 없으면 BEFORE_REGISTRATION)
-        MedicationTime time = new MedicationTime(
-                schedule, request.takeTime(), resolveEffectiveFrom(schedule), LocalDateTime.now(clock));
+        MedicationTime time = new MedicationTime(schedule, request.takeTime(), effectiveFrom, now);
         MedicationTime savedTime = medicationTimeRepository.save(time);
 
-        log.info("복약 알림 시간 생성 완료 - timeId: {}", savedTime.getMedicationTimeId());
+        log.info("복약 알림 시간 생성 완료 - timeId: {}, effectiveFrom: {}", savedTime.getMedicationTimeId(), effectiveFrom);
         return MedicationTimeResponse.from(savedTime);
     }
 
@@ -86,7 +111,11 @@ public class MedicationTimeService {
      *
      * <p>예전에는 take_time 을 그 자리에서 바꿔, 지난 회차의 예정 시각과 늦게 먹음 판정까지 바뀌었다 (기록이 다시 쓰임).
      * 이제 옛 시각의 회차는 {@link #retire} 규칙대로 남고, 새 시각은 변경 당일 옛 시각에 기록이 있으면 다음 논리일부터,
-     * 없으면 당일부터 적용된다 (같은 날 회차가 둘이 되지 않게). 같은 시각으로 바꾸면 아무것도 하지 않는다.
+     * 없으면 당일부터 적용된다 (같은 날 회차가 둘이 되지 않게). 옛 시각이 아직 적용 전이면(오늘 이미 한 번 바꿔 내일부터인 시각)
+     * 그 적용일을 이어받는다 - 08:00 을 기록한 날 20:00 → 21:00 으로 두 번 바꾸면 21:00 도 내일부터다
+     * (예전에는 두 번째 수정이 오늘부터라 오늘 회차가 08:00·21:00 둘이었다). 같은 시각으로 바꾸면 아무것도 하지 않는다.
+     *
+     * @throws com.Hamalog.exception.CustomException DUPLICATE_MEDICATION_TIME(409) 바꿀 시각이 이미 다른 시각으로 있음
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationTimeResponse updateMedicationTime(Long timeId, MedicationTimeUpdateRequest request) {
@@ -96,13 +125,17 @@ public class MedicationTimeService {
         if (oldTime.getTakeTime().equals(request.takeTime())) {
             return MedicationTimeResponse.from(oldTime);
         }
+        MedicationSchedule schedule = medicationScheduleRepository
+                .findByIdForUpdate(oldTime.getMedicationSchedule().getMedicationScheduleId())
+                .orElseThrow(MedicationScheduleNotFoundException::new);
+        validateTakeTime(schedule, request.takeTime(), oldTime);
 
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate today = DosePolicy.logicalDateOf(now);
         boolean recordedToday = retire(oldTime, today);
-        LocalDate effectiveFrom = recordedToday ? today.plusDays(1) : today;
+        LocalDate effectiveFrom = later(recordedToday ? today.plusDays(1) : today, oldTime.getEffectiveFrom());
         MedicationTime newTime = medicationTimeRepository.save(new MedicationTime(
-                oldTime.getMedicationSchedule(), request.takeTime(), effectiveFrom, now));
+                schedule, request.takeTime(), effectiveFrom, now));
 
         log.info("복약 알림 시간 수정 완료 - oldTimeId: {}, newTimeId: {}, effectiveFrom: {}",
                 timeId, newTime.getMedicationTimeId(), effectiveFrom);
@@ -160,15 +193,58 @@ public class MedicationTimeService {
     }
 
     /**
-     * 스케줄을 만든 날(논리적 날짜)에 추가한 시각은 처음부터 있던 시각으로 보고 복용 시작일부터 적용한다.
-     * 그 뒤에 추가한 시각은 추가한 날부터 적용해 지난 날짜에 놓친 회차가 생기지 않게 한다.
+     * 스케줄을 만든 날(논리적 날짜)인지 - 그날 추가한 시각은 처음부터 있던 시각으로 본다 (적용일 null)
      */
-    private LocalDate resolveEffectiveFrom(MedicationSchedule schedule) {
-        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+    private static boolean isRegistrationDay(MedicationSchedule schedule, LocalDate today) {
         LocalDateTime createdAt = schedule.getCreatedAt();
-        if (createdAt != null && !today.isAfter(DosePolicy.logicalDateOf(createdAt))) {
-            return schedule.getStartOfAd();
+        return createdAt != null && !today.isAfter(DosePolicy.logicalDateOf(createdAt));
+    }
+
+    /**
+     * 오늘 지우거나 바꾼 같은 시각을 다시 넣을 때의 가장 이른 적용일 (없으면 null).
+     * 그 시각이 오늘 회차를 남겼으면(기록이 있어 deleted_at = 내일 04:00) 내일부터, 아직 적용 전이던 시각이면 그 적용일부터 -
+     * 08:00 을 기록한 날 08:00 을 지웠다 다시 넣어도 오늘 08:00 회차가 둘이 되지 않는다.
+     */
+    private static LocalDate reAddedEffectiveFrom(MedicationSchedule schedule, LocalTime takeTime, LocalDate today) {
+        LocalDateTime todayStart = today.atTime(DosePolicy.DAY_START);
+        LocalDate effectiveFrom = null;
+        for (MedicationTime retired : schedule.getMedicationTimes()) {
+            if (!retired.isDeleted() || !retired.getTakeTime().equals(takeTime)
+                    || retired.getDeletedAt().isBefore(todayStart)) {
+                continue; // 어제까지 끝난 시각은 오늘 이후와 겹치지 않는다
+            }
+            if (!retired.isDeletedAt(DosePolicy.plannedAt(today, takeTime)) && retired.isEffectiveOn(today)) {
+                effectiveFrom = later(effectiveFrom, today.plusDays(1)); // 오늘 회차를 남긴 시각
+            }
+            if (retired.getEffectiveFrom() != null && retired.getEffectiveFrom().isAfter(today)) {
+                effectiveFrom = later(effectiveFrom, retired.getEffectiveFrom()); // 아직 적용 전이던 시각
+            }
         }
-        return today;
+        return effectiveFrom;
+    }
+
+    /**
+     * 새 시각 검증: 복용 중인 시각과 같은 시각은 409, 복용 중인 시각이 {@value #MAX_ACTIVE_TIMES_PER_SCHEDULE}개면 400 (추가만).
+     *
+     * @param replacing 수정이면 바뀌는 옛 시각 (개수에서 빠짐), 추가면 null
+     */
+    private static void validateTakeTime(MedicationSchedule schedule, LocalTime takeTime, MedicationTime replacing) {
+        List<MedicationTime> active = schedule.getMedicationTimes().stream()
+                .filter(time -> !time.isDeleted() && time != replacing)
+                .toList();
+        if (active.stream().anyMatch(time -> time.getTakeTime().equals(takeTime))) {
+            throw new CustomException(ErrorCode.DUPLICATE_MEDICATION_TIME);
+        }
+        if (replacing == null && active.size() >= MAX_ACTIVE_TIMES_PER_SCHEDULE) {
+            throw new CustomException(ErrorCode.TOO_MANY_MEDICATION_TIMES);
+        }
+    }
+
+    /** 늦은 날짜 (null 은 '처음부터'라 가장 이르다) */
+    private static LocalDate later(LocalDate a, LocalDate b) {
+        if (a == null) {
+            return b;
+        }
+        return b == null || !b.isAfter(a) ? a : b;
     }
 }

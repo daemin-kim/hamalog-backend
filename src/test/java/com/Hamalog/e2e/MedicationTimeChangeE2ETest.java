@@ -244,6 +244,43 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
     }
 
     /** 시각 추가 (RecordE2ESupport.addTime 과 달리 적용일을 되돌리지 않는다) */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("등록한 날 기록 없는 시각을 바꾸면 처음부터 새 시각 - 지난 날짜에도 09:00 만 (옛 08:00 없음), 소급 기록도 09:00 으로 (리뷰)")
+    void editOnRegistrationDayReplacesFromStart() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createScheduleRegisteredNow(TODAY.minusDays(3), 7, "혈압약");
+        long morning = postTime(scheduleId, "08:00").get("medicationTimeId").asLong();
+
+        JsonNode edited = editTime(morning, "09:00");
+        long newMorning = edited.get("medicationTimeId").asLong();
+
+        assertThat(edited.get("effectiveFrom").isNull()).isTrue();
+        JsonNode earliest = getJson("/medication-doses?date={d}", TODAY.minusDays(3));
+        assertThat(timeIds(earliest)).containsExactly(newMorning);
+        assertThat(statusOf(earliest, newMorning)).isEqualTo("BEFORE_REGISTRATION");
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(newMorning);
+        assertThat(dose(getJson("/medication-doses?date={d}", TODAY), newMorning).get("totalCount").asInt()).isEqualTo(7);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("등록한 날 기록 없는 시각을 지우면 지난 날짜에도 없다 / 기록이 있으면 예전 규칙 그대로 (기록 보존)")
+    void deleteOnRegistrationDayErasesUnlessRecorded() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createScheduleRegisteredNow(TODAY.minusDays(3), 7, "혈압약");
+        long morning = postTime(scheduleId, "08:00").get("medicationTimeId").asLong();
+        long evening = postTime(scheduleId, "20:00").get("medicationTimeId").asLong();
+        recordDose(scheduleId, evening, TODAY.minusDays(3), "TAKEN"); // 소급 기록
+
+        deleteTime(morning);
+        long newEvening = editTime(evening, "21:00").get("medicationTimeId").asLong();
+
+        JsonNode earliest = getJson("/medication-doses?date={d}", TODAY.minusDays(3));
+        assertThat(timeIds(earliest)).as("지운 08:00 은 없고, 기록한 20:00 은 남음").containsExactly(evening);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(newEvening);
+    }
+
     private JsonNode postTime(long scheduleId, String takeTime) throws Exception {
         String body = mockMvc.perform(timeRequest(post("/medication-schedule/{id}/times", scheduleId), takeTime))
                 .andExpect(status().isCreated())

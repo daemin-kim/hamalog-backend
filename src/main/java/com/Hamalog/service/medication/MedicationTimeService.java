@@ -132,11 +132,15 @@ public class MedicationTimeService {
 
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate today = DosePolicy.logicalDateOf(now);
-        boolean recordedToday = retire(oldTime, today);
+        // 등록한 날 기록 없는 시각을 바꾸면 처음부터 새 시각이던 것으로 (지난 날짜에도 새 시각, 옛 시각은 없음)
+        boolean erased = eraseOnRegistrationDay(schedule, oldTime, today);
+        boolean recordedToday = !erased && retire(oldTime, today);
+        LocalDate base = erased
+                ? oldTime.getEffectiveFrom()
+                : later(recordedToday ? today.plusDays(1) : today, oldTime.getEffectiveFrom());
         // 바꾼 시각(새 값)이 오늘 지우거나 바꾼 같은 시각이면 그 시각이 오늘 남긴 회차와 겹치지 않게 미룬다 - 추가와 같은 규칙
         // (리뷰: 08:00 기록 → 08:00 삭제 → 20:00 을 08:00 으로 수정하면 오늘 08:00 회차가 둘이 됐다)
-        LocalDate effectiveFrom = later(later(recordedToday ? today.plusDays(1) : today, oldTime.getEffectiveFrom()),
-                reAddedEffectiveFrom(schedule, request.takeTime(), today));
+        LocalDate effectiveFrom = later(base, reAddedEffectiveFrom(schedule, request.takeTime(), today));
         MedicationTime newTime = medicationTimeRepository.save(new MedicationTime(
                 schedule, request.takeTime(), effectiveFrom, now));
 
@@ -155,7 +159,10 @@ public class MedicationTimeService {
         log.info("복약 알림 시간 삭제 - timeId: {}", timeId);
 
         MedicationTime time = findActiveTime(timeId);
-        retire(time, DosePolicy.logicalDateOf(LocalDateTime.now(clock)));
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        if (!eraseOnRegistrationDay(time.getMedicationSchedule(), time, today)) {
+            retire(time, today);
+        }
 
         log.info("복약 알림 시간 삭제 완료 - timeId: {}", timeId);
     }
@@ -177,6 +184,24 @@ public class MedicationTimeService {
         LocalDate firstDayWithout = recordedToday ? today.plusDays(1) : today;
         time.delete(firstDayWithout.atTime(DosePolicy.DAY_START));
         return recordedToday;
+    }
+
+    /**
+     * 스케줄을 등록한 날, 기록이 하나도 없는 시각을 지우거나 바꾸면 처음부터 없던 시각으로 본다 - 그날 넣은 시각을
+     * 시작일부터 있던 시각으로 보는 것(적용일 null, V36)과 짝이다. 예전에는 시작일이 과거인 약을 등록한 날 08:00 → 09:00 으로
+     * 바꾸면 지난 날짜에는 옛 08:00 이 등록 전 회차로 남고(소급 기록도 08:00 으로), 지운 시각도 지난 날짜에 보였다 (리뷰).
+     * 기록이 하나라도 있으면 {@link #retire} 규칙 그대로 (기록 보존).
+     *
+     * @return 지웠는지 (deleted_at = 시작일과 오늘 중 이른 날 04:00 → 회차가 하나도 없음)
+     */
+    private boolean eraseOnRegistrationDay(MedicationSchedule schedule, MedicationTime time, LocalDate today) {
+        if (!isRegistrationDay(schedule, today)
+                || medicationRecordRepository.existsByMedicationTime_MedicationTimeId(time.getMedicationTimeId())) {
+            return false;
+        }
+        LocalDate first = schedule.getStartOfAd().isBefore(today) ? schedule.getStartOfAd() : today;
+        time.delete(first.atTime(DosePolicy.DAY_START));
+        return true;
     }
 
     /**

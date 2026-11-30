@@ -34,6 +34,8 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
     // 복용 회차(복약 시간 + 날짜) 기록 존재 여부 (중복 생성 방지)
     boolean existsByMedicationTime_MedicationTimeIdAndScheduledDate(Long medicationTimeId, LocalDate scheduledDate);
 
+    boolean existsByMedicationTime_MedicationTimeId(Long medicationTimeId);
+
     // 복용 회차 기록 잠금 조회 (SELECT … FOR UPDATE) - 같은 회차 동시 덮어쓰기·취소를 줄 세워 낙관적 락 충돌을 막는다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT mr FROM MedicationRecord mr " +

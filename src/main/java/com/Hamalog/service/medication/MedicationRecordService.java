@@ -17,7 +17,6 @@ import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.medication.MedicationRecordRepository;
 import com.Hamalog.repository.medication.MedicationScheduleRepository;
 import com.Hamalog.repository.medication.MedicationTimeRepository;
-import com.Hamalog.repository.member.MemberRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -41,7 +40,6 @@ public class MedicationRecordService {
     private final MedicationRecordRepository medicationRecordRepository;
     private final MedicationScheduleRepository medicationScheduleRepository;
     private final MedicationTimeRepository medicationTimeRepository;
-    private final MemberRepository memberRepository;
     private final Clock clock;
 
     /**

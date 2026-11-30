@@ -82,12 +82,13 @@ to_camel_case() {
     echo "$1" | sed 's/\([A-Z]\)/_\L\1/g' | sed 's/^_//'
 }
 
+# macOS(BSD sed)에는 \L 이 없어 대문자 앞에 구분자만 넣고 tr 로 소문자로 바꾼다 (GNU sed 에서도 같게 동작)
 to_snake_case() {
-    echo "$1" | sed 's/\([A-Z]\)/_\L\1/g' | sed 's/^_//' | tr '[:upper:]' '[:lower:]'
+    echo "$1" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]'
 }
 
 to_kebab_case() {
-    echo "$1" | sed 's/\([A-Z]\)/-\L\1/g' | sed 's/^-//'
+    echo "$1" | sed -E 's/([a-z0-9])([A-Z])/\1-\2/g' | tr '[:upper:]' '[:lower:]'
 }
 
 # 변수 설정
@@ -203,15 +204,11 @@ echo -e "${YELLOW}Request DTO 생성 중...${NC}"
 cat > "$PROJECT_ROOT/$PACKAGE_PATH/dto/$DOMAIN_LOWER/request/${DOMAIN}CreateRequest.java" << EOF
 package com.Hamalog.dto.$DOMAIN_LOWER.request;
 
-import jakarta.validation.constraints.NotNull;
-
 /**
- * $DOMAIN 생성 요청 DTO
+ * $DOMAIN 생성 요청 DTO. 회원 ID 는 넣지 않는다 — 컨트롤러가 @CurrentMemberId 로 받아 서비스에 넘긴다.
  */
 public record ${DOMAIN}CreateRequest(
-    @NotNull(message = "회원 ID는 필수입니다")
-    Long memberId
-    // TODO: 추가 필드 정의
+    // TODO: 필드 정의 (jakarta.validation 어노테이션과 함께)
 ) {}
 EOF
 echo -e "  ${GREEN}✓${NC} ${DOMAIN}CreateRequest.java"
@@ -325,7 +322,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * $DOMAIN 서비스
+ * $DOMAIN 서비스. memberId 는 늘 인증 주체(컨트롤러의 @CurrentMemberId)이며, 단건 조회·수정·삭제는
+ * 회원 ID 를 함께 넣어 찾는다 — 남의 것이면 없는 것과 같이 404 (소유권 확인을 조회 조건으로).
  */
 @Service
 @RequiredArgsConstructor
@@ -339,12 +337,10 @@ public class ${DOMAIN}Service {
     /**
      * $DOMAIN 생성
      */
-    @Transactional
-    public ${DOMAIN}Response create(${DOMAIN}CreateRequest request) {
-        log.info("$DOMAIN 생성 요청 - memberId: {}", request.memberId());
-
+    @Transactional(rollbackFor = {Exception.class})
+    public ${DOMAIN}Response create(Long memberId, ${DOMAIN}CreateRequest request) {
         // 1. 회원 조회
-        Member member = memberRepository.findById(request.memberId())
+        Member member = memberRepository.findById(memberId)
             .orElseThrow(ErrorCode.MEMBER_NOT_FOUND::toException);
 
         // 2. 엔티티 생성
@@ -358,31 +354,26 @@ public class ${DOMAIN}Service {
     }
 
     /**
-     * $DOMAIN 상세 조회
+     * 내 $DOMAIN 상세 조회
      */
-    public ${DOMAIN}Response findById(Long ${DOMAIN_CAMEL}Id) {
-        $DOMAIN entity = ${DOMAIN_CAMEL}Repository.findById(${DOMAIN_CAMEL}Id)
-            .orElseThrow(ErrorCode.RESOURCE_NOT_FOUND::toException);
-        return ${DOMAIN}Response.from(entity);
+    public ${DOMAIN}Response findById(Long memberId, Long ${DOMAIN_CAMEL}Id) {
+        return ${DOMAIN}Response.from(findOwned(memberId, ${DOMAIN_CAMEL}Id));
     }
 
     /**
-     * $DOMAIN 목록 조회 (페이징)
+     * 내 $DOMAIN 목록 조회 (페이징)
      */
-    public Page<${DOMAIN}Response> findByMemberId(Long memberId, Pageable pageable) {
+    public Page<${DOMAIN}Response> findAllByMember(Long memberId, Pageable pageable) {
         return ${DOMAIN_CAMEL}Repository.findByMember_MemberId(memberId, pageable)
             .map(${DOMAIN}Response::from);
     }
 
     /**
-     * $DOMAIN 수정
+     * 내 $DOMAIN 수정
      */
-    @Transactional
-    public ${DOMAIN}Response update(Long ${DOMAIN_CAMEL}Id, ${DOMAIN}UpdateRequest request) {
-        log.info("$DOMAIN 수정 요청 - id: {}", ${DOMAIN_CAMEL}Id);
-
-        $DOMAIN entity = ${DOMAIN_CAMEL}Repository.findById(${DOMAIN_CAMEL}Id)
-            .orElseThrow(ErrorCode.RESOURCE_NOT_FOUND::toException);
+    @Transactional(rollbackFor = {Exception.class})
+    public ${DOMAIN}Response update(Long memberId, Long ${DOMAIN_CAMEL}Id, ${DOMAIN}UpdateRequest request) {
+        $DOMAIN entity = findOwned(memberId, ${DOMAIN_CAMEL}Id);
 
         // TODO: 필드 업데이트 로직 추가
 
@@ -390,25 +381,16 @@ public class ${DOMAIN}Service {
     }
 
     /**
-     * $DOMAIN 삭제
+     * 내 $DOMAIN 삭제
      */
-    @Transactional
-    public void delete(Long ${DOMAIN_CAMEL}Id) {
-        log.info("$DOMAIN 삭제 요청 - id: {}", ${DOMAIN_CAMEL}Id);
-
-        $DOMAIN entity = ${DOMAIN_CAMEL}Repository.findById(${DOMAIN_CAMEL}Id)
-            .orElseThrow(ErrorCode.RESOURCE_NOT_FOUND::toException);
-
-        ${DOMAIN_CAMEL}Repository.delete(entity);
+    @Transactional(rollbackFor = {Exception.class})
+    public void delete(Long memberId, Long ${DOMAIN_CAMEL}Id) {
+        ${DOMAIN_CAMEL}Repository.delete(findOwned(memberId, ${DOMAIN_CAMEL}Id));
     }
 
-    /**
-     * 소유권 검증 (AOP용)
-     */
-    public Long getOwnerMemberId(Long ${DOMAIN_CAMEL}Id) {
-        return ${DOMAIN_CAMEL}Repository.findById(${DOMAIN_CAMEL}Id)
-            .map(entity -> entity.getMember().getMemberId())
-            .orElse(null);
+    private $DOMAIN findOwned(Long memberId, Long ${DOMAIN_CAMEL}Id) {
+        return ${DOMAIN_CAMEL}Repository.findBy${DOMAIN}IdAndMember_MemberId(${DOMAIN_CAMEL}Id, memberId)
+            .orElseThrow(ErrorCode.RESOURCE_NOT_FOUND::toException);
     }
 }
 EOF
@@ -422,9 +404,10 @@ package com.Hamalog.controller.$DOMAIN_LOWER;
 import com.Hamalog.dto.$DOMAIN_LOWER.request.${DOMAIN}CreateRequest;
 import com.Hamalog.dto.$DOMAIN_LOWER.request.${DOMAIN}UpdateRequest;
 import com.Hamalog.dto.$DOMAIN_LOWER.response.${DOMAIN}Response;
-import com.Hamalog.security.RequireResourceOwnership;
+import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.$DOMAIN_LOWER.${DOMAIN}Service;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -435,11 +418,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * $DOMAIN API 컨트롤러
+ * $DOMAIN API 컨트롤러. 회원은 토큰으로 정한다 (@CurrentMemberId) — 경로·쿼리·본문에 회원 ID 를 넣지 않는다.
+ * 목록은 생성(POST)과 같은 컬렉션의 GET, 단건은 회원 ID 를 함께 넣어 찾는다 (남의 것이면 404).
  */
 @RestController
 @RequestMapping("/$DOMAIN_KEBAB")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "bearerAuth")
 @Tag(name = "$DOMAIN", description = "$DOMAIN 관리 API")
 public class ${DOMAIN}Controller {
 
@@ -448,40 +433,43 @@ public class ${DOMAIN}Controller {
     @Operation(summary = "$DOMAIN 생성")
     @PostMapping
     public ResponseEntity<${DOMAIN}Response> create(
+            @CurrentMemberId Long memberId,
             @Valid @RequestBody ${DOMAIN}CreateRequest request) {
-        ${DOMAIN}Response response = ${DOMAIN_CAMEL}Service.create(request);
+        ${DOMAIN}Response response = ${DOMAIN_CAMEL}Service.create(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @Operation(summary = "내 $DOMAIN 목록 조회")
+    @GetMapping
+    public ResponseEntity<Page<${DOMAIN}Response>> getMine(
+            @CurrentMemberId Long memberId,
+            Pageable pageable) {
+        return ResponseEntity.ok(${DOMAIN_CAMEL}Service.findAllByMember(memberId, pageable));
     }
 
     @Operation(summary = "$DOMAIN 상세 조회")
     @GetMapping("/{id}")
-    @RequireResourceOwnership(resourceType = "${DOMAIN}", idParam = "id")
-    public ResponseEntity<${DOMAIN}Response> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(${DOMAIN_CAMEL}Service.findById(id));
-    }
-
-    @Operation(summary = "$DOMAIN 목록 조회")
-    @GetMapping("/list/{memberId}")
-    public ResponseEntity<Page<${DOMAIN}Response>> getList(
-            @PathVariable Long memberId,
-            Pageable pageable) {
-        return ResponseEntity.ok(${DOMAIN_CAMEL}Service.findByMemberId(memberId, pageable));
+    public ResponseEntity<${DOMAIN}Response> getById(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(${DOMAIN_CAMEL}Service.findById(memberId, id));
     }
 
     @Operation(summary = "$DOMAIN 수정")
     @PutMapping("/{id}")
-    @RequireResourceOwnership(resourceType = "${DOMAIN}", idParam = "id")
     public ResponseEntity<${DOMAIN}Response> update(
+            @CurrentMemberId Long memberId,
             @PathVariable Long id,
             @Valid @RequestBody ${DOMAIN}UpdateRequest request) {
-        return ResponseEntity.ok(${DOMAIN_CAMEL}Service.update(id, request));
+        return ResponseEntity.ok(${DOMAIN_CAMEL}Service.update(memberId, id, request));
     }
 
     @Operation(summary = "$DOMAIN 삭제")
     @DeleteMapping("/{id}")
-    @RequireResourceOwnership(resourceType = "${DOMAIN}", idParam = "id")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        ${DOMAIN_CAMEL}Service.delete(id);
+    public ResponseEntity<Void> delete(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long id) {
+        ${DOMAIN_CAMEL}Service.delete(memberId, id);
         return ResponseEntity.noContent().build();
     }
 }
@@ -497,7 +485,7 @@ import com.Hamalog.domain.$DOMAIN_LOWER.$DOMAIN;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.$DOMAIN_LOWER.request.${DOMAIN}CreateRequest;
 import com.Hamalog.dto.$DOMAIN_LOWER.response.${DOMAIN}Response;
-import com.Hamalog.exception.BusinessException;
+import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.$DOMAIN_LOWER.${DOMAIN}Repository;
 import com.Hamalog.repository.member.MemberRepository;
@@ -537,7 +525,7 @@ class ${DOMAIN}ServiceTest {
     @BeforeEach
     void setUp() {
         testMember = mock(Member.class);
-        when(testMember.getMemberId()).thenReturn(1L);
+        lenient().when(testMember.getMemberId()).thenReturn(1L);
     }
 
     @Nested
@@ -545,10 +533,10 @@ class ${DOMAIN}ServiceTest {
     class Create {
 
         @Test
-        @DisplayName("성공: 유효한 요청으로 생성")
+        @DisplayName("성공: 인증 회원으로 생성")
         void success_withValidRequest() {
             // given
-            ${DOMAIN}CreateRequest request = new ${DOMAIN}CreateRequest(1L);
+            ${DOMAIN}CreateRequest request = new ${DOMAIN}CreateRequest();
             $DOMAIN entity = mock($DOMAIN.class);
 
             when(memberRepository.findById(1L)).thenReturn(Optional.of(testMember));
@@ -557,7 +545,7 @@ class ${DOMAIN}ServiceTest {
             when(entity.getMember()).thenReturn(testMember);
 
             // when
-            ${DOMAIN}Response result = ${DOMAIN_CAMEL}Service.create(request);
+            ${DOMAIN}Response result = ${DOMAIN_CAMEL}Service.create(1L, request);
 
             // then
             assertThat(result).isNotNull();
@@ -568,12 +556,13 @@ class ${DOMAIN}ServiceTest {
         @DisplayName("실패: 존재하지 않는 회원")
         void fail_memberNotFound() {
             // given
-            ${DOMAIN}CreateRequest request = new ${DOMAIN}CreateRequest(999L);
+            ${DOMAIN}CreateRequest request = new ${DOMAIN}CreateRequest();
             when(memberRepository.findById(999L)).thenReturn(Optional.empty());
 
             // when & then
-            assertThatThrownBy(() -> ${DOMAIN_CAMEL}Service.create(request))
-                .isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> ${DOMAIN_CAMEL}Service.create(999L, request))
+                .isInstanceOf(CustomException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
         }
     }
 
@@ -582,16 +571,16 @@ class ${DOMAIN}ServiceTest {
     class FindById {
 
         @Test
-        @DisplayName("성공: 존재하는 ID로 조회")
+        @DisplayName("성공: 내 것을 ID로 조회")
         void success_withExistingId() {
             // given
             $DOMAIN entity = mock($DOMAIN.class);
             when(entity.get${DOMAIN}Id()).thenReturn(1L);
             when(entity.getMember()).thenReturn(testMember);
-            when(${DOMAIN_CAMEL}Repository.findById(1L)).thenReturn(Optional.of(entity));
+            when(${DOMAIN_CAMEL}Repository.findBy${DOMAIN}IdAndMember_MemberId(1L, 1L)).thenReturn(Optional.of(entity));
 
             // when
-            ${DOMAIN}Response result = ${DOMAIN_CAMEL}Service.findById(1L);
+            ${DOMAIN}Response result = ${DOMAIN_CAMEL}Service.findById(1L, 1L);
 
             // then
             assertThat(result).isNotNull();
@@ -599,14 +588,15 @@ class ${DOMAIN}ServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 존재하지 않는 ID")
+        @DisplayName("실패: 없거나 남의 것이면 404")
         void fail_notFound() {
             // given
-            when(${DOMAIN_CAMEL}Repository.findById(999L)).thenReturn(Optional.empty());
+            when(${DOMAIN_CAMEL}Repository.findBy${DOMAIN}IdAndMember_MemberId(999L, 1L)).thenReturn(Optional.empty());
 
             // when & then
-            assertThatThrownBy(() -> ${DOMAIN_CAMEL}Service.findById(999L))
-                .isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> ${DOMAIN_CAMEL}Service.findById(1L, 999L))
+                .isInstanceOf(CustomException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESOURCE_NOT_FOUND);
         }
     }
 
@@ -615,14 +605,14 @@ class ${DOMAIN}ServiceTest {
     class Delete {
 
         @Test
-        @DisplayName("성공: 존재하는 ID로 삭제")
+        @DisplayName("성공: 내 것을 ID로 삭제")
         void success_withExistingId() {
             // given
             $DOMAIN entity = mock($DOMAIN.class);
-            when(${DOMAIN_CAMEL}Repository.findById(1L)).thenReturn(Optional.of(entity));
+            when(${DOMAIN_CAMEL}Repository.findBy${DOMAIN}IdAndMember_MemberId(1L, 1L)).thenReturn(Optional.of(entity));
 
             // when
-            ${DOMAIN_CAMEL}Service.delete(1L);
+            ${DOMAIN_CAMEL}Service.delete(1L, 1L);
 
             // then
             verify(${DOMAIN_CAMEL}Repository).delete(entity);
@@ -650,7 +640,7 @@ echo -e "  1. Entity 필드 및 생성자 완성"
 echo -e "  2. DTO 필드 추가"
 echo -e "  3. Service 비즈니스 로직 구현"
 echo -e "  4. DB 마이그레이션 스크립트 추가 (V{n}__Add_${DOMAIN_SNAKE}_table.sql)"
-echo -e "  5. ErrorCode에 ${DOMAIN}_NOT_FOUND 추가"
-echo -e "  6. ResourceOwnershipService에 리소스 타입 추가"
+echo -e "  5. (선택) ErrorCode에 ${DOMAIN}_NOT_FOUND 추가 후 서비스의 RESOURCE_NOT_FOUND 교체"
+echo -e "  6. 회원은 @CurrentMemberId 로만 받기 (경로·쿼리·본문에 회원 ID 금지), 다른 리소스 ID 를 받으면 소유권 확인"
 echo ""
 

@@ -5,7 +5,7 @@
 > 복약 스케줄, 마음 일기, 부작용 추적을 통합 관리하는 Spring Boot 기반 REST API 서버
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](https://openjdk.org/projects/jdk/21/)
-[![Spring Boot 3.4.5](https://img.shields.io/badge/Spring%20Boot-3.4.5-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot 3.5.16](https://img.shields.io/badge/Spring%20Boot-3.5.16-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
 [![MySQL 8.0](https://img.shields.io/badge/MySQL-8.0-blue?logo=mysql)](https://www.mysql.com/)
 [![Redis 7](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
 
@@ -33,7 +33,7 @@
 | 구분 | 기술 | 선택 이유 |
 |------|------|----------|
 | **Language** | Java 21 | Virtual Thread, Pattern Matching 등 최신 기능 활용 |
-| **Framework** | Spring Boot 3.4.5 | 생산성, 생태계, 기업 표준 |
+| **Framework** | Spring Boot 3.5.16 | 생산성, 생태계, 기업 표준 |
 | **ORM** | Spring Data JPA + Hibernate | 객체 지향적 데이터 접근, 생산성 |
 | **Database** | MySQL 8.0 | 안정성, ACID 보장, 의료 데이터 적합 |
 | **Cache** | Redis 7 | 분산 캐시, 세션 관리, Rate Limiting |

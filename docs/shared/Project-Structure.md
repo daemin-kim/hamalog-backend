@@ -2,22 +2,23 @@
 
 ## 개요
 
-Hamalog는 **Spring Boot 3.4.5** 기반의 건강 관리 애플리케이션 백엔드 서버입니다. 복약 스케줄 관리, 마음 일기 작성, 부작용 기록 등의 기능을 제공합니다.
+Hamalog는 **Spring Boot 3.5.16** 기반의 건강 관리 애플리케이션 백엔드 서버입니다. 복약 스케줄 관리, 마음 일기 작성, 부작용 기록 등의 기능을 제공합니다.
 
 ### 기술 스택
 
 | 구분 | 기술 | 버전 |
 |------|------|------|
 | **Language** | Java | 21 |
-| **Framework** | Spring Boot | 3.4.5 |
+| **Framework** | Spring Boot (Spring Framework 6.2, Spring Security 6.5, Tomcat 10.1) | 3.5.16 |
 | **Build Tool** | Gradle | Wrapper |
-| **ORM** | Spring Data JPA | - |
-| **Database** | MySQL (Production), H2 (Development) | 8.0 |
+| **ORM** | Spring Data JPA, Hibernate | 6.6 (Boot 관리) |
+| **Database** | MySQL (Production), H2 (Test·로컬) | 8.4 |
+| **Migration** | Flyway (`flyway-mysql`) | 11.20.3 (`build.gradle` 에서 Boot 관리 버전 11.7.2 를 덮어씀, MySQL 8.4 지원) |
 | **Cache** | Redis | 7 |
-| **Security** | Spring Security, JWT (jjwt) | 0.12.6 |
-| **API Documentation** | SpringDoc OpenAPI | 2.7.0 |
-| **Logging** | Logstash Logback Encoder | 7.4 |
-| **Code Quality** | Spotless, JaCoCo | 6.25.0, 0.8.10 |
+| **Security** | Spring Security, JWT (jjwt) | 0.13.0 |
+| **API Documentation** | SpringDoc OpenAPI (문서 형식 OpenAPI 3.0 고정) | 2.10.1 |
+| **Logging** | Logback (Boot 관리) | 1.5 |
+| **Code Quality** | Spotless, JaCoCo, ArchUnit | 8.12.0, 0.8.16, 1.5.1 |
 | **Container** | Docker, Docker Compose | - |
 | **Reverse Proxy** | Nginx | Alpine |
 | **CDN/Security** | Cloudflare Tunnel | - |

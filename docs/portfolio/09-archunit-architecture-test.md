@@ -147,7 +147,7 @@ After (6개월 후):
 // build.gradle
 dependencies {
     // ArchUnit - 아키텍처 테스트
-    testImplementation 'com.tngtech.archunit:archunit-junit5:1.2.1'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
 }
 ```
 

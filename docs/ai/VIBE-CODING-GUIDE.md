@@ -121,7 +121,7 @@
 | 항목 | 도구 | 설명 |
 |------|------|------|
 | CHANGELOG 자동화 | `conventional-changelog` | Conventional Commits 기반 |
-| 의존성 취약점 검사 | `OWASP Dependency Check` | 이미 설정됨, CI 연동 필요 |
+| 의존성 취약점 검사 | OSV-Scanner (`.github/osv/`) | CI `security-scan` 에서 실행 (OWASP 플러그인은 지움) |
 | API 변경 감지 | OpenAPI diff | Breaking Change 자동 감지 |
 
 ### Phase 4: 코드 스캐폴딩 (2주)
@@ -150,12 +150,12 @@
 # Hamalog Project Context
 
 ## Project Overview
-Hamalog는 Spring Boot 3.4.5 기반의 헬스케어 백엔드 시스템입니다.
+Hamalog는 Spring Boot 3.5.16 기반의 헬스케어 백엔드 시스템입니다.
 복약 관리, 마음 일기, 부작용 기록 기능을 제공합니다.
 
 ## Tech Stack
-- Java 21, Spring Boot 3.4.5, Spring Data JPA, MySQL 8.0
-- Spring Security + JWT (jjwt 0.12.6)
+- Java 21, Spring Boot 3.5.16, Spring Data JPA, MySQL 8.4
+- Spring Security + JWT (jjwt 0.13.0)
 - Redis 7 (캐시/세션), Flyway (DB 마이그레이션)
 - Docker, Cloudflare Tunnel
 
@@ -365,7 +365,7 @@ jobs:
       - Test              # 1,400+ 테스트
       - JaCoCo Report     # 커버리지
       - ArchUnit          # 아키텍처 규칙
-      - OWASP Check       # 의존성 취약점
+      - OSV Scan          # 의존성 취약점
       - Docker Build      # 이미지 빌드
 ```
 

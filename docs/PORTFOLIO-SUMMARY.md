@@ -1,6 +1,6 @@
 # Hamalog 포트폴리오 요약
 
-> **헬스케어 복약 관리 백엔드** | Java 21 · Spring Boot 3.4.5 · JPA · Redis · MySQL
+> **헬스케어 복약 관리 백엔드** | Java 21 · Spring Boot 3.5.16 · JPA · Redis · MySQL
 
 ---
 
@@ -19,7 +19,7 @@
 
 ## 기술 스택
 
-**Backend**: Java 21, Spring Boot 3.4.5, Spring Security, Spring Data JPA  
+**Backend**: Java 21, Spring Boot 3.5.16, Spring Security, Spring Data JPA  
 **Database**: MySQL 8.0, Redis 7, Flyway  
 **Security**: JWT + CSRF 이중 보호, AES-256-GCM 암호화  
 **DevOps**: Docker, Cloudflare Tunnel (Zero Trust), Nginx  

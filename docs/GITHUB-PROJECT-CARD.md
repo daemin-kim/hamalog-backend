@@ -3,7 +3,7 @@
 > 헬스케어 복약 관리 백엔드 시스템
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](https://openjdk.org/projects/jdk/21/)
-[![Spring Boot 3.4.5](https://img.shields.io/badge/Spring%20Boot-3.4.5-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot 3.5.16](https://img.shields.io/badge/Spring%20Boot-3.5.16-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
 [![MySQL 8.0](https://img.shields.io/badge/MySQL-8.0-blue?logo=mysql)](https://www.mysql.com/)
 [![Redis 7](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
 
@@ -26,7 +26,7 @@
 
 | 영역 | 기술 |
 |------|------|
-| Backend | Java 21, Spring Boot 3.4.5, Spring Security, JPA |
+| Backend | Java 21, Spring Boot 3.5.16, Spring Security, JPA |
 | Database | MySQL 8.0, Redis 7, Flyway |
 | Security | JWT, CSRF, AES-256-GCM 암호화 |
 | DevOps | Docker, Cloudflare Tunnel, Nginx |

@@ -4,6 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationScheduleGroupResponse;
+import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.medication.MedicationScheduleGroupService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -89,7 +90,8 @@ public class MedicationScheduleGroupController {
             @Valid @RequestBody MedicationScheduleGroupCreateRequest request,
             @CurrentMemberId Long memberId
     ) {
-        log.info("복약 그룹 생성 요청 - memberId: {}, name: {}", memberId, request.name());
+        // 그룹 이름은 사용자가 쓴 자유 텍스트(약·질환 이름일 수 있음) → 글자 수만
+        log.info("복약 그룹 생성 요청 - memberId: {}, name: {}", memberId, SensitiveDataMasker.maskText(request.name()));
 
         MedicationScheduleGroupResponse response = groupService.createGroup(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);

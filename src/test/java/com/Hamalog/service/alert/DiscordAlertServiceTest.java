@@ -135,7 +135,7 @@ class DiscordAlertServiceTest {
     class RequestSnapshot {
 
         @Test
-        @DisplayName("요청 스레드에서 복사한 메서드·경로·쿼리로 알림을 만든다 - 요청 객체가 재사용돼 바뀌어도 그대로")
+        @DisplayName("요청 스레드에서 복사한 메서드·경로·traceId 로 알림을 만든다 - 요청 객체가 재사용돼 바뀌어도 그대로")
         void usesSnapshotTakenOnRequestThread() {
             alertProperties = createAlertProperties(true, "https://error.webhook", ErrorSeverity.HIGH);
             discordAlertService = new DiscordAlertService(alertProperties, restTemplate, redisTemplate);
@@ -144,7 +144,13 @@ class DiscordAlertServiceTest {
 
             MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/medication-doses/1/2/2026-11-29");
             request.setQueryString("date=2026-11-29");
-            AlertRequest snapshot = AlertRequest.from(request);
+            org.slf4j.MDC.put(com.Hamalog.logging.MDCUtil.CORRELATION_ID, "trace-123");
+            AlertRequest snapshot;
+            try {
+                snapshot = AlertRequest.from(request);
+            } finally {
+                org.slf4j.MDC.remove(com.Hamalog.logging.MDCUtil.CORRELATION_ID);
+            }
             // 요청이 끝나 컨테이너가 객체를 다른 요청에 재사용한 상황
             request.setMethod("GET");
             request.setRequestURI("/other");
@@ -155,18 +161,36 @@ class DiscordAlertServiceTest {
             org.mockito.ArgumentCaptor<HttpEntity> captor = org.mockito.ArgumentCaptor.forClass(HttpEntity.class);
             verify(restTemplate).postForEntity(eq("https://error.webhook"), captor.capture(), eq(String.class));
             org.assertj.core.api.Assertions.assertThat(String.valueOf(captor.getValue().getBody()))
-                    .contains("PUT /medication-doses/1/2/2026-11-29?date=2026-11-29")
+                    .contains("PUT /medication-doses/1/2/2026-11-29")
+                    .contains("trace-123")
                     .doesNotContain("/other");
         }
 
         @Test
-        @DisplayName("쿼리의 검색어(keyword)는 알림에 원문을 싣지 않는다 (약 이름 = 건강 정보)")
-        void masksSearchKeyword() {
+        @DisplayName("외부로는 예외 클래스·경로·traceId 만: 예외 메시지·스택 트레이스·쿼리(검색어 등)는 보내지 않는다")
+        void sendsOnlyClassPathAndTraceId() {
+            alertProperties = createAlertProperties(true, "https://error.webhook", ErrorSeverity.HIGH);
+            discordAlertService = new DiscordAlertService(alertProperties, restTemplate, redisTemplate);
+            when(restTemplate.postForEntity(anyString(), any(HttpEntity.class), eq(String.class)))
+                    .thenReturn(ResponseEntity.ok(""));
             MockHttpServletRequest request = new MockHttpServletRequest("GET", "/medication-schedule/search");
             request.setQueryString("keyword=%ED%83%80%EC%9D%B4%EB%A0%88%EB%86%80&page=0");
 
+            discordAlertService.sendServerErrorAlert(
+                    new IllegalStateException("Duplicate entry 'victim@example.com' for key 'member.login_id'"),
+                    AlertRequest.from(request), ErrorSeverity.CRITICAL);
+
+            org.mockito.ArgumentCaptor<HttpEntity> captor = org.mockito.ArgumentCaptor.forClass(HttpEntity.class);
+            verify(restTemplate).postForEntity(eq("https://error.webhook"), captor.capture(), eq(String.class));
+            org.assertj.core.api.Assertions.assertThat(String.valueOf(captor.getValue().getBody()))
+                    .contains("java.lang.IllegalStateException")
+                    .contains("GET /medication-schedule/search")
+                    .doesNotContain("victim@example.com")
+                    .doesNotContain("Duplicate entry")
+                    .doesNotContain("keyword")
+                    .doesNotContain("DiscordAlertServiceTest.java");
             org.assertj.core.api.Assertions.assertThat(AlertRequest.from(request).describe())
-                    .isEqualTo("GET /medication-schedule/search?keyword=***&page=0");
+                    .isEqualTo("GET /medication-schedule/search");
         }
 
         @Test

@@ -21,7 +21,7 @@ import org.springframework.web.client.RestTemplate;
 
 /**
  * Discord 알림 서비스
- * 서버 에러 발생 시 Discord로 알림을 발송합니다.
+ * 서버 에러 발생 시 Discord로 알림을 발송합니다 (예외 클래스·경로·traceId 만, 메시지·스택은 서버 로그에만).
  * Rate Limiting을 적용하여 알림 폭탄을 방지합니다.
  */
 @Service
@@ -145,7 +145,9 @@ public class DiscordAlertService {
     }
 
     /**
-     * 서버 에러 Payload 생성
+     * 서버 에러 Payload 생성 — 예외 클래스·심각도·시각·요청 경로·traceId 만 보낸다.
+     * 예외 메시지·스택 트레이스는 외부(Discord)로 보내지 않는다: 메시지에는 SQL·입력값·이메일 같은 요청 데이터가 섞일 수 있다
+     * (예전에는 메시지 500자와 스택 5줄을 그대로 보냈다). 자세한 내용은 traceId 로 서버 로그에서 찾는다.
      */
     private Map<String, Object> buildServerErrorPayload(
             Exception ex, AlertRequest request, ErrorSeverity severity) {
@@ -153,18 +155,15 @@ public class DiscordAlertService {
         String timestamp = FORMATTER.format(Instant.now().atZone(ZoneId.systemDefault()));
         int color = getColorBySeverity(severity);
 
-        String stackTrace = getStackTraceSummary(ex, 5);
-
         Map<String, Object> embed = Map.of(
                 "title", getAlertTitle(severity),
                 "color", color,
                 "fields", List.of(
-                        Map.of("name", "예외 타입", "value", ex.getClass().getSimpleName(), "inline", true),
+                        Map.of("name", "예외 타입", "value", ex.getClass().getName(), "inline", true),
                         Map.of("name", "심각도", "value", severity.name(), "inline", true),
                         Map.of("name", "발생 시간", "value", timestamp, "inline", true),
-                        Map.of("name", "요청 경로", "value", truncate(describe(request), 500), "inline", false),
-                        Map.of("name", "에러 메시지", "value", truncate(ex.getMessage(), 500), "inline", false),
-                        Map.of("name", "스택 트레이스", "value", "```\n" + stackTrace + "\n```", "inline", false)
+                        Map.of("name", "요청 경로", "value", truncate(describe(request), 300), "inline", false),
+                        Map.of("name", "traceId", "value", traceIdOf(request), "inline", false)
                 ),
                 "footer", Map.of(
                         "text", "Hamalog Server Alert"
@@ -219,26 +218,9 @@ public class DiscordAlertService {
         return request == null ? "N/A" : request.describe();
     }
 
-    /**
-     * 스택 트레이스 요약
-     */
-    private String getStackTraceSummary(Exception ex, int lines) {
-        StackTraceElement[] stackTrace = ex.getStackTrace();
-        StringBuilder sb = new StringBuilder();
-
-        int limit = Math.min(lines, stackTrace.length);
-        for (int i = 0; i < limit; i++) {
-            sb.append(stackTrace[i].toString());
-            if (i < limit - 1) {
-                sb.append("\n");
-            }
-        }
-
-        if (stackTrace.length > lines) {
-            sb.append("\n... ").append(stackTrace.length - lines).append(" more");
-        }
-
-        return sb.toString();
+    /** 에러 응답의 traceId 와 같은 값 (서버 로그 검색용) */
+    private String traceIdOf(AlertRequest request) {
+        return request == null || request.traceId() == null ? "N/A" : truncate(request.traceId(), 64);
     }
 
     /**

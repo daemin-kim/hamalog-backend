@@ -27,7 +27,8 @@ public ResponseEntity<MoodDiaryListResponse> getMyMoodDiaries(@CurrentMemberId L
 ```
 
 - 컨트롤러 테스트(standalone MockMvc)는 `TestPrincipals.resolver()` 를 등록하고 `TestPrincipals.signIn(1L)` 로 SecurityContext 를 채운다.
-- 옛 앱이 본문·쿼리로 보내는 회원 ID 는 `RequestedMemberIds.requireSelfOrAbsent(requested, memberId)` (생략 = 통과, 남의 ID = 403).
+- 요청 DTO 에 회원 ID 필드를 두지 않는다. 옛 앱이 본문에 `memberId` 를 보내도 Jackson 이 모르는 필드로 무시한다
+  (Spring Boot 기본 `FAIL_ON_UNKNOWN_PROPERTIES=false`). 옛 별칭 기간에 쓰던 `RequestedMemberIds` 는 2026-11-30 에 없앴다.
 
 ---
 
@@ -49,10 +50,10 @@ src/main/java/com/Hamalog/security/annotation/RequireResourceOwnership.java
 |--------------|------|-----------|
 | `MEDICATION_RECORD` | 복약 기록 | 기록 → 스케줄 → 회원 |
 | `MEDICATION_SCHEDULE` | 복약 스케줄 | 스케줄 → 회원 |
-| `MEDICATION_SCHEDULE_BY_MEMBER` | 회원의 복약 스케줄 | 회원 ID 직접 비교 |
-| `MEMBER` | 회원 | 회원 ID 직접 비교 |
 | `MOOD_DIARY` | 마음 일기 | 일기 → 회원 |
-| `MOOD_DIARY_BY_MEMBER` | 회원의 마음 일기 | 회원 ID 직접 비교 |
+
+> 회원 ID 자체를 받는 종류(`MEMBER`·`MEDICATION_SCHEDULE_BY_MEMBER`·`MOOD_DIARY_BY_MEMBER`)는 회원 ID 를 경로에 넣던 옛 경로와 함께
+> 2026-11-30 에 없앴다. "내 것" 목록·통계는 `@CurrentMemberId` 로 받고, 소유권 검사는 **다른 리소스 ID** 를 받을 때만 쓴다.
 
 ### 1.4 사용법
 
@@ -69,43 +70,34 @@ public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id)
 }
 ```
 
-#### 회원 ID 기반 검증 (옛 경로 별칭에만 — 새 API 는 `@CurrentMemberId`)
+#### 요청 본문의 리소스 ID 검증 (`REQUEST_BODY`)
 
 ```java
-@GetMapping("/member/{memberId}")
+// MedicationRecordController - 본문의 스케줄 ID 가 내 스케줄인지
+@PostMapping
 @RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE_BY_MEMBER,
-    paramName = "memberId"
+    resourceType = ResourceType.MEDICATION_SCHEDULE,
+    paramName = "medicationRecordCreateRequest",
+    source = ParameterSource.REQUEST_BODY,
+    bodyField = "medicationScheduleId"
 )
-public ResponseEntity<List<MedicationScheduleResponse>> getByMemberId(
-    @PathVariable Long memberId
-) {
-    return ResponseEntity.ok(medicationScheduleService.findByMemberId(memberId));
-}
+public ResponseEntity<MedicationRecordResponse> createMedicationRecord(
+    @Valid @RequestBody MedicationRecordCreateRequest request
+) { ... }
 ```
 
 #### 서비스 레이어에서 사용
 
 ```java
-@Service
-public class SideEffectService {
-
-    @RequireResourceOwnership(
-        resourceType = ResourceType.MEMBER,
-        paramName = "memberId",
-        source = ParameterSource.REQUEST_BODY,
-        bodyField = "memberId"
-    )
-    @Transactional(readOnly = true)
-    public List<SideEffectResponse> findByMemberId(Long memberId) {
-        // 소유권 검증이 AOP에서 자동으로 수행됨
-        return sideEffectRepository.findByMemberId(memberId)
-            .stream()
-            .map(SideEffectResponse::from)
-            .toList();
-    }
-}
+// MedicationRecordService - 서비스 메서드에도 붙일 수 있다 (파라미터 이름으로 ID 를 찾음)
+@RequireResourceOwnership(
+    resourceType = ResourceType.MEDICATION_RECORD,
+    paramName = "medicationRecordId"
+)
+public MedicationRecord getMedicationRecord(Long medicationRecordId) { ... }
 ```
+
+> 소유권 검사용 메서드(`isOwnerOfSchedule` 등)에는 `@RequireResourceOwnership` 을 붙이지 않는다 — 애스펙트가 그 메서드를 부르므로 무한 재귀가 된다.
 
 ### 1.5 속성
 

@@ -190,13 +190,15 @@ public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id)
 | MEDICATION_SCHEDULE | `scheduleRepository.findById(id)` → `getMember().getMemberId()` |
 | MEDICATION_RECORD | `recordRepository.findById(id)` → `getSchedule().getMember().getMemberId()` |
 | MOOD_DIARY | `diaryRepository.findById(id)` → `getMember().getMemberId()` |
-| MEMBER | `id == currentMemberId` (직접 비교) |
+
+회원 ID 자체를 받는 종류(`MEMBER`·`*_BY_MEMBER`)는 2026-11-30 에 없앴다 — 회원 ID 는 요청으로 받지 않는다 (3.4).
 
 ### 3.4 로그인한 회원 (`@CurrentMemberId`)
 
 회원 ID 를 받는 API 는 경로·쿼리·본문 대신 인증 주체에서 꺼낸다 (`@CurrentMemberId Long memberId`,
-`CurrentPrincipalArgumentResolver`). "남의 회원 ID 를 넣어 본다" 공격면이 없어진다. 회원 ID 를 경로에 받던 옛 경로는
-앱이 옮길 때까지 `@RequireResourceOwnership(MEMBER / *_BY_MEMBER)` 별칭으로 남긴다 ([API 명세 이전 표](../../shared/API-specification.md#app-api-migration)).
+`CurrentPrincipalArgumentResolver`). "남의 회원 ID 를 넣어 본다" 공격면이 없어진다. 회원 ID 를 경로에 받던 옛 경로
+(`@RequireResourceOwnership(MEMBER / *_BY_MEMBER)` 별칭)는 앱 이전을 확인한 뒤 2026-11-30 에 지웠다 — 이제 404
+([API 명세 이전 표](../../shared/API-specification.md#app-api-migration)). 본문의 옛 `memberId`·쿼리의 옛 `userId` 는 모르는 값이라 무시된다.
 
 ### 3.5 수동 검증 (fallback)
 

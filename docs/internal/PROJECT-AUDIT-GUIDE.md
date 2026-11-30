@@ -1121,11 +1121,10 @@ public @interface RequireResourceOwnership {
 |--------------|-----------|-----------|
 | `MEDICATION_SCHEDULE` | 스케줄 → 회원 | `schedule.getMember().getMemberId()` |
 | `MEDICATION_RECORD` | 기록 → 스케줄 → 회원 | `record.getSchedule().getMember().getMemberId()` |
-| `MEDICATION_SCHEDULE_BY_MEMBER` | 회원 ID 직접 비교 | `memberId == currentMemberId` |
-| `MEMBER` | 회원 ID 직접 비교 | `memberId == currentMemberId` |
 | `MOOD_DIARY` | 일기 → 회원 | `diary.getMember().getMemberId()` |
-| `MOOD_DIARY_BY_MEMBER` | 회원 ID 직접 비교 | `memberId == currentMemberId` |
-| `SIDE_EFFECT_RECORD` | 기록 → 회원 | `record.getMember().getMemberId()` |
+
+> 회원 ID 자체를 받던 `MEMBER`·`MEDICATION_SCHEDULE_BY_MEMBER`·`MOOD_DIARY_BY_MEMBER` 는 2026-11-30 에 옛 경로와 함께 없앴다.
+> "내 것" 조회는 `@CurrentMemberId` 로 회원을 정하고, 증상 기록 상세처럼 애노테이션이 없는 곳은 컨트롤러에서 회원 ID 를 비교한다.
 
 ### 2.4.3 적용 예시
 
@@ -1140,28 +1139,22 @@ public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id)
     return ResponseEntity.ok(service.findById(id));
 }
 
-// 회원 ID로 소유권 검증
-@GetMapping("/list/{memberId}")
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE_BY_MEMBER,
-    paramName = "memberId"
-)
-public ResponseEntity<List<MedicationScheduleResponse>> getByMemberId(
-    @PathVariable Long memberId
-) {
-    return ResponseEntity.ok(service.findByMemberId(memberId));
+// 내 목록: 회원은 토큰으로 (경로·쿼리·본문에 회원 ID 없음)
+@GetMapping
+public ResponseEntity<MedicationScheduleListResponse> getMine(@CurrentMemberId Long memberId) {
+    return ResponseEntity.ok(service.findAllByMember(memberId));
 }
 
-// Request Body에서 파라미터 추출
+// Request Body 의 다른 리소스 ID 검증 (본문의 스케줄 ID 가 내 것인지)
 @PostMapping
 @RequireResourceOwnership(
-    resourceType = ResourceType.MEMBER,
-    paramName = "memberId",
+    resourceType = ResourceType.MEDICATION_SCHEDULE,
+    paramName = "request",
     source = ParameterSource.REQUEST_BODY,
-    bodyField = "memberId"
+    bodyField = "medicationScheduleId"
 )
-public ResponseEntity<MedicationScheduleResponse> create(
-    @Valid @RequestBody MedicationScheduleCreateRequest request
+public ResponseEntity<MedicationRecordResponse> create(
+    @Valid @RequestBody MedicationRecordCreateRequest request
 ) {
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(service.create(request));
@@ -1175,7 +1168,7 @@ public ResponseEntity<MedicationScheduleResponse> create(
 | 단건 조회 `GET /{id}` | 🔴 High | 반드시 `@RequireResourceOwnership` 적용 |
 | 수정 `PUT /{id}` | 🔴 High | 반드시 `@RequireResourceOwnership` 적용 |
 | 삭제 `DELETE /{id}` | 🔴 High | 반드시 `@RequireResourceOwnership` 적용 |
-| 목록 조회 `GET /list/{memberId}` | 🟠 Medium | 회원 ID 비교 필요 |
+| 목록 조회 `GET /{resource}` | 🟠 Medium | `@CurrentMemberId` 로 회원을 정하는지 (회원 ID 를 경로·쿼리·본문으로 받지 않는지) |
 | 생성 `POST` | 🟡 Low | Request Body의 memberId 검증 |
 
 ### 2.4.5 리소스 소유권 점검 체크리스트

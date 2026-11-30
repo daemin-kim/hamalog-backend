@@ -143,6 +143,24 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/logout/refresh-token")
+    @Operation(summary = "refresh token 으로 로그아웃",
+            description = "access token 없이(만료됐어도) 본문의 refresh token 이 속한 로그인 세션을 끝냅니다. 그 세션의 "
+                    + "refresh token 이 폐기되고 access token 은 바로 401 이 됩니다. 다른 기기의 세션은 그대로입니다. "
+                    + "없는·이미 폐기된 토큰이어도 204 (토큰이 유효한지 알려 주지 않음). 앱 로그아웃은 이 API 를 쓰면 "
+                    + "access token 만료 여부와 관계없이 서버 세션이 끝납니다. 인증 레이트 리밋(IP 당) 대상.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "204", description = "처리됨 (본문 없음)", content = @Content),
+        @ApiResponse(responseCode = "400", description = "refreshToken 누락",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(ref = "#/components/schemas/ValidationErrorResponse"))),
+        @ApiResponse(responseCode = "429", description = "요청 과다 (인증 레이트 리밋)", content = @Content)
+    })
+    public ResponseEntity<Void> logoutByRefreshToken(@Valid @RequestBody TokenRefreshRequest request) {
+        authenticationService.logoutByRefreshToken(request.refreshToken());
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/account")
     @Operation(summary = "회원 탈퇴",
             description = "현재 로그인된 회원의 탈퇴를 예약합니다 (30일 뒤 모든 관련 데이터와 함께 최종 삭제, 접수 즉시 모든 기기 로그아웃). "

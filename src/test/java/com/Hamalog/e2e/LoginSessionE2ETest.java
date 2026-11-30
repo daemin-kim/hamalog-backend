@@ -79,6 +79,17 @@ class LoginSessionE2ETest extends BaseE2ETest {
                 .content("{\"refreshToken\":\"" + refreshToken + "\"}"));
     }
 
+    private JsonNode refreshFrom(String refreshToken, String userAgent, String xClient, int expectedStatus) throws Exception {
+        var request = post("/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                .header("User-Agent", userAgent)
+                .content("{\"refreshToken\":\"" + refreshToken + "\"}");
+        if (xClient != null) {
+            request.header("X-Client", xClient);
+        }
+        return objectMapper.readTree(mockMvc.perform(request)
+                .andExpect(status().is(expectedStatus)).andReturn().getResponse().getContentAsString());
+    }
+
     private Device refreshed(Device device) throws Exception {
         JsonNode body = objectMapper.readTree(refresh(device.refreshToken())
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
@@ -208,6 +219,57 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("refresh token 으로 로그아웃(POST /auth/logout/refresh-token): access token 없이도 그 세션만 끝난다")
+        void refreshTokenLogoutWithoutAccessToken() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+            Device mac = loginOn(MAC_CHROME_UA, null);
+
+            // access token 이 만료된 앱처럼 Authorization 없이
+            mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"" + phone.refreshToken() + "\"}"))
+                    .andExpect(status().isNoContent());
+
+            refresh(phone.refreshToken()).andExpect(status().isUnauthorized());
+            profile(phone).andExpect(status().isUnauthorized());
+            profile(mac).andExpect(status().isOk());
+            refreshed(mac);
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("refresh token 로그아웃: 이미 끝난·없는 토큰도 204 (토큰 유효 여부를 알려 주지 않음), 본문 없으면 400")
+        void refreshTokenLogoutIsIdempotent() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+            String logoutBody = "{\"refreshToken\":\"" + phone.refreshToken() + "\"}";
+
+            mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON).content(logoutBody))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON).content(logoutBody))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"no-such-token\"}"))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("refresh token 로그아웃: 로테이션으로 폐기된 같은 세션의 옛 토큰으로도 그 세션을 끝낸다")
+        void refreshTokenLogoutWithRotatedToken() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+            Device phoneAgain = refreshed(phone);
+
+            mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"" + phone.refreshToken() + "\"}"))
+                    .andExpect(status().isNoContent());
+
+            refresh(phoneAgain.refreshToken()).andExpect(status().isUnauthorized());
+            profile(phoneAgain).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         @DisplayName("다른 회원의 세션은 끝낼 수 없다 (404 SESSION_NOT_FOUND)")
         void cannotEndOtherMembersSession() throws Exception {
             Device victim = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
@@ -247,7 +309,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("같은 refresh token 으로 동시에 두 번 갱신: 하나만 성공, 하나는 401 — 세션과 다른 기기는 살아 있다")
+        @DisplayName("같은 refresh token 으로 동시에 두 번 갱신: 새 토큰은 하나만 (진 쪽은 401 또는 같은 토큰) — 세션과 다른 기기는 살아 있다")
         void concurrentRefreshOneWins() throws Exception {
             Device other = loginOn(MAC_CHROME_UA, null);
             ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -263,17 +325,20 @@ class LoginSessionE2ETest extends BaseE2ETest {
                             new ArrayList<>(List.of(pool.submit(call), pool.submit(call)));
                     start.countDown();
                     List<Integer> statuses = new ArrayList<>();
-                    String winnerRefreshToken = null;
+                    List<String> issued = new ArrayList<>();
                     for (Future<org.springframework.mock.web.MockHttpServletResponse> result : results) {
                         var response = result.get();
                         statuses.add(response.getStatus());
                         if (response.getStatus() == 200) {
-                            winnerRefreshToken = objectMapper.readTree(response.getContentAsString())
-                                    .get("refresh_token").asText();
+                            issued.add(objectMapper.readTree(response.getContentAsString()).get("refresh_token").asText());
                         }
                     }
 
-                    assertThat(statuses).as("round %d", round).containsExactlyInAnyOrder(200, 401);
+                    // DB 에서 정말 겹치면 진 쪽은 401, 이긴 쪽이 커밋한 뒤에 읽었으면 같은 클라이언트의 재요청이라
+                    // 이긴 쪽과 같은 새 토큰을 받는다 (유예 10초, 멱등). 어느 쪽이든 새 토큰은 하나뿐이다
+                    assertThat(statuses).as("round %d", round).hasSize(2).contains(200).isSubsetOf(200, 401);
+                    assertThat(issued.stream().distinct().toList()).as("round %d 새 refresh token 은 하나", round).hasSize(1);
+                    String winnerRefreshToken = issued.get(0);
                     // 이긴 쪽이 받은 새 refresh token 으로 세션이 이어진다 (DB 에는 해시만 있어 응답에서 꺼낸다)
                     assertThat(refreshTokenRepository.findBySessionId(phone.sessionId()).stream()
                             .filter(token -> !token.isRevoked()).toList()).hasSize(1);
@@ -340,6 +405,45 @@ class LoginSessionE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("응답을 못 받은 앱이 같은 refresh token 을 10초 안에 다시 보내면 같은 새 토큰을 다시 받는다 (멱등)")
+        void sameClientRetryWithinGraceGetsSameRefreshToken() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+
+            JsonNode first = refreshFrom(phone.refreshToken(), IPHONE_APP_UA, IOS_APP_CLIENT, 200);
+            JsonNode retry = refreshFrom(phone.refreshToken(), IPHONE_APP_UA, IOS_APP_CLIENT, 200);
+
+            assertThat(retry.get("refresh_token").asText()).isEqualTo(first.get("refresh_token").asText());
+            assertThat(jwtTokenProvider.getSessionIdFromToken(retry.get("access_token").asText()))
+                    .isEqualTo(phone.sessionId());
+            // 그 토큰으로 세션이 이어진다
+            Device next = phone.withTokens(retry, phone.sessionId());
+            profile(next).andExpect(status().isOk());
+            refreshed(next);
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("10초 안이라도 다른 클라이언트가 방금 로테이션된 refresh token 을 보내면 탈취 의심 → 그 세션 종료")
+        void otherClientWithinGraceEndsSession() throws Exception {
+            Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
+            Device mac = loginOn(MAC_CHROME_UA, null);
+            String stolen = phone.refreshToken();
+            JsonNode rotated = refreshFrom(stolen, IPHONE_APP_UA, IOS_APP_CLIENT, 200);
+
+            mockMvc.perform(post("/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                            .header("User-Agent", MAC_CHROME_UA)
+                            .content("{\"refreshToken\":\"" + stolen + "\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_REVOKED"));
+
+            Device phoneAgain = phone.withTokens(rotated, phone.sessionId());
+            refresh(phoneAgain.refreshToken()).andExpect(status().isUnauthorized());
+            profile(phoneAgain).andExpect(status().isUnauthorized());
+            profile(mac).andExpect(status().isOk());
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         @DisplayName("오래전에 폐기된 refresh token 재사용(탈취 의심)은 그 세션만 끝내고 다른 기기는 살린다")
         void staleReuseEndsOnlyThatSession() throws Exception {
             Device phone = loginOn(IPHONE_APP_UA, IOS_APP_CLIENT);
@@ -347,7 +451,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
             String stolen = phone.refreshToken();
             Device phoneAgain = refreshed(phone);
 
-            // 폐기된 지 10분 지난 것으로 만든다 (경합 유예 30초 밖)
+            // 폐기된 지 10분 지난 것으로 만든다 (재사용 유예 10초 밖)
             RefreshToken old = refreshTokenRepository.findByTokenHash(com.Hamalog.security.TokenDigests.sha256Hex(stolen)).orElseThrow();
             old.setRevokedAt(LocalDateTime.now().minusMinutes(10));
             refreshTokenRepository.save(old);

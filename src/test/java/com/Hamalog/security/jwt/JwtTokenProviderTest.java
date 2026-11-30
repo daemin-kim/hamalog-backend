@@ -202,6 +202,9 @@ class JwtTokenProviderTest {
         assertThat(claims.get("memberId", Long.class)).isEqualTo(TEST_MEMBER_ID);
         assertThat(claims.get(JwtTokenProvider.SESSION_ID_CLAIM)).isEqualTo("sid-claims");
         assertThat(claims.getIssuer()).isEqualTo("test-issuer");
+        assertThat(jwtTokenProvider.getMemberIdFromToken(token)).isEqualTo(TEST_MEMBER_ID);
+        assertThat(jwtTokenProvider.getMemberIdFromToken(
+                tokenWithoutSid(io.jsonwebtoken.Jwts.builder().subject("x").issuer("test-issuer")))).isNull();
     }
 
     @Test

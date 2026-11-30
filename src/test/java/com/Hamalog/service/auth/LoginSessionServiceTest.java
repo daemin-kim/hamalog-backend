@@ -53,7 +53,8 @@ class LoginSessionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new LoginSessionService(loginHistoryRepository, refreshTokenService, revokedSessionRegistry, 1_800_000L, 30);
+        service = new LoginSessionService(loginHistoryRepository, refreshTokenService, revokedSessionRegistry,
+                new RefreshRotationReplayCache(10), 1_800_000L, 10);
         member = Member.builder().memberId(1L).loginId("test@example.com").build();
         lenient().when(refreshTokenService.expiresAtFrom(any())).thenAnswer(inv -> ((LocalDateTime) inv.getArgument(0)).plusDays(7));
         lenient().when(refreshTokenService.createRefreshToken(eq(member), any(), any())).thenAnswer(inv ->
@@ -163,8 +164,80 @@ class LoginSessionServiceTest {
             verify(loginHistoryRepository, never()).deactivateSessions(anyCollection(), any());
         }
 
+        /** old-token 으로 한 번 로테이션해 둔다 (새 토큰 new-token, 같은 sid-A). 로테이션된 옛 토큰을 돌려준다 */
+        private RefreshToken rotateOnce(LoginClient client) {
+            RefreshToken token = liveToken("sid-A");
+            when(refreshTokenService.findByTokenValue("old-token")).thenReturn(Optional.of(token));
+            when(loginHistoryRepository.findBySessionId("sid-A"))
+                    .thenReturn(Optional.of(sessionRow("sid-A", LocalDateTime.now().minusHours(1))));
+            when(refreshTokenService.revokeForRotation(eq(token), any())).thenAnswer(inv -> {
+                token.setRevoked(true);
+                token.setRevokedAt(inv.getArgument(1));
+                return true;
+            });
+            assertThat(service.rotate("old-token", client).refreshToken().value()).isEqualTo("new-token");
+            return token;
+        }
+
         @Test
-        @DisplayName("방금(유예 30초 안) 로테이션된 토큰 재요청은 경합으로 보고 세션을 끝내지 않는다")
+        @DisplayName("유예(10초) 안에 같은 클라이언트가 옛 토큰을 다시 보내면 이미 발급한 새 토큰을 그대로 준다 (멱등)")
+        void sameClientRetryWithinGraceGetsSamePair() {
+            rotateOnce(APP_CLIENT);
+            RefreshToken successor = RefreshToken.builder().id(99L).member(member).sessionId("sid-A").tokenHash("new-hash")
+                    .createdAt(LocalDateTime.now()).expiresAt(LocalDateTime.now().plusDays(7)).rotatedAt(LocalDateTime.now())
+                    .build();
+            when(refreshTokenService.findByTokenValue("new-token")).thenReturn(Optional.of(successor));
+
+            RotatedSession replay = service.rotate("old-token", APP_CLIENT);
+
+            assertThat(replay.sessionId()).isEqualTo("sid-A");
+            assertThat(replay.refreshToken().value()).isEqualTo("new-token");
+            verify(refreshTokenService, times(1)).createRefreshToken(any(), any(), any());
+            verify(refreshTokenService, never()).recordReuse(any(), any());
+            verify(loginHistoryRepository, never()).deactivateSessions(anyCollection(), any());
+        }
+
+        @Test
+        @DisplayName("유예 안이라도 다른 클라이언트(IP·User-Agent 다름)가 옛 토큰을 보내면 탈취 의심 → 세션 종료")
+        void otherClientWithinGraceEndsSession() {
+            RefreshToken token = rotateOnce(APP_CLIENT);
+            LoginClient attacker = new LoginClient("198.51.100.9", "curl/8.4.0", null);
+
+            assertThatThrownBy(() -> service.rotate("old-token", attacker))
+                    .hasMessage(ErrorCode.REFRESH_TOKEN_REVOKED.getMessage());
+            verify(refreshTokenService).recordReuse(eq(token), any());
+            verify(loginHistoryRepository).deactivateSessions(eq(List.of("sid-A")), any());
+            verify(revokedSessionRegistry).revokeAfterCommit(List.of("sid-A"));
+        }
+
+        @Test
+        @DisplayName("같은 클라이언트라도 새 토큰을 이미 쓸 수 없으면(그 사이 로그아웃·다시 로테이션) 401, 세션은 그대로")
+        void retryAfterSuccessorRevokedIsRejected() {
+            rotateOnce(APP_CLIENT);
+            RefreshToken successor = RefreshToken.builder().id(99L).member(member).sessionId("sid-A").tokenHash("new-hash")
+                    .createdAt(LocalDateTime.now()).expiresAt(LocalDateTime.now().plusDays(7)).rotatedAt(LocalDateTime.now())
+                    .revoked(true).build();
+            when(refreshTokenService.findByTokenValue("new-token")).thenReturn(Optional.of(successor));
+
+            assertThatThrownBy(() -> service.rotate("old-token", APP_CLIENT))
+                    .hasMessage(ErrorCode.REFRESH_TOKEN_REVOKED.getMessage());
+            verify(refreshTokenService, never()).recordReuse(any(), any());
+        }
+
+        @Test
+        @DisplayName("IPv6 는 /64 가 같으면 같은 클라이언트로 본다 (주소 끝이 바뀌는 프라이버시 주소)")
+        void ipv6SamePrefixIsSameClient() {
+            LoginClient first = new LoginClient("2001:db8:1:2::10", "Hamalog/1", "hamalog-app/1.0 (iOS)");
+            LoginClient second = new LoginClient("2001:db8:1:2:aaaa::20", "Hamalog/1", "hamalog-app/1.0 (iOS)");
+            assertThat(RefreshRotationReplayCache.fingerprint(first))
+                    .isEqualTo(RefreshRotationReplayCache.fingerprint(second));
+            assertThat(RefreshRotationReplayCache.fingerprint(first))
+                    .isNotEqualTo(RefreshRotationReplayCache.fingerprint(new LoginClient("2001:db8:1:3::10", "Hamalog/1",
+                            "hamalog-app/1.0 (iOS)")));
+        }
+
+        @Test
+        @DisplayName("방금(유예 10초 안) 폐기된 토큰인데 로테이션 기록이 없으면(다른 인스턴스·재시작) 경합으로 보고 세션을 끝내지 않는다")
         void reuseWithinGraceKeepsSession() {
             RefreshToken token = liveToken("sid-A");
             token.setRevoked(true);
@@ -237,6 +310,52 @@ class LoginSessionServiceTest {
             ArgumentCaptor<LoginHistory> row = ArgumentCaptor.forClass(LoginHistory.class);
             verify(loginHistoryRepository).save(row.capture());
             assertThat(row.getValue().getSessionId()).isEqualTo(rotated.sessionId());
+        }
+    }
+
+    @Nested
+    @DisplayName("refresh token 으로 로그아웃")
+    class LogoutByRefreshToken {
+
+        @Test
+        @DisplayName("그 토큰의 세션을 끝낸다 (토큰 폐기 + 세션 행 비활성 + 커밋 뒤 sid 차단)")
+        void endsThatSession() {
+            when(refreshTokenService.findByTokenValue("rt")).thenReturn(Optional.of(liveToken("sid-A")));
+            when(loginHistoryRepository.findBySessionId("sid-A"))
+                    .thenReturn(Optional.of(sessionRow("sid-A", LocalDateTime.now())));
+
+            assertThat(service.endSessionByRefreshToken("rt")).isTrue();
+            verify(refreshTokenService).revokeBySessionIds(eq(List.of("sid-A")), any());
+            verify(loginHistoryRepository).deactivateSessions(eq(List.of("sid-A")), any());
+            verify(revokedSessionRegistry).revokeAfterCommit(List.of("sid-A"));
+        }
+
+        @Test
+        @DisplayName("로테이션으로 폐기된 옛 토큰이어도 그 세션을 끝낸다, 없는 토큰은 아무것도 하지 않는다")
+        void revokedTokenStillEndsSessionAndUnknownIsNoop() {
+            RefreshToken old = liveToken("sid-A");
+            old.setRevoked(true);
+            old.setRevokedAt(LocalDateTime.now().minusDays(1));
+            when(refreshTokenService.findByTokenValue("old")).thenReturn(Optional.of(old));
+            when(refreshTokenService.findByTokenValue("unknown")).thenReturn(Optional.empty());
+
+            service.endSessionByRefreshToken("old");
+            assertThat(service.endSessionByRefreshToken("unknown")).isFalse();
+
+            verify(refreshTokenService).revokeBySessionIds(eq(List.of("sid-A")), any());
+            verify(revokedSessionRegistry).revokeAfterCommit(List.of("sid-A"));
+        }
+
+        @Test
+        @DisplayName("세션 도입 전 토큰(sid 없음)은 그 토큰만 폐기한다")
+        void legacyTokenRevokedOnly() {
+            RefreshToken legacy = liveToken(null);
+            when(refreshTokenService.findByTokenValue("legacy")).thenReturn(Optional.of(legacy));
+            when(refreshTokenService.revokeForRotation(eq(legacy), any())).thenReturn(true);
+
+            assertThat(service.endSessionByRefreshToken("legacy")).isTrue();
+            verify(refreshTokenService, never()).revokeBySessionIds(anyCollection(), any());
+            verifyNoInteractions(revokedSessionRegistry);
         }
     }
 

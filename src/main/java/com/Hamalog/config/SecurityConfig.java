@@ -118,7 +118,7 @@ public class SecurityConfig {
                     // 기본 공개 엔드포인트
                     auth.requestMatchers(
                             "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
-                            "/auth/account/restore",
+                            "/auth/account/restore", "/auth/logout/refresh-token",
                             "/error",
                             "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
                             "/actuator/health"

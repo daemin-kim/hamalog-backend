@@ -29,6 +29,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <ul>
  *   <li>토큰이 무효(서명·만료·블랙리스트·종료된 세션·sid 없음·없는 회원)면 인증 없이 계속 → 보호된 API 는 엔트리 포인트가 401.</li>
+ *   <li>subject(로그인 ID)로 찾은 회원의 ID 가 토큰의 {@code memberId} 클레임과 다르면(클레임 없음 포함) 역시 인증 없이 계속.
+ *       예전에는 subject 만 보아, 탈퇴한 회원의 토큰이 같은 이메일로 다시 가입한 회원으로 인증될 수 있었다.</li>
  *   <li>탈퇴 유예 중인 회원이면 403 ACCOUNT_DELETION_SCHEDULED (로그인·복구 API 는 인증 없이 그대로 통과).</li>
  *   <li><b>DB·Redis 장애 등 인증과 무관한 오류는 503 SERVICE_UNAVAILABLE</b> 로 끝낸다. 예전에는 모든 예외를 삼켜
  *       인증 없이 계속했기 때문에 일시 장애가 401 이 되어 앱이 refresh 실패 → 로그아웃까지 갔다.</li>
@@ -40,7 +42,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(
             "/auth/login", "/auth/signup", "/auth/check-email", "/auth/refresh", "/auth/account/restore",
-            "/oauth2/kakao/token", "/oauth2/apple/token");
+            "/auth/logout/refresh-token", "/oauth2/kakao/token", "/oauth2/apple/token");
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
@@ -103,9 +105,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return CONTINUE;
             }
             String loginId = jwtTokenProvider.getLoginIdFromToken(token);
+            Long tokenMemberId = jwtTokenProvider.getMemberIdFromToken(token);
             UserDetails userDetails = userDetailsService.loadUserByUsername(loginId);
             Long memberId = null;
             if (userDetails instanceof CustomUserDetails customUserDetails) {
+                if (tokenMemberId == null || !tokenMemberId.equals(customUserDetails.getMemberId())) {
+                    // subject 로 찾은 회원과 토큰의 memberId 가 다르다 (탈퇴 후 같은 이메일로 다시 가입한 다른 회원 등) → 인증하지 않음
+                    log.info("[SECURITY] JWT memberId 와 subject 의 회원이 다름 - 인증하지 않음 - method={} uri={}", method, path);
+                    return CONTINUE;
+                }
                 if (!customUserDetails.isEnabled()) {
                     if (isPublicAuthPath(request)) {
                         // 탈퇴 유예 회원의 오래된 Authorization 헤더가 붙은 로그인·복구 요청 → 인증 없이 그대로

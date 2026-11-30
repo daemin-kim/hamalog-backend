@@ -47,6 +47,8 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
         "/auth/check-email",
         "/auth/csrf-token",
         "/auth/refresh",
+        // 본문의 refresh token 이 자격 증명이라 쿠키를 끼워 넣는 CSRF 가 성립하지 않는다
+        "/auth/logout/refresh-token",
         "/oauth2/",
         "/v3/api-docs",
         "/swagger-ui",

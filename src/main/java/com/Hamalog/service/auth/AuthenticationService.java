@@ -192,6 +192,16 @@ public class AuthenticationService {
     }
 
     /**
+     * refresh token 으로 로그아웃 (access token 이 만료됐어도). 그 토큰의 세션을 끝낸다 — 그 세션의 refresh token 은 폐기되고
+     * 그 세션의 access token 은 바로 401. 없는·이미 폐기된 토큰도 오류 없이 끝난다 ({@link LoginSessionService#endSessionByRefreshToken}).
+     *
+     * @param refreshTokenValue 앱이 가진 refresh token
+     */
+    public void logoutByRefreshToken(String refreshTokenValue) {
+        loginSessionService.endSessionByRefreshToken(refreshTokenValue);
+    }
+
+    /**
      * RefreshToken 로테이션 후 같은 세션의 새 AccessToken 을 발급합니다.
      * 트랜잭션은 {@link LoginSessionService#rotate} 가 갖고, 잠금 경합(교착 희생 등)에 지면 다시 시도한다.
      * 재시도에서는 경합 상대가 이미 토큰을 바꿨으므로 보통 401 REFRESH_TOKEN_REVOKED 가 된다.

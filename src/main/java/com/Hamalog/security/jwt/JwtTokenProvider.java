@@ -209,6 +209,11 @@ public class JwtTokenProvider {
         return parseClaims(token).getSubject();
     }
 
+    /** 토큰의 memberId 클레임 (없거나 숫자가 아니면 null). 인증 필터가 subject 로 찾은 회원과 맞는지 본다 */
+    public Long getMemberIdFromToken(String token) {
+        return parseClaims(token).get("memberId") instanceof Number number ? number.longValue() : null;
+    }
+
     public Claims getAllClaims(String token) {
         return parseClaims(token);
     }

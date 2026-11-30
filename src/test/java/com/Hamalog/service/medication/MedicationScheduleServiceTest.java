@@ -29,9 +29,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MedicationScheduleService Tests")
@@ -89,7 +86,6 @@ class MedicationScheduleServiceTest {
 
         // Create request objects
         createRequest = new MedicationScheduleCreateRequest(
-                1L, // memberId
                 "Test Medicine",
                 "Test Hospital",
                 LocalDate.of(2026, 11, 1), // prescriptionDate
@@ -129,29 +125,6 @@ class MedicationScheduleServiceTest {
         assertThat(result).isEqualTo(expectedSchedules);
         verify(memberRepository).existsById(memberId);
         verify(medicationScheduleRepository).findAllByMember_MemberId(memberId);
-    }
-
-    @Test
-    @DisplayName("Should get medication schedules with pagination")
-    void getMedicationSchedules_WithPagination_ShouldReturnPagedSchedules() {
-        // given
-        Long memberId = 1L;
-        Pageable pageable = mock(Pageable.class);
-        when(pageable.getPageNumber()).thenReturn(0);
-        when(pageable.getPageSize()).thenReturn(10);
-
-        Page<MedicationSchedule> expectedPage = new PageImpl<>(Arrays.asList(mockSchedule));
-        when(memberRepository.existsById(memberId)).thenReturn(true);
-        when(medicationScheduleRepository.findByMember_MemberId(memberId, pageable))
-                .thenReturn(expectedPage);
-
-        // when
-        Page<MedicationSchedule> result = medicationScheduleService.getMedicationSchedules(memberId, pageable);
-
-        // then
-        assertThat(result).isEqualTo(expectedPage);
-        verify(memberRepository).existsById(memberId);
-        verify(medicationScheduleRepository).findByMember_MemberId(memberId, pageable);
     }
 
     @Test
@@ -200,16 +173,16 @@ class MedicationScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("등록: 요청 본문의 옛 memberId 는 쓰지 않고 인자로 받은 회원(토큰)으로 만든다")
-    void createMedicationSchedule_IgnoresRequestMemberId() {
-        // given - 본문 memberId 는 비어 있다 (새 앱)
-        MedicationScheduleCreateRequest withoutMemberId = new MedicationScheduleCreateRequest(
-                null, "Test Medicine", null, null, null, createRequest.startOfAd(), 30, 3, AlarmType.SOUND);
+    @DisplayName("등록: 인자로 받은 회원(토큰)의 스케줄로 만든다 (요청 본문에는 회원 ID 가 없다)")
+    void createMedicationSchedule_UsesGivenMember() {
+        // given
+        MedicationScheduleCreateRequest request = new MedicationScheduleCreateRequest(
+                "Test Medicine", null, null, null, createRequest.startOfAd(), 30, 3, AlarmType.SOUND);
         when(memberRepository.findById(5L)).thenReturn(Optional.of(mockMember));
         when(medicationScheduleRepository.save(any(MedicationSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // when
-        MedicationSchedule result = medicationScheduleService.createMedicationSchedule(5L, withoutMemberId, null);
+        MedicationSchedule result = medicationScheduleService.createMedicationSchedule(5L, request, null);
 
         // then
         assertThat(result.getMember()).isSameAs(mockMember);
@@ -222,7 +195,7 @@ class MedicationScheduleServiceTest {
 
         private MedicationScheduleCreateRequest startingOn(LocalDate startOfAd, int prescriptionDays) {
             return new MedicationScheduleCreateRequest(
-                    null, "Test Medicine", null, null, null, startOfAd, prescriptionDays, 1, AlarmType.SOUND);
+                    "Test Medicine", null, null, null, startOfAd, prescriptionDays, 1, AlarmType.SOUND);
         }
 
         private MedicationScheduleUpdateRequest updateStartingOn(LocalDate startOfAd) {

@@ -21,21 +21,25 @@
 - 토큰은 요청 헤더에 포함해야 합니다. (예: `Authorization: Bearer {token}`)
 - EndPoint에 파라미터가 포함되는 경우(GET 등), 구별하기 위해 파라미터는 `{}`로 감싸져 있습니다.
 - 모든 API는 리소스 소유권 검증을 통해 본인의 데이터만 접근 가능하도록 보안이 강화되었습니다.
-- **회원은 토큰이 정합니다.** 경로·쿼리·본문에 회원 ID 를 넣지 않습니다 (옛 형식은 아래 [앱 API 정리](#app-api-migration) 표의 deprecated 별칭).
+- **회원은 토큰이 정합니다.** 경로·쿼리·본문에 회원 ID 를 넣지 않습니다 (회원 ID 를 넣던 옛 경로는 2026-11-30 에 삭제 — 404, 아래 [앱 API 정리](#app-api-migration)).
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (본문 없음) 입니다.
 - SPA 클라이언트는 `/auth/csrf-token` 으로 발급받은 CSRF 토큰을 `X-CSRF-TOKEN` 헤더에 포함해 안전하지 않은 메서드(POST, PUT, DELETE)에 함께 전송해야 합니다.
 
 <a id="app-api-migration"></a>
-**앱 API 정리 (2026-11) — 옛 형식에서 옮기기**
+**앱 API 정리 (2026-11) — ✅ 완료: 옛 형식은 2026-11-30 에 삭제**
 
-출시 전 앱용 API 를 정리했습니다. **지금 앱이 쓰는 형식은 하나도 깨지지 않습니다** — 옛 경로·옛 필드는 같은 동작·같은
-소유권 검사(남의 회원 ID 면 지금처럼 `403 FORBIDDEN`)로 남겨 두고 OpenAPI 에 `deprecated` 로 표시했습니다.
-앱이 모두 새 형식으로 옮기면 다음 단계에서 지웁니다 (그 뒤 옛 경로는 404).
+출시 전 앱용 API 를 정리했습니다. 처음에는 옛 경로·옛 필드를 같은 동작·같은 소유권 검사의 `deprecated` 별칭으로 남겼고,
+앱이 모두 새 형식으로 옮긴 것(QA·서버 요청 로그에서 옛 경로 호출 0건, 본문 `memberId` 0건)을 확인한 뒤 **2026-11-30 에 지웠습니다.**
+
+- 옛 경로(아래 표 왼쪽)는 이제 **`404 RESOURCE_NOT_FOUND`** 입니다 (토큰이 없으면 먼저 `401`). OpenAPI 에도 없습니다.
+- 등록 본문의 옛 `memberId`, `GET /side-effect/recent` 의 옛 `?userId=` 는 서버가 모르는 값이라 **무시**합니다
+  (오류 없음, 누구의 데이터인지는 늘 토큰 회원 — 예전처럼 남의 ID 면 403 을 주지 않습니다).
+- 아래 표는 옛 형식 → 새 형식 대응을 남겨 둔 기록입니다.
 
 새 경로 규칙: **목록** = 생성(`POST`)과 같은 컬렉션의 `GET` (`GET /medication-group`·`GET /sleep-record` 처럼),
 **목록의 변형**(검색·통계·캘린더) = 그 아래 이름 붙은 하위 경로 + 쿼리, **날짜 하나** = `GET /sleep-record/date/{date}` 처럼 경로에 날짜.
 
-| 옛 형식 (deprecated 별칭) | 새 형식 | 요청·응답 | 앱 (`src/api`) |
+| 옛 형식 (2026-11-30 삭제 → 404) | 새 형식 | 요청·응답 | 앱 (`src/api`) |
 | --- | --- | --- | --- |
 | `GET /medication-schedule/list/{memberId}?page&size` | `GET /medication-schedule?page&size` | 응답 같음 | `medication-schedule.ts` `list` |
 | `GET /medication-schedule/filter/{memberId}?active` | `GET /medication-schedule?active=true\|false` (목록과 합침, 생략 = 전체) | 응답 같음 (`page`·`size` 도 됨) | `medication-schedule.ts` `filter` |
@@ -47,12 +51,12 @@
 | `GET /medication-stats/{memberId}/adherence?startDate&endDate` | `GET /medication-stats/adherence?startDate&endDate` | 응답 같음 | `medication-stats.ts` `adherence` |
 | `GET /medication-stats/{memberId}/summary` | `GET /medication-stats/summary` | 응답 같음 | `medication-stats.ts` `summary` |
 | `GET /side-effect/list/{memberId}?page&size&date\|from&to` | `GET /side-effect/record?page&size&date\|from&to` (`POST /side-effect/record` 와 같은 컬렉션) | 응답·쿼리 같음 | `side-effect.ts` `list` |
-| `GET /side-effect/recent?userId=` | `GET /side-effect/recent` | `userId` 쿼리만 deprecated (앱은 이미 안 보냄) | — |
-| `POST /medication-schedule` `data.memberId` | `data` 에서 `memberId` 빼기 | 필수 아님·값은 안 씀. 보내면 로그인한 회원과 같아야 함 (다르면 403) | `medication-schedule.ts` `useCreateMedicationSchedule` |
-| `POST /mood-diary` 본문 `memberId` | 본문에서 `memberId` 빼기 | 위와 같음 | `mood-diary.ts` `useCreateMoodDiary` |
+| `GET /side-effect/recent?userId=` | `GET /side-effect/recent` | `userId` 쿼리 삭제 (보내도 무시) | — |
+| `POST /medication-schedule` `data.memberId` | `data` 에 `memberId` 없음 | 필드 삭제 (보내도 무시, 회원은 토큰) | `medication-schedule.ts` `useCreateMedicationSchedule` |
+| `POST /mood-diary` 본문 `memberId` | 본문에 `memberId` 없음 | 위와 같음 | `mood-diary.ts` `useCreateMoodDiary` |
 
-- 새 경로로 옮기면 앱의 `useMemberId()`(토큰의 memberId 클레임 → 없으면 `/member/profile`)는 이 API 들에 필요 없습니다.
-- 앱 `mood-diary.ts` 의 `search` (`/mood-diary/search/{memberId}`) 는 서버에 없습니다 (2026-11 제거, 404). 쓰는 화면이 없어 지우면 됩니다.
+- 이 API 들에는 앱의 `useMemberId()`(토큰의 memberId 클레임 → 없으면 `/member/profile`)가 필요 없습니다.
+- `/mood-diary/search/{memberId}` 는 그보다 먼저(2026-11) 제거됐습니다 (404).
 
 **응답이 바뀐 API (별칭 없음, 지금 앱 코드로도 동작)** — 성공 문구(text/plain)만 주던 6개가 `204 No Content` 입니다.
 앱은 문구를 쓰지 않고, `responseType: 'text'` 로 받으면 빈 본문이라 그대로 성공입니다. 앱 정리: `responseType: 'text'` 를 빼고 반환 타입을 `void` 로.
@@ -656,7 +660,6 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
 | 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
 | 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
-| ~~옛 목록·필터·검색~~ | `/medication-schedule/list\|filter\|search/{member-id}` | `GET` | **deprecated** — 위 새 경로로 ([이전 표](#app-api-migration)). 남의 회원 ID 면 403 |
 
 **복약 스케줄 데이터 구조**
 
@@ -670,7 +673,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 > - `data` 파트는 `Content-Type: application/json` 으로 보내야 합니다 (없으면 415).
 > - `image` 파트(선택, 최대 5MB)는 등록과 함께 저장되며 `/medication-schedule/{id}/image` 로 바로 조회됩니다.
 > - `hospitalName`, `prescriptionDate` 는 **선택값**입니다 (영양제·자가 복용 약). 처방일이 있으면 `startOfAd` 는 그 이후여야 합니다.
-> - 회원은 토큰으로 정합니다. `memberId` 는 넣지 않습니다 (옛 앱 호환으로 받기는 하되 로그인한 회원과 다르면 `403`, 값은 쓰지 않음).
+> - 회원은 토큰으로 정합니다. `data` 에 `memberId` 필드는 없습니다 (옛 앱처럼 보내도 모르는 필드라 무시).
 > - `prescriptionDays` 1~365일 (넘으면 `400 INVALID_INPUT` + `violations.prescriptionDays`), `perDay` 1~10.
 > - `startOfAd` 는 오늘(04:00 기준) **1년 전 ~ 1년 뒤** (넘으면 `400 INVALID_START_DATE`). 수정(`PUT`)은 시작일을 **바꿀 때만** 이 범위를 본다 — 오래 먹어 온 약의 이름·메모는 그대로 고칠 수 있다.
 
@@ -1036,7 +1039,6 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- | --- |
 | 내 이행률 조회 | `/medication-stats/adherence?startDate&endDate` | `GET` | 기간별 통계, 최대 366일 |
 | 내 현황 요약 | `/medication-stats/summary` | `GET` | 오늘/주간/월간 |
-| ~~옛 이행률·요약~~ | `/medication-stats/{member-id}/adherence\|summary` | `GET` | **deprecated** — 위 새 경로로 ([이전 표](#app-api-migration)). 남의 회원 ID 면 403 |
 
 **집계 기준 (회차 상태 기준, 활성 스케줄만)**
 
@@ -1155,19 +1157,18 @@ formData.append('image', imageFile); // 선택
 
 **증상(부작용) API (`/side-effect`)**
 
-> 화면 용어는 "증상". 회원은 모두 **JWT 토큰**으로 식별하며 경로·쿼리·바디에 memberId 를 넣지 않는다 (옛 `/list/{member-id}`·`?userId=` 는 deprecated).
+> 화면 용어는 "증상". 회원은 모두 **JWT 토큰**으로 식별하며 경로·쿼리·바디에 memberId 를 넣지 않는다 (옛 `/list/{member-id}` 는 2026-11-30 삭제 → 404, 옛 `?userId=` 는 보내도 무시).
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 증상 목록(카탈로그) | `/side-effect/catalog` | `GET` | 시스템 증상 19개(그룹 4개) + 내 직접 입력 증상 |
 | 직접 입력 증상 추가 | `/side-effect/custom` | `POST` | 새로 만들면 201, 같은 이름이 있으면 200 + 기존 증상 |
-| 최근 & MY 증상 | `/side-effect/recent` | `GET` | 오늘 포함 최근 14일, 최신순 배열. `?userId=` 는 **deprecated** (보내면 내 ID 와 같아야 함, 다르면 403) |
+| 최근 & MY 증상 | `/side-effect/recent` | `GET` | 오늘 포함 최근 14일, 최신순 배열 (쿼리 없음) |
 | 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임. 여러 번·동시에 보내도 204 (예전에는 동시 첫 숨기기 한쪽이 409) |
 | 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
 | 내 기록 목록 조회 | `/side-effect/record?page&size` | `GET` | 페이지네이션, 선택 필터 `date` 또는 `from`·`to` |
 | 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
 | 삭제 | `/side-effect/{record-id}` | `DELETE` | 204 No Content |
-| ~~옛 목록 조회~~ | `/side-effect/list/{member-id}` | `GET` | **deprecated** — `GET /side-effect/record` 로 (쿼리 같음, [이전 표](#app-api-migration)). 남의 회원 ID 면 403 |
 
 **증상 데이터 구조**
 
@@ -1271,7 +1272,7 @@ formData.append('image', imageFile); // 선택
 - 포함: 오늘 포함 최근 14일(13일 전 00:00 이후) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
 - `lastUsedAt` = 마지막 기록 시각 (직접 추가한 증상은 추가 시각과 기록 시각 중 늦은 쪽).
 - 숨긴 증상은 숨긴 시각 이후 다시 기록하기 전까지 빠진다.
-- 예전 클라이언트용 `?userId=` 는 토큰 회원과 같으면 무시, 다르면 403.
+- 예전 클라이언트가 보내던 `?userId=` 는 받지 않는다 (보내도 무시, 늘 토큰 회원 기준 — 2026-11-30 까지는 남의 ID 면 403 이었다).
 
 **증상 기록 생성 요청 (`POST /side-effect/record`)**
 
@@ -1383,9 +1384,9 @@ formData.append('image', imageFile); // 선택
 | 삭제 | `/mood-diary/{id}` | `DELETE` | 소유자만 삭제 |
 | 통계 조회 | `/mood-diary/stats?startDate&endDate` | `GET` | 기분 분포, 연속 작성일. 최대 366일, 역순·초과는 400 `INVALID_QUERY_RANGE` |
 | 캘린더 조회 | `/mood-diary/calendar?year&month` | `GET` | 월별 작성 현황. `month` 1~12·`year` 1900~2999 밖은 400 `INVALID_QUERY_RANGE` |
-| ~~옛 목록·날짜·통계·캘린더~~ | `/mood-diary/list\|stats\|calendar/{member-id}`, `/mood-diary/date/{member-id}?diaryDate=` | `GET` | **deprecated** — 위 새 경로로 ([이전 표](#app-api-migration)). 남의 회원 ID 면 403 |
 
-- 생성 본문에 `memberId` 를 넣지 않는다 (회원은 토큰으로 정함). 옛 앱 호환으로 받기는 하되 로그인한 회원과 다르면 `403`, 값은 쓰지 않는다.
+- 생성 본문에 `memberId` 필드는 없다 (회원은 토큰으로 정함, 옛 앱처럼 보내도 모르는 필드라 무시).
+- 날짜별 조회의 경로 변수는 날짜 모양만 받는다 — 회원 ID 를 넣던 옛 `/mood-diary/date/{member-id}?diaryDate=` 같은 숫자 경로는 404.
 
 - **검색(`GET /mood-diary/search/{member-id}`)은 제거됨 → 404** (2026-11). 일기 본문은 암호화해 저장하므로 서버에서 내용을 검색할 수 없어 항상 빈 결과였고, 앱 설계에도 없다. 검색이 필요해지면 기기에서 받은 일기로 앱이 검색한다.
 
@@ -1807,7 +1808,7 @@ formData.append('image', imageFile); // 선택
 | --- | --- | --- | --- |
 | 하마씨 화면 | `/hama` | `GET` | 잔액 · 착용 · 오늘의 미션 |
 | 출석 | `/hama/attendance` | `POST` | 멱등, 앱 포그라운드 진입 때 호출 |
-| 하마씨 화면 봄 | `/hama/seen` | `POST` | 204, 점 배지(`hasUnseenReward`) 끄기 |
+| 하마씨 화면 봄 | `/hama/seen` | `POST` | 204, 점 배지(`hasUnseenReward`) 끄기. 본문(선택) `{"upToLedgerId": 31}` = 연출한 마지막 보상 id 까지만 봤음 (그 뒤 보상은 다음 GET 에 남음). 봤음 표시는 앞으로만 움직인다 |
 | 코인 내역 | `/hama/coins?cursor={id}&size={n}` | `GET` | 최신순, 커서 페이지 (기본 30, 최대 100) |
 | 상점 아이템 | `/hama/items?slot={slot}` | `GET` | `slot` 생략 시 전체 |
 | 착용 저장 | `/hama/avatar` | `PUT` | 보유 아이템만, 미보유 409 |
@@ -1845,6 +1846,9 @@ formData.append('image', imageFile); // 선택
   "earnedToday": 15,
   "dailyCap": 20,
   "hasUnseenReward": true,
+  "unseenRewards": [
+    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00", "date": "2026-11-29" }
+  ],
   "avatar": {
     "CLOTHES": { "itemId": 16, "code": "clothes_raincoat", "name": "노란 우비", "assetKey": "clothes/clothes-raincoat.svg" },
     "ACCESSORY": { "itemId": 7, "code": "acc_sprout", "name": "새싹", "assetKey": "accessory/acc-sprout.svg" },
@@ -1864,6 +1868,7 @@ formData.append('image', imageFile); // 선택
 | `today` | 미션 기준 날짜 (새벽 04:00 전이면 전날) |
 | `earnedToday` / `dailyCap` | 오늘 받은 코인 / 하루 최대 코인 |
 | `hasUnseenReward` | 마지막 `POST /hama/seen` 이후 지급된 미션 보상이 있으면 `true` (홈 하마씨 아이콘 점 배지) |
+| `unseenRewards` | 그 보상들 (오래된 순, 최대 20개, 코인 내역 한 줄과 같은 모양) — 보상 '+n' 연출용. 연출한 뒤 마지막 `id` 를 `POST /hama/seen` 의 `upToLedgerId` 로 보내면, 앱을 다시 켜도 본 보상이 다시 나오지 않고 그 사이 새 보상은 남는다 |
 | `avatar` | 슬롯 → 착용 아이템. 4개 슬롯(`CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND`) 항상 포함, 처음엔 슬롯별 기본 아이템. 그림은 `code`/`assetKey` 로 앱 번들에서 찾습니다 |
 | `missions[].status` | `TODO` 미완료 / `DONE` 오늘 달성 |
 | `missions[].target` | 미완료 미션을 눌렀을 때 이동할 화면 키 (`null` = 이동 없음) |
@@ -1889,9 +1894,9 @@ formData.append('image', imageFile); // 선택
 {
   "balance": 25,
   "items": [
-    { "id": 31, "amount": -20, "type": "PURCHASE", "title": "잠옷 세트 구매", "balanceAfter": 25, "createdAt": "2026-11-29T21:40:00" },
-    { "id": 30, "amount": 10, "type": "MISSION", "title": "오늘 약 기록", "balanceAfter": 45, "createdAt": "2026-11-29T21:00:00" },
-    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00" }
+    { "id": 31, "amount": -20, "type": "PURCHASE", "title": "잠옷 세트 구매", "balanceAfter": 25, "createdAt": "2026-11-29T21:40:00", "date": "2026-11-29" },
+    { "id": 30, "amount": 10, "type": "MISSION", "title": "오늘 약 기록", "balanceAfter": 45, "createdAt": "2026-11-29T21:00:00", "date": "2026-11-29" },
+    { "id": 29, "amount": 5, "type": "MISSION", "title": "출석", "balanceAfter": 35, "createdAt": "2026-11-29T08:10:00", "date": "2026-11-29" }
   ],
   "nextCursor": 29,
   "hasNext": true
@@ -1901,6 +1906,7 @@ formData.append('image', imageFile); // 선택
 - `type`: `MISSION`(+ 적립) · `PURCHASE`(− 사용) · `ADJUST`(운영 조정). 날짜별 묶음은 앱에서 `createdAt` 으로 합니다.
 - 구매 문구: 1개면 `"잠옷 세트 구매"`, 여러 개면 `"잠옷 세트 외 1개 구매"`.
 - 마지막 페이지는 `"nextCursor": null, "hasNext": false`.
+- `date` = 04:00 기준 하루 (`createdAt` 이 새벽 3시면 전날) — 내역을 날짜로 묶을 때 앱이 다시 계산하지 않게.
 
 **상점 아이템 응답** (`GET /hama/items?slot=CLOTHES`)
 
@@ -2223,7 +2229,7 @@ formData.append('image', imageFile); // 선택
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats` 366일, `/mood-diary/calendar` 월·연도 범위 — 옛 별칭도 같음) | 400 |
+| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats` 366일, `/mood-diary/calendar` 월·연도 범위) | 400 |
 | `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**

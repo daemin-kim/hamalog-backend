@@ -4,6 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.domain.hama.AvatarSlot;
 import com.Hamalog.dto.hama.request.HamaAvatarUpdateRequest;
 import com.Hamalog.dto.hama.request.HamaPurchaseRequest;
+import com.Hamalog.dto.hama.request.HamaSeenRequest;
 import com.Hamalog.dto.hama.response.AttendanceResponse;
 import com.Hamalog.dto.hama.response.AvatarItemResponse;
 import com.Hamalog.dto.hama.response.CoinHistoryResponse;
@@ -80,15 +81,18 @@ public class HamaController {
     }
 
     @Operation(summary = "하마씨 화면 봄 표시",
-            description = "하마씨 화면을 열었을 때 호출합니다. 이후 GET /hama 의 hasUnseenReward 는 "
-                    + "새 보상이 지급될 때까지 false 입니다 (홈 아이콘 점 배지).")
+            description = "하마씨 화면에서 보상 연출을 보여 준 뒤 호출합니다. 본문 upToLedgerId(선택) = 연출한 마지막 보상 id - "
+                    + "그 뒤에 지급된 보상은 다음 GET /hama 의 unseenRewards 에 남습니다. 본문이 없으면 지금까지 전부 본 것으로 합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "기록 성공", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content)
     })
     @PostMapping("/seen")
-    public ResponseEntity<Void> markSeen(@CurrentMemberId Long memberId) {
-        hamaWalletService.markSeen(memberId);
+    public ResponseEntity<Void> markSeen(
+            @CurrentMemberId Long memberId,
+            @RequestBody(required = false) HamaSeenRequest request
+    ) {
+        hamaWalletService.markSeen(memberId, request == null ? null : request.upToLedgerId());
         return ResponseEntity.noContent().build();
     }
 

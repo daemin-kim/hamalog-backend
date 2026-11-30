@@ -29,13 +29,13 @@ class MedicationE2ETest extends BaseE2ETest {
     class MedicationScheduleRead {
 
         @Test
-        @DisplayName("회원의 복약 스케줄 목록 조회")
-        void getSchedulesByMember() throws Exception {
+        @DisplayName("내 복약 스케줄 목록 조회")
+        void getMySchedules() throws Exception {
             // Given: 로그인
             loginAsTestMember();
 
-            // When & Then: 회원의 스케줄 목록 조회 (빈 목록이어도 200 OK)
-            mockMvc.perform(get("/medication-schedule/list/{member-id}", testMember.getMemberId())
+            // When & Then: 내 스케줄 목록 조회 (빈 목록이어도 200 OK)
+            mockMvc.perform(get("/medication-schedule")
                     .header("Authorization", bearerToken()))
                 .andDo(print())
                 .andExpect(status().isOk());
@@ -49,7 +49,6 @@ class MedicationE2ETest extends BaseE2ETest {
         private long createSchedule() throws Exception {
             String data = String.format("""
                 {
-                    "memberId": %d,
                     "name": "타이레놀",
                     "hospitalName": "하마내과",
                     "prescriptionDate": "%s",
@@ -58,7 +57,7 @@ class MedicationE2ETest extends BaseE2ETest {
                     "perDay": 3,
                     "alarmType": "SOUND"
                 }
-                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate(), TestClockConfig.NOW.toLocalDate());
+                """, TestClockConfig.NOW.toLocalDate(), TestClockConfig.NOW.toLocalDate());
             MockMultipartFile part = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
 
@@ -93,9 +92,9 @@ class MedicationE2ETest extends BaseE2ETest {
         void createWithImageStoresImage() throws Exception {
             loginAsTestMember();
             String data = String.format("""
-                {"memberId": %d, "name": "비타민D", "startOfAd": "%s",
+                {"name": "비타민D", "startOfAd": "%s",
                  "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate());
+                """, TestClockConfig.NOW.toLocalDate());
             MockMultipartFile dataPart = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
             // 최소 PNG (1x1)
@@ -124,8 +123,8 @@ class MedicationE2ETest extends BaseE2ETest {
             byte[] png = java.util.Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
             String srcData = String.format("""
-                {"memberId": %d, "name": "원본약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate());
+                {"name": "원본약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1, "alarmType": "SOUND"}
+                """, TestClockConfig.NOW.toLocalDate());
             String srcBody = mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, srcData.getBytes()))
                     .file(new MockMultipartFile("image", "pill.png", "image/png", png))
@@ -136,9 +135,9 @@ class MedicationE2ETest extends BaseE2ETest {
             String srcVersion = objectMapper.readTree(srcBody).get("imageVersion").asText();
 
             String copyData = String.format("""
-                {"memberId": %d, "name": "가져온약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                {"name": "가져온약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
                  "alarmType": "SOUND", "copyImageFromScheduleId": %d}
-                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate(), srcId);
+                """, TestClockConfig.NOW.toLocalDate(), srcId);
             String copyBody = mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, copyData.getBytes()))
                     .header("Authorization", bearerToken()))
@@ -153,12 +152,12 @@ class MedicationE2ETest extends BaseE2ETest {
 
             // 다른 회원은 남의 스케줄 사진을 복사할 수 없다
             String otherLoginId = "other" + java.util.UUID.randomUUID().toString().substring(0, 8) + "@hamalog.com";
-            var other = createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
+            createTestMember(otherLoginId, TEST_PASSWORD, "다른유저");
             login(otherLoginId, TEST_PASSWORD);
             String stealData = String.format("""
-                {"memberId": %d, "name": "훔친약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                {"name": "훔친약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
                  "alarmType": "SOUND", "copyImageFromScheduleId": %d}
-                """, other.getMemberId(), TestClockConfig.NOW.toLocalDate(), srcId);
+                """, TestClockConfig.NOW.toLocalDate(), srcId);
             mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, stealData.getBytes()))
                     .header("Authorization", bearerToken()))
@@ -170,9 +169,9 @@ class MedicationE2ETest extends BaseE2ETest {
         void createWithoutHospitalAndPrescriptionDate() throws Exception {
             loginAsTestMember();
             String data = String.format("""
-                {"memberId": %d, "name": "오메가3", "startOfAd": "%s",
+                {"name": "오메가3", "startOfAd": "%s",
                  "prescriptionDays": 90, "perDay": 1, "alarmType": "VIBE"}
-                """, testMember.getMemberId(), TestClockConfig.NOW.toLocalDate());
+                """, TestClockConfig.NOW.toLocalDate());
             MockMultipartFile dataPart = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
 
@@ -323,7 +322,6 @@ class MedicationE2ETest extends BaseE2ETest {
         private long createSchedule(LocalDate startOfAd, String name) throws Exception {
             String data = String.format("""
                 {
-                    "memberId": %d,
                     "name": "%s",
                     "hospitalName": "하마내과",
                     "prescriptionDate": "%s",
@@ -332,7 +330,7 @@ class MedicationE2ETest extends BaseE2ETest {
                     "perDay": 3,
                     "alarmType": "SOUND"
                 }
-                """, testMember.getMemberId(), name, startOfAd, startOfAd);
+                """, name, startOfAd, startOfAd);
             MockMultipartFile part = new MockMultipartFile(
                 "data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
             String body = mockMvc.perform(multipart("/medication-schedule")
@@ -460,7 +458,7 @@ class MedicationE2ETest extends BaseE2ETest {
                 .andExpect(jsonPath("$.slots[1].doses[0].takenAt").value(yesterday + "T13:00:00"));
 
             // 시작일(3일 전) ~ 오늘 12:00: 시간이 지난 회차 3+3+3+1 = 10, 복용 2
-            mockMvc.perform(get("/medication-stats/{id}/adherence", testMember.getMemberId())
+            mockMvc.perform(get("/medication-stats/adherence")
                     .param("startDate", today.minusDays(3).toString())
                     .param("endDate", today.toString())
                     .header("Authorization", bearerToken()))
@@ -471,7 +469,7 @@ class MedicationE2ETest extends BaseE2ETest {
                 .andExpect(jsonPath("$.missedDates", contains(
                     today.minusDays(3).toString(), today.minusDays(2).toString(), today.toString())));
 
-            mockMvc.perform(get("/medication-stats/{id}/summary", testMember.getMemberId())
+            mockMvc.perform(get("/medication-stats/summary")
                     .header("Authorization", bearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.todayScheduled").value(3))
@@ -588,9 +586,9 @@ class MedicationE2ETest extends BaseE2ETest {
         void skippedTakenSkipped() throws Exception {
             loginAsTestMember();
             String data = String.format("""
-                {"memberId": %d, "name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
+                {"name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
                  "alarmType": "SOUND"}
-                """, testMember.getMemberId(), today.minusDays(1));
+                """, today.minusDays(1));
             String body = mockMvc.perform(multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
                     .header("Authorization", bearerToken()))
@@ -636,7 +634,7 @@ class MedicationE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("인증 없이 API 접근하면 401 반환")
         void accessWithoutAuth_unauthorized() throws Exception {
-            mockMvc.perform(get("/medication-schedule/list/1"))
+            mockMvc.perform(get("/medication-schedule"))
                 .andExpect(status().isUnauthorized());
         }
     }

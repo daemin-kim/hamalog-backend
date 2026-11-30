@@ -64,7 +64,7 @@ class TermsConsentInterceptorTest {
         "POST, /medication-group, true",
         "POST, /side-effect/record, true",
         "POST, /sleep-record, true",
-        "GET, /mood-diary/list/7, false",
+        "GET, /mood-diary, false",
         "GET, /medication-doses, false",
         "DELETE, /mood-diary/3, false",
         "POST, /member/terms, false",
@@ -86,7 +86,7 @@ class TermsConsentInterceptorTest {
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.TERMS_CONSENT_REQUIRED);
         // 조회는 그대로 통과 (DB 도 보지 않음)
-        assertThat(handle("GET", "/mood-diary/list/7")).isTrue();
+        assertThat(handle("GET", "/mood-diary")).isTrue();
         verify(memberConsentService, times(1)).isTermsConsentRequired(7L);
     }
 

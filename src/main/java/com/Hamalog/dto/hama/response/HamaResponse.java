@@ -1,6 +1,7 @@
 package com.Hamalog.dto.hama.response;
 
 import com.Hamalog.domain.hama.AvatarSlot;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.util.List;
@@ -23,6 +24,10 @@ public record HamaResponse(
         @Schema(description = "하마씨 화면을 마지막으로 본 뒤(POST /hama/seen) 지급된 보상이 있는지 (홈 아이콘 점 배지)",
                 example = "true")
         boolean hasUnseenReward,
+
+        @ArraySchema(arraySchema = @Schema(description = "하마씨 화면을 마지막으로 본 뒤 지급된 미션 보상 (오래된 순, 최대 20개) - "
+                + "보상 '+n' 연출용. 연출한 뒤 POST /hama/seen 에 마지막 id 를 upToLedgerId 로 보낸다"))
+        List<CoinLedgerResponse> unseenRewards,
 
         @Schema(description = "슬롯(CLOTHES, ACCESSORY, FACE, BACKGROUND) → 착용 아이템. 4개 슬롯 항상 포함")
         Map<AvatarSlot, EquippedItemResponse> avatar,

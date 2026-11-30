@@ -25,14 +25,14 @@ class QueryRangeE2ETest extends BaseE2ETest {
     }
 
     private ResultActions adherence(LocalDate from, LocalDate to) throws Exception {
-        return mockMvc.perform(get("/medication-stats/{id}/adherence", testMember.getMemberId())
+        return mockMvc.perform(get("/medication-stats/adherence")
                 .param("startDate", from.toString())
                 .param("endDate", to.toString())
                 .header("Authorization", bearerToken()));
     }
 
     @Nested
-    @DisplayName("복약 이행률 GET /medication-stats/{id}/adherence")
+    @DisplayName("복약 이행률 GET /medication-stats/adherence")
     class Adherence {
 
         @Test
@@ -63,18 +63,18 @@ class QueryRangeE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("통계: 367일·역순 기간은 400 INVALID_QUERY_RANGE, 366일은 200")
         void statsRange() throws Exception {
-            mockMvc.perform(get("/mood-diary/stats/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/mood-diary/stats")
                             .param("startDate", END.minusDays(366).toString())
                             .param("endDate", END.toString())
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_QUERY_RANGE"));
-            mockMvc.perform(get("/mood-diary/stats/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/mood-diary/stats")
                             .param("startDate", END.toString())
                             .param("endDate", END.minusDays(1).toString())
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isBadRequest());
-            mockMvc.perform(get("/mood-diary/stats/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/mood-diary/stats")
                             .param("startDate", END.minusDays(365).toString())
                             .param("endDate", END.toString())
                             .header("Authorization", bearerToken()))
@@ -84,16 +84,16 @@ class QueryRangeE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("캘린더: 13월·연도 범위 밖은 400 INVALID_QUERY_RANGE (예전엔 500)")
         void calendarMonth() throws Exception {
-            mockMvc.perform(get("/mood-diary/calendar/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/mood-diary/calendar")
                             .param("year", "2026").param("month", "13")
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_QUERY_RANGE"));
-            mockMvc.perform(get("/mood-diary/calendar/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/mood-diary/calendar")
                             .param("year", "999999999").param("month", "1")
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isBadRequest());
-            mockMvc.perform(get("/mood-diary/calendar/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/mood-diary/calendar")
                             .param("year", "2026").param("month", "11")
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isOk());

@@ -24,6 +24,12 @@ public interface CoinLedgerRepository extends JpaRepository<CoinLedger, Long> {
 
     boolean existsByMemberIdAndType(Long memberId, CoinLedgerType type);
 
+    // 보상 연출: 마지막으로 본 뒤 지급된 보상 (오래된 순)
+    List<CoinLedger> findByMemberIdAndTypeAndCoinLedgerIdGreaterThanOrderByCoinLedgerIdAsc(
+            Long memberId, CoinLedgerType type, Long coinLedgerId, Pageable pageable);
+
+    List<CoinLedger> findByMemberIdAndTypeOrderByCoinLedgerIdAsc(Long memberId, CoinLedgerType type, Pageable pageable);
+
     // 점 배지 기준점: 회원의 마지막 내역
     Optional<CoinLedger> findTopByMemberIdOrderByCoinLedgerIdDesc(Long memberId);
 

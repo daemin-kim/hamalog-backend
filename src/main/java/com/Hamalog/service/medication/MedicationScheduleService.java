@@ -52,19 +52,6 @@ public class MedicationScheduleService {
         return medicationScheduleRepository.findAllByMember_MemberId(memberId);
     }
 
-    @Transactional(readOnly = true)
-    public org.springframework.data.domain.Page<MedicationSchedule> getMedicationSchedules(Long memberId, org.springframework.data.domain.Pageable pageable) {
-        // 회원 존재 여부 검증
-        if (!memberRepository.existsById(memberId)) {
-            throw new MemberNotFoundException();
-        }
-
-        // 페이지네이션 파라미터 검증
-        validatePaginationParams(pageable);
-
-        return medicationScheduleRepository.findByMember_MemberId(memberId, pageable);
-    }
-
     /**
      * 소유권 검증 전용. {@link RequireResourceOwnership} 이 붙지 않아야 한다 —
      * ResourceOwnershipAspect 가 이 메서드를 호출하므로, 어노테이션이 붙은 메서드를 부르면 무한 재귀가 된다.
@@ -110,7 +97,7 @@ public class MedicationScheduleService {
     /**
      * 회원의 복약 스케줄을 생성한다. imagePath 는 이미 저장된 이미지 파일 경로(없으면 null).
      *
-     * @param memberId 스케줄을 가질 회원 (요청이면 인증 주체 — 요청 본문의 옛 memberId 는 쓰지 않는다)
+     * @param memberId 스케줄을 가질 회원 (요청이면 인증 주체 {@code @CurrentMemberId})
      */
     @Transactional(rollbackFor = {Exception.class})
     public MedicationSchedule createMedicationSchedule(

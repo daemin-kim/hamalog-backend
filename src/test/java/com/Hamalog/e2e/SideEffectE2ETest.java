@@ -222,19 +222,6 @@ class SideEffectE2ETest extends BaseE2ETest {
             createRecord(new long[][]{{headacheId, 1}});
             assertThat(recentIds()).first().isEqualTo(headacheId);
         }
-
-        @Test
-        @DisplayName("예전 userId 쿼리는 본인이면 허용, 남이면 403")
-        void legacyUserIdParam() throws Exception {
-            loginAsTestMember();
-
-            mockMvc.perform(get("/side-effect/recent").param("userId", String.valueOf(testMember.getMemberId()))
-                            .header("Authorization", bearerToken()))
-                    .andExpect(status().isOk());
-            mockMvc.perform(get("/side-effect/recent").param("userId", String.valueOf(testMember.getMemberId() + 999))
-                            .header("Authorization", bearerToken()))
-                    .andExpect(status().isForbidden());
-        }
     }
 
     @Nested

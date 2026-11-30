@@ -32,7 +32,6 @@ class MedicationScheduleCreateRequestTest {
     void constructor_WithValidData_ShouldCreateValidRequest() {
         // given
         MedicationScheduleCreateRequest request = new MedicationScheduleCreateRequest(
-                1L,
                 "아스피린",
                 "서울병원",
                 LocalDate.of(2024, 1, 15),
@@ -48,7 +47,6 @@ class MedicationScheduleCreateRequestTest {
 
         // then
         assertThat(violations).isEmpty();
-        assertThat(request.memberId()).isEqualTo(1L);
         assertThat(request.name()).isEqualTo("아스피린");
         assertThat(request.hospitalName()).isEqualTo("서울병원");
         assertThat(request.prescriptionDate()).isEqualTo(LocalDate.of(2024, 1, 15));
@@ -57,22 +55,6 @@ class MedicationScheduleCreateRequestTest {
         assertThat(request.prescriptionDays()).isEqualTo(30);
         assertThat(request.perDay()).isEqualTo(2);
         assertThat(request.alarmType()).isEqualTo(AlarmType.SOUND);
-    }
-
-    // MemberId validation tests
-    @Test
-    @DisplayName("memberId 는 생략할 수 있다 (회원은 토큰으로 정함, 옛 앱 호환용 필드)")
-    void validation_WithNullMemberId_ShouldPass() {
-        // given
-        MedicationScheduleCreateRequest request = createValidRequestBuilder()
-                .memberId(null)
-                .build();
-
-        // when
-        Set<ConstraintViolation<MedicationScheduleCreateRequest>> violations = validator.validate(request);
-
-        // then
-        assertThat(violations).isEmpty();
     }
 
     // Name validation tests
@@ -304,7 +286,6 @@ class MedicationScheduleCreateRequestTest {
     // Helper method to create valid request builder
     private MedicationScheduleCreateRequestBuilder createValidRequestBuilder() {
         return new MedicationScheduleCreateRequestBuilder()
-                .memberId(1L)
                 .name("아스피린")
                 .hospitalName("서울병원")
                 .prescriptionDate(LocalDate.of(2024, 1, 15))
@@ -317,7 +298,6 @@ class MedicationScheduleCreateRequestTest {
 
     // Helper builder class for test data creation
     private static class MedicationScheduleCreateRequestBuilder {
-        private Long memberId;
         private String name;
         private String hospitalName;
         private LocalDate prescriptionDate;
@@ -326,11 +306,6 @@ class MedicationScheduleCreateRequestTest {
         private Integer prescriptionDays;
         private Integer perDay;
         private AlarmType alarmType;
-
-        public MedicationScheduleCreateRequestBuilder memberId(Long memberId) {
-            this.memberId = memberId;
-            return this;
-        }
 
         public MedicationScheduleCreateRequestBuilder name(String name) {
             this.name = name;
@@ -374,7 +349,7 @@ class MedicationScheduleCreateRequestTest {
 
         public MedicationScheduleCreateRequest build() {
             return new MedicationScheduleCreateRequest(
-                    memberId, name, hospitalName, prescriptionDate, memo,
+                    name, hospitalName, prescriptionDate, memo,
                     startOfAd, prescriptionDays, perDay, alarmType
             );
         }

@@ -29,20 +29,16 @@ class RequireResourceOwnershipTest {
     }
 
     @Test
-    @DisplayName("ResourceType 열거형이 올바른 값들을 가져야 함")
+    @DisplayName("ResourceType 열거형이 올바른 값들을 가져야 함 (회원 ID 자체를 받는 종류는 없음)")
     void resourceType_ShouldHaveCorrectValues() {
         // when
         RequireResourceOwnership.ResourceType[] resourceTypes = RequireResourceOwnership.ResourceType.values();
 
         // then
-        assertThat(resourceTypes).hasSize(6);
         assertThat(resourceTypes).containsExactly(
             RequireResourceOwnership.ResourceType.MEDICATION_RECORD,
             RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER,
-            RequireResourceOwnership.ResourceType.MEMBER,
-            RequireResourceOwnership.ResourceType.MOOD_DIARY,
-            RequireResourceOwnership.ResourceType.MOOD_DIARY_BY_MEMBER
+            RequireResourceOwnership.ResourceType.MOOD_DIARY
         );
     }
 
@@ -54,14 +50,8 @@ class RequireResourceOwnershipTest {
             .isEqualTo("medication-record");
         assertThat(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE.getValue())
             .isEqualTo("medication-schedule");
-        assertThat(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER.getValue())
-            .isEqualTo("medication-schedule-by-member");
-        assertThat(RequireResourceOwnership.ResourceType.MEMBER.getValue())
-            .isEqualTo("member");
         assertThat(RequireResourceOwnership.ResourceType.MOOD_DIARY.getValue())
             .isEqualTo("mood-diary");
-        assertThat(RequireResourceOwnership.ResourceType.MOOD_DIARY_BY_MEMBER.getValue())
-            .isEqualTo("mood-diary-by-member");
     }
 
     @Test
@@ -187,10 +177,8 @@ class RequireResourceOwnershipTest {
             .isEqualTo("MEDICATION_RECORD");
         assertThat(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE.name())
             .isEqualTo("MEDICATION_SCHEDULE");
-        assertThat(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER.name())
-            .isEqualTo("MEDICATION_SCHEDULE_BY_MEMBER");
-        assertThat(RequireResourceOwnership.ResourceType.MEMBER.name())
-            .isEqualTo("MEMBER");
+        assertThat(RequireResourceOwnership.ResourceType.MOOD_DIARY.name())
+            .isEqualTo("MOOD_DIARY");
     }
 
     @Test
@@ -219,8 +207,8 @@ class RequireResourceOwnershipTest {
             .isEqualTo(RequireResourceOwnership.ResourceType.MEDICATION_RECORD);
         assertThat(RequireResourceOwnership.ResourceType.valueOf("MEDICATION_SCHEDULE"))
             .isEqualTo(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE);
-        assertThat(RequireResourceOwnership.ResourceType.valueOf("MEMBER"))
-            .isEqualTo(RequireResourceOwnership.ResourceType.MEMBER);
+        assertThat(RequireResourceOwnership.ResourceType.valueOf("MOOD_DIARY"))
+            .isEqualTo(RequireResourceOwnership.ResourceType.MOOD_DIARY);
     }
 
     @Test
@@ -229,9 +217,8 @@ class RequireResourceOwnershipTest {
         // when & then
         assertThat(RequireResourceOwnership.ResourceType.MEDICATION_RECORD.ordinal()).isEqualTo(0);
         assertThat(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE.ordinal()).isEqualTo(1);
-        assertThat(RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER.ordinal()).isEqualTo(2);
-        assertThat(RequireResourceOwnership.ResourceType.MEMBER.ordinal()).isEqualTo(3);
-        
+        assertThat(RequireResourceOwnership.ResourceType.MOOD_DIARY.ordinal()).isEqualTo(2);
+
         assertThat(RequireResourceOwnership.OwnershipStrategy.DIRECT.ordinal()).isEqualTo(0);
         assertThat(RequireResourceOwnership.OwnershipStrategy.THROUGH_SCHEDULE.ordinal()).isEqualTo(1);
         assertThat(RequireResourceOwnership.OwnershipStrategy.THROUGH_MEMBER.ordinal()).isEqualTo(2);

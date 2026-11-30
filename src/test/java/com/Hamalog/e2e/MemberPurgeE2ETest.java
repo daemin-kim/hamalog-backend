@@ -99,8 +99,8 @@ class MemberPurgeE2ETest extends BaseE2ETest {
 
         // 복약: 스케줄 + 복용 시각 + 회차 기록 + 그룹 연결
         String scheduleData = String.format("""
-            {"memberId": %d, "name": "혈압약", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-            """, memberId, today);
+            {"name": "혈압약", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
+            """, today);
         long scheduleId = json(perform(multipart("/medication-schedule")
                 .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, scheduleData.getBytes()))
                 .header("Authorization", bearerToken()), 201)).get("medicationScheduleId").asLong();
@@ -138,8 +138,8 @@ class MemberPurgeE2ETest extends BaseE2ETest {
         perform(post("/mood-diary")
                 .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(String.format("{\"memberId\": %d, \"diaryDate\": \"%s\", \"moodType\": \"HAPPY\", \"diaryType\": \"MOOD_ONLY\"}",
-                        memberId, today)), 201);
+                .content(String.format("{\"diaryDate\": \"%s\", \"moodType\": \"HAPPY\", \"diaryType\": \"MOOD_ONLY\"}",
+                        today)), 201);
         perform(get("/hama").header("Authorization", bearerToken()), 200);
 
         // 알림 설정

@@ -66,9 +66,9 @@ abstract class RecordE2ESupport extends BaseE2ETest {
      */
     protected long createScheduleRegisteredNow(LocalDate startOfAd, int days, String name) throws Exception {
         String data = String.format("""
-                {"memberId": %d, "name": "%s", "startOfAd": "%s",
+                {"name": "%s", "startOfAd": "%s",
                  "prescriptionDays": %d, "perDay": 3, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), name, startOfAd, days);
+                """, name, startOfAd, days);
         MockMultipartFile part = new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
         String body = mockMvc.perform(multipart("/medication-schedule").file(part)
                         .header("Authorization", bearerToken()))
@@ -151,10 +151,10 @@ abstract class RecordE2ESupport extends BaseE2ETest {
      */
     protected void createDiary(LocalDate date, String moodType, String content) throws Exception {
         String json = content == null
-                ? String.format("{\"memberId\":%d,\"diaryDate\":\"%s\",\"moodType\":\"%s\",\"diaryType\":\"MOOD_ONLY\"}",
-                        testMember.getMemberId(), date, moodType)
+                ? String.format("{\"diaryDate\":\"%s\",\"moodType\":\"%s\",\"diaryType\":\"MOOD_ONLY\"}",
+                        date, moodType)
                 : objectMapper.writeValueAsString(Map.of(
-                        "memberId", testMember.getMemberId(), "diaryDate", date.toString(), "moodType", moodType,
+                        "diaryDate", date.toString(), "moodType", moodType,
                         "diaryType", "FREE_FORM", "freeContent", content));
         mockMvc.perform(post("/mood-diary")
                         .header("Authorization", bearerToken())

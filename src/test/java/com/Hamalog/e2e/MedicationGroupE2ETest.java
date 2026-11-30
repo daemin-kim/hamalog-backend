@@ -29,8 +29,8 @@ class MedicationGroupE2ETest extends BaseE2ETest {
 
     private long createSchedule(String name) throws Exception {
         String data = String.format("""
-            {"memberId": %d, "name": "%s", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-            """, testMember.getMemberId(), name, TestClockConfig.NOW.toLocalDate());
+            {"name": "%s", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
+            """, name, TestClockConfig.NOW.toLocalDate());
         String body = mockMvc.perform(multipart("/medication-schedule")
                         .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
                         .header("Authorization", bearerToken()))
@@ -78,8 +78,7 @@ class MedicationGroupE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.groupColor").value("green"));
             assign(omega, supplements).andExpect(status().isOk());
 
-            mockMvc.perform(get("/medication-schedule/list/{member-id}", testMember.getMemberId())
-                            .header("Authorization", bearerToken()))
+            mockMvc.perform(get("/medication-schedule").header("Authorization", bearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.schedules[?(@.medicationScheduleId == %d)].groupName", vitamin).value("영양제"))
                     .andExpect(jsonPath("$.schedules[?(@.medicationScheduleId == %d)].groupColor", omega).value("green"))
@@ -209,8 +208,8 @@ class MedicationGroupE2ETest extends BaseE2ETest {
 
         private long createScheduleStartingOn(String name, LocalDate startOfAd) throws Exception {
             String data = String.format("""
-                {"memberId": %d, "name": "%s", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-                """, testMember.getMemberId(), name, startOfAd);
+                {"name": "%s", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
+                """, name, startOfAd);
             String body = mockMvc.perform(multipart("/medication-schedule")
                             .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
                             .header("Authorization", bearerToken()))

@@ -121,34 +121,14 @@ class MoodDiaryControllerTest {
 
         ArgumentCaptor<MoodDiaryCreateRequest> captor = ArgumentCaptor.forClass(MoodDiaryCreateRequest.class);
         verify(moodDiaryService).createMoodDiary(eq(1L), captor.capture());
-        assertThat(captor.getValue().memberId()).isEqualTo(1L);
+        assertThat(captor.getValue().diaryDate()).isEqualTo(request.diaryDate());
     }
 
     @Test
-    @DisplayName("인증 사용자와 요청 회원 ID 불일치 시 403")
-    void createMoodDiary_ForbiddenWhenMemberMismatch() throws Exception {
-        MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                2L,
-                LocalDate.of(2025, 12, 1),
-                MoodType.HAPPY,
-                DiaryType.TEMPLATE,
-                "A1", "A2", "A3", "A4",
-                null
-        );
-
-        mockMvc.perform(post("/mood-diary")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isForbidden());
-
-        verifyNoInteractions(moodDiaryService);
-    }
-
-    @Test
-    @DisplayName("생성: memberId 를 생략해도 토큰 회원으로 만든다")
-    void createMoodDiary_WithoutMemberId_UsesPrincipal() throws Exception {
+    @DisplayName("생성: 본문에 옛 앱의 memberId 가 남아 있어도 모르는 필드라 무시하고 토큰 회원으로 만든다")
+    void createMoodDiary_IgnoresLegacyMemberIdInBody() throws Exception {
         String body = """
-                {"diaryDate": "2026-11-29", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
+                {"memberId": 2, "diaryDate": "2026-11-29", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
                 """;
         when(moodDiaryService.createMoodDiary(eq(1L), any(MoodDiaryCreateRequest.class)))
                 .thenReturn(diaryResponse(11L, LocalDate.of(2026, 11, 29)));
@@ -158,6 +138,9 @@ class MoodDiaryControllerTest {
                         .content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.moodDiaryId").value(11L));
+
+        verify(moodDiaryService).createMoodDiary(eq(1L), any(MoodDiaryCreateRequest.class));
+        verifyNoMoreInteractions(moodDiaryService);
     }
 
     @Test
@@ -203,9 +186,11 @@ class MoodDiaryControllerTest {
     }
 
     @Test
-    @DisplayName("날짜 경로: 날짜 모양이 아니면 새 경로·옛 경로 모두 아니다 (404), 잘못된 날짜는 400")
-    void dateRouting_DistinguishesDateFromMemberId() throws Exception {
+    @DisplayName("날짜 경로: 날짜 모양이 아니면 404 (회원 ID 를 넣던 옛 /date/{member-id} 포함), 잘못된 날짜는 400")
+    void dateRouting_OnlyAcceptsDateShape() throws Exception {
         mockMvc.perform(get("/mood-diary/date/{x}", "abc"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/mood-diary/date/{x}", 1L).param("diaryDate", "2026-11-29"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/mood-diary/date/{x}", "2026-13-40"))
                 .andExpect(status().isBadRequest());
@@ -247,8 +232,8 @@ class MoodDiaryControllerTest {
     }
 
     @Test
-    @DisplayName("회원 일기 목록 조회 - 페이지 크기 제한 확인")
-    void getMoodDiariesByMember_SizeCapped() throws Exception {
+    @DisplayName("내 일기 목록 조회 - 페이지 크기 제한 확인")
+    void getMyMoodDiaries_SizeCapped() throws Exception {
         MoodDiaryListResponse response = new MoodDiaryListResponse(
                 List.of(),
                 0,
@@ -260,7 +245,7 @@ class MoodDiaryControllerTest {
 
         when(moodDiaryService.getMoodDiariesByMember(1L, 0, 200)).thenReturn(response);
 
-        mockMvc.perform(get("/mood-diary/list/{member-id}", 1L)
+        mockMvc.perform(get("/mood-diary")
                         .param("page", "0")
                         .param("size", "200"))
                 .andExpect(status().isOk())
@@ -285,8 +270,7 @@ class MoodDiaryControllerTest {
 
         when(moodDiaryService.getMoodDiaryByDate(1L, date)).thenReturn(response);
 
-        mockMvc.perform(get("/mood-diary/date/{member-id}", 1L)
-                        .param("diaryDate", date.toString()))
+        mockMvc.perform(get("/mood-diary/date/{diary-date}", date.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.moodDiaryId").value(7L));
     }
@@ -321,7 +305,6 @@ class MoodDiaryControllerTest {
 
     private MoodDiaryCreateRequest createTemplateRequest() {
         return new MoodDiaryCreateRequest(
-                1L,
                 LocalDate.of(2025, 12, 1),
                 MoodType.HAPPY,
                 DiaryType.TEMPLATE,

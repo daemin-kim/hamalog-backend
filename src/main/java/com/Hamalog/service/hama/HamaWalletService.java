@@ -7,8 +7,10 @@ import com.Hamalog.repository.hama.CoinLedgerRepository;
 import com.Hamalog.repository.hama.MemberWalletRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -83,29 +85,41 @@ public class HamaWalletService {
         return memberWalletRepository.findById(memberId).map(MemberWallet::getBalance).orElse(0);
     }
 
+    /** 보상 연출에 한 번에 돌려줄 안 본 보상 최대 개수 (하루 상한 20 이라 미션 보상은 하루에 몇 개뿐) */
+    public static final int UNSEEN_REWARDS_LIMIT = 20;
+
     /**
-     * 하마씨 화면을 마지막으로 본 뒤 지급된 미션 보상이 있는지 (홈 아이콘 점 배지)
+     * 하마씨 화면을 마지막으로 본 뒤 지급된 미션 보상 (오래된 순, 최대 {@link #UNSEEN_REWARDS_LIMIT}개) - 보상 '+n' 연출용.
+     * 비어 있지 않으면 홈 아이콘 점 배지.
      */
-    public boolean hasUnseenReward(MemberWallet wallet) {
+    public List<CoinLedger> unseenRewards(MemberWallet wallet) {
         if (wallet == null) {
-            return false;
+            return List.of();
         }
+        PageRequest limit = PageRequest.of(0, UNSEEN_REWARDS_LIMIT);
         if (wallet.getLastSeenLedgerId() == null) {
-            return coinLedgerRepository.existsByMemberIdAndType(wallet.getMemberId(), CoinLedgerType.MISSION);
+            return coinLedgerRepository.findByMemberIdAndTypeOrderByCoinLedgerIdAsc(
+                    wallet.getMemberId(), CoinLedgerType.MISSION, limit);
         }
-        return coinLedgerRepository.existsByMemberIdAndTypeAndCoinLedgerIdGreaterThan(
-                wallet.getMemberId(), CoinLedgerType.MISSION, wallet.getLastSeenLedgerId());
+        return coinLedgerRepository.findByMemberIdAndTypeAndCoinLedgerIdGreaterThanOrderByCoinLedgerIdAsc(
+                wallet.getMemberId(), CoinLedgerType.MISSION, wallet.getLastSeenLedgerId(), limit);
     }
 
     /**
      * 하마씨 화면을 봤다고 기록 (점 배지 끄기)
+     *
+     * @param upToLedgerId 앱이 연출로 보여 준 마지막 보상 내역 ID. null 이면 지금까지 전부.
+     *                     GET 과 이 요청 사이에 새로 지급된 보상을 보지도 않고 '봤음'으로 넘기지 않게 한다.
      */
     @Transactional(rollbackFor = {Exception.class}, isolation = Isolation.READ_COMMITTED)
-    public void markSeen(Long memberId) {
+    public void markSeen(Long memberId, Long upToLedgerId) {
         MemberWallet wallet = lockWallet(memberId);
         Long latestLedgerId = coinLedgerRepository.findTopByMemberIdOrderByCoinLedgerIdDesc(memberId)
                 .map(CoinLedger::getCoinLedgerId)
                 .orElse(null);
-        wallet.markSeen(latestLedgerId);
+        if (latestLedgerId == null) {
+            return;
+        }
+        wallet.markSeen(upToLedgerId == null ? latestLedgerId : Math.min(upToLedgerId, latestLedgerId));
     }
 }

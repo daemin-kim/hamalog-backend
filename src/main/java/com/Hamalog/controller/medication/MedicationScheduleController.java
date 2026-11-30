@@ -11,7 +11,6 @@ import com.Hamalog.dto.medication.response.MedicationScheduleListResponse;
 import com.Hamalog.dto.medication.response.MedicationScheduleResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.Hamalog.security.RequestedMemberIds;
 import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.FileStorageService;
@@ -76,34 +75,6 @@ public class MedicationScheduleController {
         return ResponseEntity.ok(toListResponse(schedules));
     }
 
-    @Operation(summary = "[옛 경로] 회원의 복약 스케줄 목록 조회", deprecated = true,
-            description = "GET /medication-schedule 로 옮겨 주세요 (회원 ID 없이 토큰으로). 응답·소유권 검사는 그대로이며 "
-                    + "앱이 옮긴 뒤 없앱니다.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "복약 스케줄 목록 조회 성공",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = MedicationScheduleListResponse.class))),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 ID", content = @Content),
-            @ApiResponse(responseCode = "404", description = "회원이 존재하지 않음", content = @Content)
-    })
-    @Deprecated(since = "2026-11", forRemoval = true)
-    @GetMapping("/list/{member-id}")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER,
-        paramName = "member-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
-    public ResponseEntity<MedicationScheduleListResponse> getMedicationSchedulesByMemberPath(
-            @Parameter(description = "회원 ID (로그인한 회원과 같아야 함)", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("member-id") Long memberId,
-            @Parameter(description = "페이지네이션 정보 (최대 100개)", required = false)
-            @PageableDefault(size = 20, page = 0) Pageable pageable
-    ){
-        Page<MedicationSchedule> medicationSchedules =
-                medicationScheduleService.getMedicationSchedules(memberId, capPageSize(pageable));
-        return ResponseEntity.ok(toListResponse(medicationSchedules));
-    }
-
     @Operation(summary = "특정 복약 스케줄 상세 조회",
             description = "복약 스케줄 ID로 복약 스케줄 상세 정보를 조회합니다.")
     @ApiResponses({
@@ -128,15 +99,14 @@ public class MedicationScheduleController {
 
     @Operation(summary = "복약 스케줄 생성",
             description = "복약 스케줄 정보를 입력받아 로그인한 회원의 새 스케줄을 생성합니다 (회원은 토큰으로 정함). "
-                    + "이미지 파일은 multipart로 업로드 가능하며 선택 사항입니다. data.memberId 는 옛 앱 호환용으로 생략 가능 — "
-                    + "보내면 로그인한 회원과 같아야 하며(다르면 403) 무시됩니다.")
+                    + "이미지 파일은 multipart로 업로드 가능하며 선택 사항입니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "복약 스케줄 생성 성공",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = MedicationScheduleResponse.class))),
             @ApiResponse(responseCode = "400", description = "잘못된 요청 데이터 (처방일수 1~365일, 복용 시작일 오늘 기준 ±1년 등)",
                     content = @Content),
-            @ApiResponse(responseCode = "403", description = "data.memberId 가 로그인한 회원과 다름", content = @Content),
+            @ApiResponse(responseCode = "403", description = "copyImageFromScheduleId 가 다른 회원의 스케줄", content = @Content),
             @ApiResponse(responseCode = "404", description = "회원이 존재하지 않음", content = @Content)
     })
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -150,8 +120,6 @@ public class MedicationScheduleController {
             @ValidImage(maxSize = 5 * 1024 * 1024)
             MultipartFile image
     ) {
-        // 회원은 토큰이 정한다. 옛 앱이 보내는 data.memberId 는 생략 가능, 다른 회원이면 403 (조용히 내 것으로 바꾸지 않음)
-        RequestedMemberIds.requireSelfOrAbsent(medicationScheduleCreateRequest.memberId(), memberId);
         // 이전에는 image 파트를 받기만 하고 저장하지 않아 등록 직후 사진이 없었다.
         String imagePath = (image != null && !image.isEmpty()) ? fileStorageService.save(image) : null;
         if (imagePath == null && medicationScheduleCreateRequest.copyImageFromScheduleId() != null) {
@@ -277,37 +245,6 @@ public class MedicationScheduleController {
         return ResponseEntity.ok(toListResponse(schedules));
     }
 
-    @Operation(summary = "[옛 경로] 복약 스케줄 검색", deprecated = true,
-            description = "GET /medication-schedule/search?keyword= 로 옮겨 주세요 (회원 ID 없이 토큰으로). "
-                    + "응답·소유권 검사는 그대로이며 앱이 옮긴 뒤 없앱니다.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "검색 성공",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = MedicationScheduleListResponse.class))),
-            @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 ID", content = @Content),
-            @ApiResponse(responseCode = "404", description = "회원을 찾을 수 없음", content = @Content)
-    })
-    @Deprecated(since = "2026-11", forRemoval = true)
-    @GetMapping("/search/{member-id}")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER,
-        paramName = "member-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
-    public ResponseEntity<MedicationScheduleListResponse> searchMedicationSchedulesByMemberPath(
-            @Parameter(description = "회원 ID (로그인한 회원과 같아야 함)", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("member-id") Long memberId,
-            @Parameter(description = "검색 키워드 (약 이름)", required = true, example = "타이레놀")
-            @RequestParam String keyword,
-            @Parameter(description = "페이지네이션 정보 (최대 100개)", required = false)
-            @PageableDefault(size = 20, page = 0) Pageable pageable
-    ) {
-        Page<MedicationSchedule> schedules =
-                medicationScheduleService.searchMedicationSchedules(memberId, keyword, capPageSize(pageable));
-        return ResponseEntity.ok(toListResponse(schedules));
-    }
-
     // ========== Image Management APIs ==========
 
     @Operation(summary = "복약 스케줄 이미지 조회",
@@ -394,37 +331,6 @@ public class MedicationScheduleController {
         // 파일은 DB 에서 사진을 뺀 변경이 커밋된 뒤에 지운다 (서비스)
         medicationScheduleService.removeScheduleImage(medicationScheduleId);
         return ResponseEntity.noContent().build();
-    }
-
-    // ========== Filtering API ==========
-
-    @Operation(summary = "[옛 경로] 복약 스케줄 필터링 조회", deprecated = true,
-            description = "GET /medication-schedule?active= 로 옮겨 주세요 (회원 ID 없이 토큰으로, 목록과 합침). "
-                    + "응답·소유권 검사는 그대로이며 앱이 옮긴 뒤 없앱니다.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "조회 성공",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = MedicationScheduleListResponse.class))),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 ID", content = @Content)
-    })
-    @Deprecated(since = "2026-11", forRemoval = true)
-    @GetMapping("/filter/{member-id}")
-    @RequireResourceOwnership(
-        resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE_BY_MEMBER,
-        paramName = "member-id",
-        strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
-    public ResponseEntity<MedicationScheduleListResponse> getFilteredSchedulesByMemberPath(
-            @Parameter(description = "회원 ID (로그인한 회원과 같아야 함)", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("member-id") Long memberId,
-            @Parameter(description = "활성 상태 필터 (true: 활성, false: 비활성, null: 전체)")
-            @RequestParam(required = false) Boolean active,
-            @Parameter(description = "페이지네이션 정보 (최대 100개)")
-            @PageableDefault(size = 20, page = 0) Pageable pageable
-    ) {
-        Page<MedicationSchedule> schedules =
-                medicationScheduleService.getMedicationSchedulesWithFilter(memberId, active, capPageSize(pageable));
-        return ResponseEntity.ok(toListResponse(schedules));
     }
 
     /** 페이지 크기 상한 100 (DoS 방지) - 넘으면 100 으로 줄인다 */

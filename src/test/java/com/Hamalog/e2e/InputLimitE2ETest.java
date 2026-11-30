@@ -65,7 +65,6 @@ class InputLimitE2ETest extends RecordE2ESupport {
         void templateAnswerOverLimit() throws Exception {
             loginAsTestMember();
             Map<String, Object> body = templateBody("가".repeat(501));
-            body.put("memberId", testMember.getMemberId());
             body.put("diaryDate", TODAY.minusDays(6).toString());
 
             mockMvc.perform(post("/mood-diary")
@@ -84,7 +83,7 @@ class InputLimitE2ETest extends RecordE2ESupport {
             mockMvc.perform(post("/mood-diary")
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("memberId", testMember.getMemberId(),
+                            .content(json(Map.of(
                                     "diaryDate", TODAY.minusDays(7).toString(), "moodType", "SAD",
                                     "diaryType", "FREE_FORM", "freeContent", "가".repeat(1501)))))
                     .andExpect(status().isBadRequest())
@@ -93,7 +92,6 @@ class InputLimitE2ETest extends RecordE2ESupport {
 
         private long createTemplateDiary(java.time.LocalDate date, String answer) throws Exception {
             Map<String, Object> body = templateBody(answer);
-            body.put("memberId", testMember.getMemberId());
             body.put("diaryDate", date.toString());
             String response = mockMvc.perform(post("/mood-diary")
                             .header("Authorization", bearerToken())
@@ -133,7 +131,7 @@ class InputLimitE2ETest extends RecordE2ESupport {
         }
 
         private org.springframework.test.web.servlet.RequestBuilder createSchedule(String memo) throws Exception {
-            String data = json(Map.of("memberId", testMember.getMemberId(), "name", "혈압약", "memo", memo,
+            String data = json(Map.of("name", "혈압약", "memo", memo,
                     "startOfAd", TODAY.toString(), "prescriptionDays", 7, "perDay", 1, "alarmType", "SOUND"));
             return multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes()))
@@ -275,7 +273,7 @@ class InputLimitE2ETest extends RecordE2ESupport {
             String created = mockMvc.perform(post("/mood-diary")
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("memberId", testMember.getMemberId(),
+                            .content(json(Map.of(
                                     "diaryDate", TODAY.minusDays(8).toString(), "moodType", "HAPPY",
                                     "diaryType", "FREE_FORM", "freeContent", content))))
                     .andExpect(status().isCreated())
@@ -287,7 +285,7 @@ class InputLimitE2ETest extends RecordE2ESupport {
             mockMvc.perform(post("/mood-diary")
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("memberId", testMember.getMemberId(),
+                            .content(json(Map.of(
                                     "diaryDate", TODAY.minusDays(9).toString(), "moodType", "HAPPY",
                                     "diaryType", "FREE_FORM", "freeContent", content + PILL))))
                     .andExpect(status().isBadRequest())
@@ -326,7 +324,7 @@ class InputLimitE2ETest extends RecordE2ESupport {
         }
 
         private org.springframework.test.web.servlet.RequestBuilder schedule(String name) throws Exception {
-            String data = json(Map.of("memberId", testMember.getMemberId(), "name", name,
+            String data = json(Map.of("name", name,
                     "startOfAd", TODAY.toString(), "prescriptionDays", 7, "perDay", 1, "alarmType", "SOUND"));
             return multipart("/medication-schedule")
                     .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE,

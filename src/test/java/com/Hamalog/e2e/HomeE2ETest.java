@@ -163,22 +163,22 @@ class HomeE2ETest extends RecordE2ESupport {
                     .andExpect(jsonPath("$.diary").isEmpty());
 
             // 증상 목록 API 도 같은 하루 기준으로 거른다 (최신순)
-            mockMvc.perform(get("/side-effect/list/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/side-effect/record")
                             .param("date", TODAY.toString())
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.totalElements").value(2))
                     .andExpect(jsonPath("$.records[0].sideEffectRecordId").value(lateNightRecord))
                     .andExpect(jsonPath("$.records[1].sideEffects.length()").value(2));
-            mockMvc.perform(get("/side-effect/list/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/side-effect/record")
                             .param("from", TODAY.minusDays(1).toString())
                             .param("to", TODAY.toString())
                             .header("Authorization", bearerToken()))
                     .andExpect(jsonPath("$.totalElements").value(3));
-            mockMvc.perform(get("/side-effect/list/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/side-effect/record")
                             .header("Authorization", bearerToken()))
                     .andExpect(jsonPath("$.totalElements").value(3));
-            mockMvc.perform(get("/side-effect/list/{id}", testMember.getMemberId())
+            mockMvc.perform(get("/side-effect/record")
                             .param("date", TODAY.toString())
                             .param("from", TODAY.toString())
                             .header("Authorization", bearerToken()))

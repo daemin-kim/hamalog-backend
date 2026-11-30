@@ -31,13 +31,12 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             // When: 자유 형식 일기 생성 (JSON 직접 구성)
             String createJson = String.format("""
                 {
-                    "memberId": %d,
                     "diaryDate": "%s",
                     "moodType": "HAPPY",
                     "diaryType": "FREE_FORM",
                     "freeContent": "오늘은 정말 좋은 하루였다!"
                 }
-                """, testMember.getMemberId(), LocalDate.now().toString());
+                """, LocalDate.now().toString());
 
             mockMvc.perform(post("/mood-diary")
                     .header("Authorization", bearerToken())
@@ -63,7 +62,6 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             loginAsTestMember();
             String answer = "가".repeat(499) + "힣";
             String createJson = objectMapper.writeValueAsString(java.util.Map.of(
-                    "memberId", testMember.getMemberId(),
                     "diaryDate", LocalDate.now().minusDays(3).toString(),
                     "moodType", "SAD",
                     "diaryType", "TEMPLATE",
@@ -93,7 +91,6 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             loginAsTestMember();
             String content = "마음".repeat(750);
             String createJson = objectMapper.writeValueAsString(java.util.Map.of(
-                    "memberId", testMember.getMemberId(),
                     "diaryDate", LocalDate.now().minusDays(4).toString(),
                     "moodType", "PEACEFUL",
                     "diaryType", "FREE_FORM",
@@ -134,13 +131,12 @@ class MoodDiaryE2ETest extends BaseE2ETest {
         private long createDiary() throws Exception {
             String createJson = String.format("""
                 {
-                    "memberId": %d,
                     "diaryDate": "%s",
                     "moodType": "PEACEFUL",
                     "diaryType": "FREE_FORM",
                     "freeContent": "소유권 검증 회귀 테스트"
                 }
-                """, testMember.getMemberId(), LocalDate.now().toString());
+                """, LocalDate.now().toString());
             String body = mockMvc.perform(post("/mood-diary")
                     .header("Authorization", bearerToken())
                     .contentType(MediaType.APPLICATION_JSON)
@@ -188,8 +184,8 @@ class MoodDiaryE2ETest extends BaseE2ETest {
         void createMoodOnlyDiary() throws Exception {
             loginAsTestMember();
             String json = String.format("""
-                {"memberId": %d, "diaryDate": "%s", "moodType": "SAD", "diaryType": "MOOD_ONLY"}
-                """, testMember.getMemberId(), LocalDate.now());
+                {"diaryDate": "%s", "moodType": "SAD", "diaryType": "MOOD_ONLY"}
+                """, LocalDate.now());
 
             mockMvc.perform(post("/mood-diary")
                     .header("Authorization", bearerToken())
@@ -208,7 +204,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("인증 없이 일기 조회 시 401 반환")
         void accessWithoutAuth() throws Exception {
-            mockMvc.perform(get("/mood-diary/list/1"))
+            mockMvc.perform(get("/mood-diary"))
                 .andExpect(status().isUnauthorized());
         }
     }

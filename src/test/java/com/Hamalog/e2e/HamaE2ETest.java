@@ -61,8 +61,8 @@ class HamaE2ETest extends BaseE2ETest {
                 .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(String.format("""
-                    {"memberId": %d, "diaryDate": "%s", "moodType": "PEACEFUL", "diaryType": "MOOD_ONLY"}
-                    """, testMember.getMemberId(), date)));
+                    {"diaryDate": "%s", "moodType": "PEACEFUL", "diaryType": "MOOD_ONLY"}
+                    """, date)));
     }
 
     private ResultActions purchase(String idempotencyKey, String body) throws Exception {
@@ -101,9 +101,9 @@ class HamaE2ETest extends BaseE2ETest {
     private DoseSchedule createSchedule(boolean clearContext) throws Exception {
         LocalDate start = TODAY.minusDays(3);
         String data = String.format("""
-            {"memberId": %d, "name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 3,
+            {"name": "혈압약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 3,
              "alarmType": "SOUND"}
-            """, testMember.getMemberId(), start);
+            """, start);
         MockMultipartFile part = new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, data.getBytes());
         String body = mockMvc.perform(multipart("/medication-schedule").file(part)
                         .header("Authorization", bearerToken()))
@@ -198,10 +198,47 @@ class HamaE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.balance").value(5))
                     .andExpect(jsonPath("$.earnedToday").value(5))
                     .andExpect(jsonPath("$.missions[0].status").value("DONE"))
-                    .andExpect(jsonPath("$.hasUnseenReward").value(true));
+                    .andExpect(jsonPath("$.hasUnseenReward").value(true))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(1)))
+                    .andExpect(jsonPath("$.unseenRewards[0].title").value("출석"))
+                    .andExpect(jsonPath("$.unseenRewards[0].amount").value(5))
+                    .andExpect(jsonPath("$.unseenRewards[0].date").value(TODAY.toString()));
             mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken()))
                     .andExpect(status().isNoContent());
-            getHama().andExpect(jsonPath("$.hasUnseenReward").value(false));
+            getHama()
+                    .andExpect(jsonPath("$.hasUnseenReward").value(false))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(0)));
+        }
+
+        @Test
+        @DisplayName("보상 연출: seen 에 upToLedgerId 를 보내면 그 뒤에 지급된 보상은 다음 GET 에 남는다 (연출 사이 경합)")
+        void seenUpToLedgerId() throws Exception {
+            loginAsTestMember();
+            attend().andExpect(status().isOk());
+            long attendanceLedgerId = objectMapper.readTree(getHama().andReturn().getResponse().getContentAsString())
+                    .at("/unseenRewards/0/id").asLong();
+
+            // 앱이 출석 보상을 연출하는 사이에 일기 보상이 들어옴
+            createDiary(TODAY).andExpect(status().isCreated());
+            mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"upToLedgerId\":" + attendanceLedgerId + "}"))
+                    .andExpect(status().isNoContent());
+
+            getHama()
+                    .andExpect(jsonPath("$.hasUnseenReward").value(true))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(1)))
+                    .andExpect(jsonPath("$.unseenRewards[0].amount").value(5))
+                    .andExpect(jsonPath("$.unseenRewards[0].id").value(org.hamcrest.Matchers.greaterThan((int) attendanceLedgerId)));
+
+            // 늦게 도착한 옛 seen 요청은 봤음 표시를 되돌리지 않는다
+            mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken()))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(post("/hama/seen").header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"upToLedgerId\":" + attendanceLedgerId + "}"))
+                    .andExpect(status().isNoContent());
+            getHama().andExpect(jsonPath("$.unseenRewards", hasSize(0)));
         }
 
         @Test
@@ -221,8 +258,7 @@ class HamaE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.rewards[0].balanceAfter").value(5));
 
             // 조회 응답에는 rewards 가 없다
-            mockMvc.perform(get("/mood-diary/date/{id}", testMember.getMemberId())
-                            .param("diaryDate", TODAY.toString())
+            mockMvc.perform(get("/mood-diary/date/{diary-date}", TODAY)
                             .header("Authorization", bearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.rewards").doesNotExist());

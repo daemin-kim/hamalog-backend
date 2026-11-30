@@ -273,7 +273,9 @@ public class MedicationScheduleController {
 - 다른 리소스 ID(스케줄·일기 등)를 받는 경로는 `@RequireResourceOwnership` 이나 회원 ID 비교로 소유권을 확인한다.
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (`ResponseEntity<Void>`). 문자열 본문(text/plain)을 응답으로 쓰지 않는다.
 - `Authorization: Bearer` 헤더가 필요하면 `BearerTokens.resolve(request)` 를 쓴다.
-- 경로를 바꿔야 하면 옛 경로를 `@Deprecated` + `@Operation(deprecated = true)` 별칭으로 남기고 API 명세의 이전 표에 적은 뒤, 앱이 옮기면 지운다.
+- 경로를 바꿔야 하면 옛 경로를 `@Deprecated` + `@Operation(deprecated = true)` 별칭으로 남기고 API 명세의 이전 표에 적은 뒤, 앱이 옮기면
+  (QA·서버 요청 로그로 옛 경로 호출이 없는 것을 확인하고) 지운다. 지운 경로는 404, 이전 표에는 완료 날짜를 적는다
+  (예: 회원 ID 경로 별칭 — 2026-11 추가, 2026-11-30 삭제). 요청 DTO 에서 뺀 필드는 보내도 Jackson 이 무시한다.
 
 ---
 

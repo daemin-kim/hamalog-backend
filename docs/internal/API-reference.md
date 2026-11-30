@@ -630,8 +630,14 @@ INSERT INTO side_effect (type, name) VALUES
         - `BenchmarkApiSecurityFilter` - API Key 인증 (`@Profile("benchmark")`)
         - 공개 API 명세서에서 제외, 내부 문서에만 기록
     - **문서 정리**: 공개 명세서 현행화, 프로젝트 구조 문서 신규 표시 정리
+- **2026/11/30**: **옛 회원 ID 경로 별칭 삭제 (앱 API 정리 마무리)** — 앱 이전 완료 확인 (QA·서버 요청 로그: 옛 경로 호출 0건, 본문 `memberId` 0건)
+    - `@Deprecated(since = "2026-11")` 별칭 10개 삭제 → 옛 경로는 `404 RESOURCE_NOT_FOUND`: `/medication-schedule/list|filter|search/{member-id}`,
+      `/mood-diary/list|date|stats|calendar/{member-id}`, `/medication-stats/{member-id}/adherence|summary`, `/side-effect/list/{member-id}`
+    - `/side-effect/recent` 의 `userId` 쿼리, 등록 본문 `memberId`(`MedicationScheduleCreateRequest`·`MoodDiaryCreateRequest`) 삭제 — 보내도 무시 (예전 403 아님)
+    - 내부: `RequestedMemberIds`, `@RequireResourceOwnership` 의 `MEMBER`·`MEDICATION_SCHEDULE_BY_MEMBER`·`MOOD_DIARY_BY_MEMBER`, 별칭만 쓰던 서비스 오버로드 삭제.
+      `scripts/generate-crud.sh` 템플릿도 `@CurrentMemberId` + `GET /{resource}` 로
 - **2026/11/30**: **앱용 API 정리 (출시 전, 앱과 함께)** — 상세·앱 이전 표는 [API 명세서](../shared/API-specification.md#app-api-migration)
-    - **회원은 토큰이 정함**: 회원 ID 를 경로에 넣던 조회를 토큰 회원 기준 경로로. 옛 경로는 같은 동작·같은 소유권 검사의 deprecated 별칭(OpenAPI `deprecated`), 앱이 옮기면 삭제
+    - **회원은 토큰이 정함**: 회원 ID 를 경로에 넣던 조회를 토큰 회원 기준 경로로. 옛 경로는 같은 동작·같은 소유권 검사의 deprecated 별칭(OpenAPI `deprecated`)으로 두었다가 같은 날 앱 이전 확인 뒤 삭제 (위 항목)
         - `GET /medication-schedule?active=` (옛 `/list/{member-id}`·`/filter/{member-id}`), `GET /medication-schedule/search?keyword=`
         - `GET /mood-diary`, `/mood-diary/date/{diary-date}`, `/mood-diary/stats`, `/mood-diary/calendar`
         - `GET /medication-stats/adherence`, `/medication-stats/summary`

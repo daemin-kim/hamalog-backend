@@ -50,6 +50,8 @@ public enum ErrorCode {
 
     // Business Logic Errors - 홈 캘린더 · 하루 로그 · 리포트 (G19 / G21 / G15)
     INVALID_QUERY_RANGE(HttpStatus.BAD_REQUEST, "INVALID_QUERY_RANGE", "조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다."),
+    /** 같은 회원의 내보내기가 아직 진행 중 (회원당 1개) - Retry-After 와 함께 DetailedCustomException 으로 던진다 */
+    EXPORT_IN_PROGRESS(HttpStatus.TOO_MANY_REQUESTS, "EXPORT_IN_PROGRESS", "이미 내보내기 파일을 만들고 있어요. 잠시 후 다시 시도해 주세요."),
     INVALID_REPORT_PERIOD(HttpStatus.BAD_REQUEST, "INVALID_REPORT_PERIOD", "리포트 기간은 7일, 30일, 60일 중 하나여야 합니다."),
 
     // Business Logic Errors - 하마씨 꾸미기 · 코인 · 미션 (H)

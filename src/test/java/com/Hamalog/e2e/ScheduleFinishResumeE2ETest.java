@@ -2,14 +2,12 @@ package com.Hamalog.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -80,11 +78,7 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
                 .containsExactly(TODAY.minusDays(6).toString(), TODAY.minusDays(5).toString());
         assertThat(adherence.get("totalScheduled").asInt()).as("앞 이틀 놓침 4 + 끝낸 날 2").isEqualTo(6);
 
-        String csv = mockMvc.perform(get("/export/medication-records")
-                        .param("startDate", finishDay.toString()).param("endDate", TODAY.minusDays(1).toString())
-                        .header("Authorization", bearerToken()))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String csv = exportCsv(finishDay, TODAY.minusDays(1));
         assertThat(csv).contains(finishDay.toString())
                 .doesNotContain(finishDay.plusDays(1).toString(), TODAY.minusDays(1).toString());
     }

@@ -1,7 +1,6 @@
 package com.Hamalog.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -62,11 +61,7 @@ class DoseLifecycleE2ETest extends RecordE2ESupport {
                         .content("{\"status\":\"SKIPPED\"}"))
                 .andExpect(status().isOk());
         // 진료용 CSV 에도 미리 먹은 저녁 기록이 남는다 (기록 없는 22:00 은 없음)
-        String csv = mockMvc.perform(get("/export/medication-records")
-                        .param("startDate", TODAY.toString()).param("endDate", TODAY.toString())
-                        .header("Authorization", bearerToken()))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String csv = exportCsv(TODAY, TODAY);
         assertThat(csv).contains("20:00").doesNotContain("22:00");
 
         // 끝낸 날에는 끝낸 뒤 회차(22:00)도 기록할 수 있고(R4-008 - 취소 뒤 되돌리기), 기록하면 보인다.

@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  *
  * <p>GlobalExceptionHandler 의 CustomException 처리(details·헤더 없음)보다 먼저 잡도록 가장 높은 우선순위를 둔다.
  * 이 클래스는 DetailedCustomException 만 처리하므로 다른 예외는 그대로 GlobalExceptionHandler 로 간다.
- * 지금 쓰는 코드는 모두 4xx 라 서버 오류 알림 대상이 아니다.
+ * 지금 쓰는 코드는 4xx 와 내보내기 동시 한도의 503 SERVICE_UNAVAILABLE(부하 조절 - 장애가 아님)이라 서버 오류 알림 대상이 아니다.
  */
 @Slf4j
 @RestControllerAdvice

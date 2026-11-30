@@ -2203,7 +2203,7 @@ formData.append('image', imageFile); // 선택
 ```bash
 # 로그인 (scripts/seed-local.py 의 데모 계정)
 TOKEN=$(curl -s -X POST http://localhost:8080/auth/login -H 'Content-Type: application/json' \
-  -d '{"loginId":"demo@hamalog.local","password":"HamalogDemo1!"}' \
+  -d '{"loginId":"demo@hamalog.local","password":"<scripts/seed-local.py 의 DEMO_PASSWORD>"}' \
   | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
 
 # 지금 앱 시각

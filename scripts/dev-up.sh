@@ -10,7 +10,7 @@
 #   업무 시각(오늘·04:00 논리적 날짜·기록 시각·탈퇴 예정일)만 옮겨지고 JWT·세션·잠금은 실제 시각이라 로그인은 그대로다.
 #   서버를 다시 띄우면 실제 시각으로 돌아간다. 같은 서버를 쓰는 모든 기기에 적용된다.
 #   TOKEN=$(curl -s -X POST localhost:8080/auth/login -H 'Content-Type: application/json' \
-#     -d '{"loginId":"demo@hamalog.local","password":"HamalogDemo1!"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+#     -d '{"loginId":"demo@hamalog.local","password":"<scripts/seed-local.py 의 DEMO_PASSWORD>"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 #   curl -s localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"                       # 지금 앱 시각·논리적 날짜
 #   curl -s -X PUT localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
 #     -H 'Content-Type: application/json' -d '{"at":"2026-12-01T03:59:30"}'                  # 그 시각으로 (계속 흐름)
@@ -48,7 +48,11 @@ if [ "$DB_MODE" = "mysql" ]; then
 fi
 
 LOG="${TMPDIR:-/tmp}/hamalog-bootrun.log"
-./gradlew bootRun --console=plain --args="--spring.profiles.active=$PROFILES" >"$LOG" 2>&1 &
+# Gradle 데몬 안에서 돌리지 않고 jar 로 직접 띄운다 - 다른 작업이 `./gradlew --stop` 을 하면 bootRun 서버까지 꺼졌다
+echo "빌드 중..."
+./gradlew -q bootJar -x test
+JAR="$(ls -t build/libs/*.jar | grep -v -- '-plain.jar' | head -1)"
+java -jar "$JAR" --spring.profiles.active="$PROFILES" >"$LOG" 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null' INT TERM EXIT
 echo "기동 중... (로그: $LOG)"

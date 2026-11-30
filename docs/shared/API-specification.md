@@ -23,6 +23,7 @@
 - 모든 API는 리소스 소유권 검증을 통해 본인의 데이터만 접근 가능하도록 보안이 강화되었습니다.
 - **회원은 토큰이 정합니다.** 경로·쿼리·본문에 회원 ID 를 넣지 않습니다 (회원 ID 를 넣던 옛 경로는 2026-11-30 에 삭제 — 404, 아래 [앱 API 정리](#app-api-migration)).
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (본문 없음) 입니다.
+- 목록 API 의 `page`(0부터)·`size`: `page < 0` 은 `400 INVALID_PAGE_NUMBER`, `size < 1` 은 `400 INVALID_PAGE_SIZE`, `size > 100` 은 100 으로 줄입니다 (`/side-effect/record`·`/mood-diary`·`/auth/login-history`·`/medication-schedule`. 예전에는 증상·일기 목록의 `size=0`·`page=-1` 이 500, 로그인 기록은 조용히 0·10 으로 바꿨다).
 - `Authorization: Bearer` 로 보내는 요청(앱)은 CSRF 검사 대상이 아닙니다. CSRF 토큰(`X-CSRF-TOKEN`)은 쿠키(`auth_token`)로 인증하는 웹 OAuth2 흐름에만 필요하며, **운영(prod)에서는 `/auth/csrf-token`·`/auth/csrf-status` 가 꺼져 있습니다 (404, 2026-11-30)**. 앱은 `EXPO_PUBLIC_CSRF_ENABLED=false`(기본)로 둡니다.
 
 <a id="security-2026-11-30"></a>
@@ -2418,6 +2419,8 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `UNSUPPORTED_MEDIA_TYPE` | 지원하지 않는 Content-Type | 415 |
 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 | 405 |
 | `RESOURCE_NOT_FOUND` | 없는 경로 (제거된 API 포함) | 404 |
+| `INVALID_PAGE_NUMBER` | 페이지 번호는 0 이상이어야 합니다. (목록 `?page=-1`) | 400 |
+| `INVALID_PAGE_SIZE` | 페이지 크기는 1-100 사이여야 합니다. (목록 `?size=0`. 100 을 넘는 size 는 오류 없이 100 으로 줄인다) | 400 |
 
 **서버 오류**
 

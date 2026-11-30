@@ -99,4 +99,28 @@ class QueryRangeE2ETest extends BaseE2ETest {
                     .andExpect(status().isOk());
         }
     }
+
+    @Nested
+    @DisplayName("목록 페이지 page·size")
+    class Paging {
+
+        @Test
+        @DisplayName("size=0·page=-1 은 400 (예전엔 증상·일기 목록이 500 + 서버 오류 알림), 100 넘는 size 는 100 으로")
+        void invalidPageParamsRejected() throws Exception {
+            for (String path : new String[]{"/side-effect/record", "/mood-diary", "/auth/login-history"}) {
+                mockMvc.perform(get(path).param("size", "0").header("Authorization", bearerToken()))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("INVALID_PAGE_SIZE"));
+                mockMvc.perform(get(path).param("page", "-1").header("Authorization", bearerToken()))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("INVALID_PAGE_NUMBER"));
+            }
+            mockMvc.perform(get("/side-effect/record").param("size", "500").header("Authorization", bearerToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.pageSize").value(100));
+            mockMvc.perform(get("/mood-diary").param("size", "500").header("Authorization", bearerToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.pageSize").value(100));
+        }
+    }
 }

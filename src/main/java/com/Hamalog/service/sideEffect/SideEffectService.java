@@ -20,6 +20,7 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import com.Hamalog.service.common.PageRequests;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -34,7 +35,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -148,11 +148,8 @@ public class SideEffectService {
             throw new MemberNotFoundException();
         }
 
-        if (size > 100) {
-            size = 100;
-        }
-
-        Pageable pageable = PageRequest.of(page, size);
+        // page < 0·size < 1 은 400, 100 넘는 size 는 100 (예전에는 size=0 이 500)
+        Pageable pageable = PageRequests.of(page, size);
         Page<SideEffectRecord> recordPage = range == null
                 ? sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId, pageable)
                 : sideEffectRecordRepository.findByMemberIdAndCreatedAtRange(

@@ -15,6 +15,7 @@ import com.Hamalog.exception.diary.MoodDiaryNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.diary.MoodDiaryRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.service.common.PageRequests;
 import com.Hamalog.service.hama.MissionRewardService;
 import java.time.LocalDate;
 import java.util.List;
@@ -23,7 +24,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -98,14 +98,11 @@ public class MoodDiaryService {
     public MoodDiaryListResponse getMoodDiariesByMember(Long memberId, int page, int size) {
         log.info("회원 일기 목록 조회 - memberId: {}, page: {}, size: {}", memberId, page, size);
 
-        if (size > 100) {
-            size = 100;
-        }
+        // page < 0·size < 1 은 400, 100 넘는 size 는 100 (예전에는 page=-1 이 500)
+        Pageable pageable = PageRequests.of(page, size);
 
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
-
-        Pageable pageable = PageRequest.of(page, size);
         Page<MoodDiary> diaryPage = moodDiaryRepository.findByMemberOrderByDiaryDateDesc(member, pageable);
 
         List<MoodDiaryResponse> diaries = diaryPage.getContent().stream()

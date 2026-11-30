@@ -1,10 +1,12 @@
 package com.Hamalog.config;
 
 import com.Hamalog.common.time.AppClock;
+import com.Hamalog.common.time.ShiftableClock;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.validation.ValidationConfigurationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 
 /**
@@ -15,18 +17,38 @@ import org.springframework.core.env.Environment;
  * {@link AppClock} 을 쓴다. 테스트는 고정 Clock 을 주입해 자정·현재 시각에 따라 결과가 달라지지 않게 한다.
  *
  * <p><b>인프라 시각</b>(JWT iat/exp, refresh token·CSRF·복구 토큰 만료, 토큰 차단 목록·종료 세션 TTL, 로그인 잠금,
- * 요청 제한, 요청 로그·에러 응답 시각, 알림 제한)은 이 빈을 쓰지 않고 실제 시각을 쓴다.
+ * 요청 제한, 요청 로그·에러 응답 시각, 알림 제한)은 이 빈을 쓰지 않고 실제 시각을 쓴다. 그래서 로컬에서 시계를 옮겨도
+ * 토큰이 만료되거나 잠금이 풀리지 않는다.
+ *
+ * <p>{@code local} 프로필에서만 Clock 이 옮길 수 있는 {@link ShiftableClock} 이다 (QA 용 {@code /dev/clock}).
+ * 운영·dev·테스트 프로필은 시스템 시계 ({@code prod}·{@code dev}·{@code test} 와 함께 켜도 옮길 수 없다).
  */
 @Configuration
 public class ClockConfig {
+
+    /** 옮길 수 있는 시계와 {@code /dev/clock} 이 생기는 프로필 (로컬 개발 전용) */
+    public static final String DEV_CLOCK_PROFILE = "local & !(prod | dev | test)";
+
+    /** 그 밖의 모든 프로필 (시스템 시계) */
+    static final String SYSTEM_CLOCK_PROFILE = "!local | prod | dev | test";
 
     /**
      * 서비스 기준 시간대 ({@link ServiceTimeZone}, JVM 기본 시간대와 같은 설정값)의 시스템 시계.
      * '오늘'·04:00 경계가 컨테이너 TZ 에 따라 밀리지 않도록 명시한다.
      */
     @Bean
+    @Profile(SYSTEM_CLOCK_PROFILE)
     public Clock clock(Environment environment) {
         return Clock.system(ServiceTimeZone.resolve(environment));
+    }
+
+    /**
+     * 로컬 개발 전용: 옮길 수 있는 시계 ({@code /dev/clock}, {@code DevClockController}). 처음엔 실제 시각.
+     */
+    @Bean
+    @Profile(DEV_CLOCK_PROFILE)
+    public ShiftableClock shiftableClock(Environment environment) {
+        return new ShiftableClock(Clock.system(ServiceTimeZone.resolve(environment)));
     }
 
     /**

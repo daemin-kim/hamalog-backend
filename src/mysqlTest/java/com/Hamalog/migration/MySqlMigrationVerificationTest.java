@@ -3,6 +3,8 @@ package com.Hamalog.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.Hamalog.HamalogApplication;
+import com.Hamalog.common.time.ShiftableClock;
+import com.Hamalog.controller.dev.DevClockController;
 import com.Hamalog.domain.hama.AvatarSlot;
 import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
@@ -115,6 +117,9 @@ class MySqlMigrationVerificationTest {
             assertThat(ctx.getEnvironment().getActiveProfiles()).containsExactly("prod");
             assertThat(ctx.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
             assertThat(ctx.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("true");
+            // 로컬 개발 시계(/dev/clock)는 local 프로필 전용 - 운영 Clock 은 시스템 시계
+            assertThat(ctx.getBeanNamesForType(ShiftableClock.class)).as("운영에 옮길 수 있는 시계가 있다").isEmpty();
+            assertThat(ctx.getBeanNamesForType(DevClockController.class)).as("운영에 /dev/clock 이 있다").isEmpty();
 
             JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
             List<Map<String, Object>> history = jdbc.queryForList(
@@ -400,6 +405,12 @@ class MySqlMigrationVerificationTest {
         expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
         expect2xx(send(httpPort, "PUT", "/notification/settings",
                 "{\"sleepReminderEnabled\":true,\"sleepReminderTime\":\"08:30\"}", token), "알림 설정 수정");
+        // 로컬 개발 시계는 운영에 없다 - 로그인해도 404
+        for (String method : List.of("GET", "PUT", "DELETE")) {
+            HttpResponse<String> devClock = send(httpPort, method, "/dev/clock",
+                    "PUT".equals(method) ? "{\"offsetSeconds\":86400}" : null, token);
+            assertThat(devClock.statusCode()).as("운영 %s /dev/clock → %s", method, devClock.body()).isEqualTo(404);
+        }
         return memberId;
     }
 

@@ -64,6 +64,20 @@ class AppClockTest {
         }
 
         @Test
+        @DisplayName("성공: 옮길 수 있는 시계를 끼우면 옮긴 시각이 바로 반영된다")
+        void success_reflectsShiftableClock() {
+            // given
+            ShiftableClock shiftable = new ShiftableClock(fixedAt(FIXED));
+            AppClock.install(shiftable);
+
+            // when
+            shiftable.shiftBy(Duration.ofDays(1), false);
+
+            // then
+            assertThat(AppClock.now()).isEqualTo(FIXED.plusDays(1));
+        }
+
+        @Test
         @DisplayName("실패: null 은 끼울 수 없다")
         void fail_null() {
             assertThatThrownBy(() -> AppClock.install(null)).isInstanceOf(IllegalArgumentException.class);

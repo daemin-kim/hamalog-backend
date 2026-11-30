@@ -30,6 +30,15 @@ public class TextPlainJsonHttpMessageConverter extends AbstractHttpMessageConver
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * 읽기 전용 - 응답에는 쓰지 않는다. 예전에는 이 변환기가 0번이라 `Accept: *\/*`(RN fetch 기본값) 요청의 JSON 응답이
+     * `text/plain` 으로 나갔다 (배포 리허설에서 발견). 응답은 Jackson 이 application/json 으로 쓴다.
+     */
+    @Override
+    public boolean canWrite(@NonNull Class<?> clazz, MediaType mediaType) {
+        return false;
+    }
+
     @Override
     protected boolean supports(@NonNull Class<?> clazz) {
         // Record 클래스 또는 DTO 클래스를 지원

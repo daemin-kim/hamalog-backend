@@ -289,7 +289,7 @@ public record ReportResponse(
                     nullable = true)
             Double previousAverageScore,
 
-            @ArraySchema(arraySchema = @Schema(description = "점수 합이 높은 증상 최대 5개 (점수 합 → 횟수 → 최근 기록 → 이름 순)"))
+            @ArraySchema(arraySchema = @Schema(description = "자주 기록한 증상 최대 5개 (기록 횟수 → 점수 합 → 최근 기록 → 이름 순)"))
             List<TopSymptom> top,
 
             @ArraySchema(arraySchema = @Schema(description = "기간의 모든 날짜 (기록 없는 날은 score 0, items 빈 배열)"))

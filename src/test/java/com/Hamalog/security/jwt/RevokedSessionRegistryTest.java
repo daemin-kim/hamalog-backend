@@ -85,6 +85,44 @@ class RevokedSessionRegistryTest {
     }
 
     @Test
+    @DisplayName("Redis 쓰기만 막히면(noeviction OOM, 읽기는 됨) 그 뒤 TTL 동안 Redis 에 없는 sid 도 DB 로 확인한다 — 다른 인스턴스·재시작이 종료한 세션도 막힌다")
+    void writeOnlyFailureVerifiesWithDatabase() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        doThrow(new org.springframework.data.redis.RedisSystemException("OOM command not allowed when used memory > 'maxmemory'",
+                new RuntimeException("OOM")))
+                .when(valueOperations).set(anyString(), eq("1"), anyLong(), eq(TimeUnit.SECONDS));
+        when(redisTemplate.hasKey(anyString())).thenReturn(false);
+        when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-ended-elsewhere")).thenReturn(false);
+        when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-live")).thenReturn(true);
+        RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
+        assertThat(registry.isRevoked("sid-ended-elsewhere")).as("쓰기 실패 전에는 Redis 만 믿는다").isFalse();
+
+        registry.revokeAfterCommit(List.of("sid-1"));
+
+        assertThat(registry.isVerifyingWithDb()).isTrue();
+        assertThat(registry.isRevoked("sid-1")).isTrue();
+        assertThat(registry.isRevoked("sid-ended-elsewhere")).isTrue();
+        assertThat(registry.isRevoked("sid-live")).isFalse();
+    }
+
+    @Test
+    @DisplayName("기동할 때 Redis 쓰기를 시험해 실패하면 DB 확인 모드로 시작한다 (재시작으로 메모리 기록을 잃어도 막히는 쪽)")
+    void startupProbe() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        RevokedSessionRegistry healthy = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
+        healthy.probeRedisWrite();
+        assertThat(healthy.isVerifyingWithDb()).isFalse();
+        verify(valueOperations).set("session_revoked:__write_probe__", "1", 5L, TimeUnit.SECONDS);
+
+        doThrow(new org.springframework.data.redis.RedisSystemException("OOM", new RuntimeException("OOM")))
+                .when(valueOperations).set(anyString(), eq("1"), anyLong(), eq(TimeUnit.SECONDS));
+        RevokedSessionRegistry full = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
+        full.probeRedisWrite();
+        assertThat(full.isVerifyingWithDb()).isTrue();
+        new RevokedSessionRegistry(null, loginHistoryRepository, 1_800_000L).probeRedisWrite();
+    }
+
+    @Test
     @DisplayName("트랜잭션 안이면 커밋 후에만 기록한다 (롤백되면 막지 않음)")
     void revokesOnlyAfterCommit() {
         RevokedSessionRegistry registry = new RevokedSessionRegistry(null, loginHistoryRepository, 1_800_000L);

@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -26,7 +28,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *   <li>요청마다 하는 일은 Redis EXISTS 1번 (기존 토큰 블랙리스트 검사와 같은 비용), DB 조회 없음.
  *       목록 크기는 "최근 30분 안에 종료된 세션 수" 로 작다.</li>
  *   <li>같은 인스턴스에서 종료한 세션은 메모리에도 남겨 Redis 를 거치지 않고 바로 막는다.</li>
- *   <li>Redis 오류 시에는 DB(login_history.is_active)로 판단한다 (종료된 세션을 통과시키지 않는 쪽으로 실패).</li>
+ *   <li>Redis 읽기 오류 시에는 DB(login_history.is_active)로 판단한다 (종료된 세션을 통과시키지 않는 쪽으로 실패).</li>
+ *   <li><b>Redis 쓰기만 실패할 때</b>(운영 Redis 는 {@code maxmemory-policy noeviction} 이라 메모리가 차면 쓰기가 OOM 오류,
+ *       읽기는 된다): 종료 기록이 Redis 에 없으므로 "Redis 에 없음 = 살아 있음" 을 믿을 수 없다. 쓰기가 실패한 뒤
+ *       TTL(access token 수명) 동안은 Redis 에 없는 sid 도 DB 로 한 번 더 본다. 기동할 때도 쓰기를 한 번 시험해
+ *       실패하면 같은 모드로 시작한다 (재시작으로 메모리 기록을 잃어도 막히는 쪽으로).</li>
  * </ul>
  * 세션 종료가 롤백되면 막지 않도록 기록은 트랜잭션 커밋 후에 한다.
  */
@@ -44,6 +50,8 @@ public class RevokedSessionRegistry {
     private final long ttlSeconds;
     private final Map<String, Long> localRevokedUntil = new ConcurrentHashMap<>();
     private final AtomicLong lastRedisWarnAt = new AtomicLong();
+    /** 이 시각(ms)까지는 Redis 에 없는 sid 도 DB 로 확인한다 (Redis 쓰기 실패 뒤 TTL 동안) */
+    private final AtomicLong verifyWithDbUntil = new AtomicLong();
 
     public RevokedSessionRegistry(
             @Autowired(required = false) RedisTemplate<String, Object> redisTemplate,
@@ -82,8 +90,8 @@ public class RevokedSessionRegistry {
                 try {
                     redisTemplate.opsForValue().set(KEY_PREFIX + sid, "1", ttlSeconds, TimeUnit.SECONDS);
                 } catch (Exception e) {
-                    // 이 인스턴스는 메모리로 막고, 다른 인스턴스는 Redis 오류 시 DB 로 판단한다
-                    warnRedisFailure("write", e);
+                    // 이 인스턴스는 메모리로 막고, Redis 에 없는 sid 는 당분간 DB 로도 본다 (noeviction OOM 등)
+                    onWriteFailure(e);
                 }
             }
         }
@@ -107,11 +115,44 @@ public class RevokedSessionRegistry {
             return false;
         }
         try {
-            return Boolean.TRUE.equals(redisTemplate.hasKey(KEY_PREFIX + sessionId));
+            if (Boolean.TRUE.equals(redisTemplate.hasKey(KEY_PREFIX + sessionId))) {
+                return true;
+            }
         } catch (Exception e) {
             warnRedisFailure("read", e);
             return !loginHistoryRepository.existsBySessionIdAndIsActiveTrue(sessionId);
         }
+        if (System.currentTimeMillis() < verifyWithDbUntil.get()) {
+            // 최근 Redis 쓰기가 실패했다 → 종료 기록이 빠졌을 수 있으니 DB 로 확인
+            return !loginHistoryRepository.existsBySessionIdAndIsActiveTrue(sessionId);
+        }
+        return false;
+    }
+
+    /**
+     * 기동하면 Redis 쓰기를 한 번 시험한다. 실패하면(메모리가 찬 noeviction Redis 등) TTL 동안 DB 확인 모드로 시작한다 —
+     * 재시작 전에 메모리로만 막던 종료 세션을 다시 통과시키지 않게.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void probeRedisWrite() {
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(KEY_PREFIX + "__write_probe__", "1", 5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            onWriteFailure(e);
+        }
+    }
+
+    /** 지금 Redis 에 없는 sid 도 DB 로 확인하는 중인지 (Redis 쓰기 실패 뒤 TTL 동안) */
+    public boolean isVerifyingWithDb() {
+        return System.currentTimeMillis() < verifyWithDbUntil.get();
+    }
+
+    private void onWriteFailure(Exception e) {
+        verifyWithDbUntil.set(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(ttlSeconds));
+        warnRedisFailure("write", e);
     }
 
     /** 만료된 메모리 항목 정리 (10분마다) */

@@ -8,8 +8,6 @@ import com.Hamalog.dto.sideEffect.response.RecentSideEffectResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectCatalogResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.sideEffect.RecentSideEffectService;
 import com.Hamalog.service.sideEffect.SideEffectCatalogService;
@@ -176,12 +174,8 @@ public class SideEffectController {
             @PathVariable("record-id") Long recordId,
             @CurrentMemberId Long memberId) {
 
-        SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(recordId);
-        // 남의 기록이면 없는 기록과 같게 404 (존재 여부를 드러내지 않게)
-        if (!memberId.equals(response.memberId())) {
-            throw new CustomException(ErrorCode.SIDE_EFFECT_NOT_FOUND);
-        }
-        return ResponseEntity.ok(response);
+        // 없거나 남의 기록이면 같은 404 (서비스의 회원 범위 조회)
+        return ResponseEntity.ok(sideEffectService.getSideEffectRecord(memberId, recordId));
     }
 
     @Operation(summary = "부작용 기록 삭제",

@@ -96,7 +96,7 @@ class MedicationDoseCommandServiceTest {
                 clockAt(NOW)
         );
 
-        lenient().when(medicationScheduleRepository.findById(101L)).thenReturn(Optional.of(schedule));
+        lenient().when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(101L, MEMBER_ID)).thenReturn(Optional.of(schedule));
         lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of());
@@ -234,7 +234,7 @@ class MedicationDoseCommandServiceTest {
         void fail_invalidDate() {
             MedicationSchedule recent = schedule(201L, schedule.getMember(), "항생제", TODAY.minusDays(2), 5);
             time(recent, 31L, LocalTime.of(8, 0));
-            when(medicationScheduleRepository.findById(201L)).thenReturn(Optional.of(recent));
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(201L, MEMBER_ID)).thenReturn(Optional.of(recent));
 
             assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 11L, TODAY.plusDays(1), taken(null)))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
@@ -266,7 +266,7 @@ class MedicationDoseCommandServiceTest {
         @Test
         @DisplayName("실패: 스케줄 없음 404, 스케줄 소속이 아닌 복용 시각 404")
         void fail_notFound() {
-            when(medicationScheduleRepository.findById(999L)).thenReturn(Optional.empty());
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(999L, MEMBER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 999L, 11L, TODAY, taken(null)))
                     .isInstanceOf(MedicationScheduleNotFoundException.class);
@@ -496,7 +496,7 @@ class MedicationDoseCommandServiceTest {
         void fail_otherMemberDose() {
             MedicationSchedule others = schedule(301L, member(2L), "남의 약", TODAY.minusDays(1), 3);
             time(others, 41L, LocalTime.of(9, 0));
-            when(medicationScheduleRepository.findById(301L)).thenReturn(Optional.of(others));
+            // 남의 스케줄은 회원 범위 조회에서 빠진다 (기본 Optional.empty)
             when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.empty());
             var request = new DoseBatchRequest(TODAY, List.of(

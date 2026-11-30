@@ -11,6 +11,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface SleepRecordRepository extends JpaRepository<SleepRecord, Long> {
 
+    // 회원의 수면 기록 하나 (소유권 확인 겸 조회 - 쿼리 1번). 없거나 남의 기록이면 비어 있다 → SLEEP_RECORD_NOT_FOUND
+    Optional<SleepRecord> findBySleepRecordIdAndMember_MemberId(Long sleepRecordId, Long memberId);
+
     // 회원·날짜별 수면 기록
     Optional<SleepRecord> findByMember_MemberIdAndRecordDate(Long memberId, LocalDate recordDate);
 

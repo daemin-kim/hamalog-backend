@@ -110,13 +110,6 @@ public class SleepRecord {
     }
 
     /**
-     * 회원 소유 여부
-     */
-    public boolean isOwnedBy(Long memberId) {
-        return memberId != null && memberId.equals(this.member.getMemberId());
-    }
-
-    /**
      * 취침·기상 시각이 유효한지 (분 단위로 1분 이상, 24시간 이하)
      */
     public static boolean isValidPeriod(LocalDateTime sleepAt, LocalDateTime wakeAt) {

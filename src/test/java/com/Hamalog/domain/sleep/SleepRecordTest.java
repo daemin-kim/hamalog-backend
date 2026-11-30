@@ -64,8 +64,6 @@ class SleepRecordTest {
             assertThat(record.getDurationMinutes()).isEqualTo(450);
             assertThat(record.getEvaluation()).isEqualTo(SleepEvaluation.GOOD);
             assertThat(record.getRefreshed()).isTrue();
-            assertThat(record.isOwnedBy(1L)).isTrue();
-            assertThat(record.isOwnedBy(2L)).isFalse();
         }
 
         @Test

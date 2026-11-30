@@ -101,7 +101,7 @@ public class SleepRecordService {
     /**
      * 수면 기록 수정 (전체 교체)
      *
-     * @throws CustomException SLEEP_RECORD_NOT_FOUND(404), FORBIDDEN(403), INVALID_SLEEP_PERIOD(400),
+     * @throws CustomException SLEEP_RECORD_NOT_FOUND(없거나 남의 기록, 404), INVALID_SLEEP_PERIOD(400),
      *                         SLEEP_RECORD_ALREADY_EXISTS(409) - 바뀐 기상 날짜에 다른 기록이 있음
      */
     @Transactional(rollbackFor = {Exception.class})
@@ -125,7 +125,7 @@ public class SleepRecordService {
     /**
      * 수면 기록 삭제
      *
-     * @throws CustomException SLEEP_RECORD_NOT_FOUND(404), FORBIDDEN(403)
+     * @throws CustomException SLEEP_RECORD_NOT_FOUND(없거나 남의 기록, 404)
      */
     @Transactional(rollbackFor = {Exception.class})
     public void deleteSleepRecord(Long memberId, Long sleepRecordId) {
@@ -136,14 +136,10 @@ public class SleepRecordService {
 
     // ========== Private Methods ==========
 
+    /** 회원 범위 조회 - 없거나 남의 기록이면 같은 404 (쿼리 1번) */
     private SleepRecord findOwnedSleepRecord(Long memberId, Long sleepRecordId) {
-        SleepRecord sleepRecord = sleepRecordRepository.findById(sleepRecordId)
+        return sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(sleepRecordId, memberId)
                 .orElseThrow(() -> new CustomException(ErrorCode.SLEEP_RECORD_NOT_FOUND));
-        if (!sleepRecord.isOwnedBy(memberId)) {
-            log.warn("다른 회원의 수면 기록 접근 시도 - memberId: {}, sleepRecordId: {}", memberId, sleepRecordId);
-            throw new CustomException(ErrorCode.SLEEP_RECORD_NOT_FOUND); // 없거나 남의 것 → 404
-        }
-        return sleepRecord;
     }
 
     /**

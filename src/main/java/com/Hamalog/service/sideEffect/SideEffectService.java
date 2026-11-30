@@ -120,15 +120,6 @@ public class SideEffectService {
         return SideEffectRecordResponse.of(savedRecord, details);
     }
 
-    public boolean isOwner(Long memberId, String loginId) {
-        if (memberId == null || loginId == null) {
-            return false;
-        }
-        return memberRepository.findById(memberId)
-                .map(member -> member.getLoginId().equals(loginId))
-                .orElse(false);
-    }
-
     /**
      * 부작용 기록 목록 조회 (페이징)
      */
@@ -174,33 +165,30 @@ public class SideEffectService {
     }
 
     /**
-     * 부작용 기록 상세 조회
+     * 회원의 부작용 기록 상세 조회 (없거나 남의 기록이면 같은 404 SIDE_EFFECT_NOT_FOUND)
      */
-    public SideEffectRecordResponse getSideEffectRecord(Long recordId) {
+    public SideEffectRecordResponse getSideEffectRecord(Long memberId, Long recordId) {
         log.info("부작용 기록 상세 조회 - recordId: {}", recordId);
 
-        SideEffectRecord record = sideEffectRecordRepository.findByIdWithMember(recordId)
-                .orElseThrow(SideEffectNotFoundException::new);
+        SideEffectRecord record = findOwnedRecord(memberId, recordId);
 
         return toSideEffectRecordResponse(record);
     }
 
     /**
-     * 부작용 기록 삭제
+     * 부작용 기록 삭제 (없거나 남의 기록이면 같은 404 SIDE_EFFECT_NOT_FOUND)
      */
     @Transactional(rollbackFor = {Exception.class})
     public void deleteSideEffectRecord(Long recordId, Long memberId) {
         log.info("부작용 기록 삭제 - recordId: {}, memberId: {}", recordId, memberId);
 
-        if (!sideEffectRecordRepository.existsByIdAndMemberId(recordId, memberId)) {
-            throw new SideEffectNotFoundException();
-        }
+        SideEffectRecord record = findOwnedRecord(memberId, recordId);
 
         // 연관된 SideEffectSideEffectRecord 먼저 삭제
         sideEffectSideEffectRecordRepository.deleteBySideEffectRecordId(recordId);
 
         // SideEffectRecord 삭제
-        sideEffectRecordRepository.deleteById(recordId);
+        sideEffectRecordRepository.delete(record);
 
         log.info("부작용 기록 삭제 완료 - recordId: {}", recordId);
     }
@@ -249,19 +237,19 @@ public class SideEffectService {
     }
 
     /**
-     * 연계할 복약 스케줄 조회 (본인 스케줄이 아니면 연계하지 않음)
+     * 연계할 복약 스케줄 조회 - 없거나 남의 스케줄이면 연계하지 않는다 (기록은 저장, 예전과 같음)
      */
     private MedicationSchedule findOwnedSchedule(Long scheduleId, Long memberId) {
         if (scheduleId == null) {
             return null;
         }
-        MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId).orElse(null);
-        if (schedule != null && !schedule.getMember().getMemberId().equals(memberId)) {
-            log.warn("LinkedMedicationSchedule does not belong to member: scheduleId={}, memberId={}",
-                    scheduleId, memberId);
-            return null;
-        }
-        return schedule;
+        return medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId).orElse(null);
+    }
+
+    /** 회원 범위 조회 - 없거나 남의 기록이면 같은 404 (쿼리 1번) */
+    private SideEffectRecord findOwnedRecord(Long memberId, Long recordId) {
+        return sideEffectRecordRepository.findByIdAndMemberId(recordId, memberId)
+                .orElseThrow(SideEffectNotFoundException::new);
     }
 
     // ========== Private Validation Methods ==========

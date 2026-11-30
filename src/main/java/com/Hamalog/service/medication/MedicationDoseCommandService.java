@@ -11,7 +11,6 @@ import com.Hamalog.dto.medication.request.DoseBatchRequest;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import com.Hamalog.dto.medication.response.DoseResponse;
-import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
@@ -67,8 +66,7 @@ public class MedicationDoseCommandService {
     /**
      * 회차 기록 (없으면 생성, 있으면 덮어쓰기)
      *
-     * @throws MedicationScheduleNotFoundException 스케줄 없음 (404)
-     * @throws CustomException                     다른 회원의 스케줄 (403 FORBIDDEN)
+     * @throws MedicationScheduleNotFoundException 없거나 다른 회원의 스케줄 (같은 404)
      * @throws MedicationTimeNotFoundException     스케줄 소속이 아니거나 그 회차 전에 삭제된 복용 시각 (404)
      * @throws InvalidInputException               기록할 수 없는 날짜 (400 INVALID_DOSE_DATE), 미래 복용 시각 (400)
      */
@@ -150,13 +148,9 @@ public class MedicationDoseCommandService {
      * (하루 회차 조회와 같은 규칙 {@link MedicationSchedule#hasDose} - 복용을 끝낸 뒤·시각 적용 전 회차는 없다)
      */
     private DoseTarget loadTarget(Long memberId, Long scheduleId, Long timeId, LocalDate date, LocalDateTime now) {
-        MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId)
+        // 없거나 남의 스케줄이면 같은 404 (회원 범위 조회, 쿼리 1번)
+        MedicationSchedule schedule = medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
-
-        if (!schedule.getMember().getMemberId().equals(memberId)) {
-            log.warn("다른 회원의 복용 회차 접근 시도 - memberId: {}, scheduleId: {}", memberId, scheduleId);
-            throw new MedicationScheduleNotFoundException(); // 없거나 남의 것 → 404
-        }
 
         MedicationTime time = schedule.findMedicationTimeById(timeId);
         if (time == null) {

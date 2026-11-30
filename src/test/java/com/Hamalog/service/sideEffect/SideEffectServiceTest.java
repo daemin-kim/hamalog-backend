@@ -9,10 +9,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.Hamalog.domain.activity.LogicalDateRange;
-import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffect;
 import com.Hamalog.domain.sideEffect.SideEffectRecord;
@@ -231,11 +231,11 @@ class SideEffectServiceTest {
         @DisplayName("성공: 다른 회원의 복약 스케줄은 연계하지 않는다")
         void success_ignoresOthersSchedule() {
             // given
-            MedicationSchedule othersSchedule = org.mockito.Mockito.mock(MedicationSchedule.class);
-            when(othersSchedule.getMember()).thenReturn(other);
             when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
             when(sideEffectRepository.findAllById(List.of(9L))).thenReturn(List.of(headache));
-            when(medicationScheduleRepository.findById(55L)).thenReturn(Optional.of(othersSchedule));
+            // 남의 스케줄은 회원 범위 조회에서 빠진다 → 없는 스케줄과 같게 연계하지 않음
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(55L, MEMBER_ID))
+                    .thenReturn(Optional.empty());
             givenRecordSaveAssignsId(102L);
 
             // when
@@ -274,12 +274,12 @@ class SideEffectServiceTest {
         void success_getRecord() {
             // given
             SideEffectRecord record = savedRecord(100L);
-            when(sideEffectRecordRepository.findByIdWithMember(100L)).thenReturn(Optional.of(record));
+            when(sideEffectRecordRepository.findByIdAndMemberId(100L, MEMBER_ID)).thenReturn(Optional.of(record));
             when(sideEffectSideEffectRecordRepository.findBySideEffectRecordIdWithSideEffect(100L))
                     .thenReturn(List.of(item(record, headache, 2)));
 
             // when
-            SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(100L);
+            SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(MEMBER_ID, 100L);
 
             // then
             assertThat(response.memberId()).isEqualTo(MEMBER_ID);
@@ -292,11 +292,11 @@ class SideEffectServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 없는 기록 상세 조회")
+        @DisplayName("실패: 없거나 남의 기록 상세 조회는 같은 404 (회원 범위 조회)")
         void fail_getRecordNotFound() {
-            when(sideEffectRecordRepository.findByIdWithMember(100L)).thenReturn(Optional.empty());
+            when(sideEffectRecordRepository.findByIdAndMemberId(100L, MEMBER_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> sideEffectService.getSideEffectRecord(100L))
+            assertThatThrownBy(() -> sideEffectService.getSideEffectRecord(MEMBER_ID, 100L))
                     .isInstanceOf(SideEffectNotFoundException.class);
         }
 
@@ -370,34 +370,26 @@ class SideEffectServiceTest {
         @DisplayName("성공: 본인 기록 삭제 시 항목도 함께 지운다")
         void success_delete() {
             // given
-            when(sideEffectRecordRepository.existsByIdAndMemberId(100L, MEMBER_ID)).thenReturn(true);
+            SideEffectRecord record = savedRecord(100L);
+            when(sideEffectRecordRepository.findByIdAndMemberId(100L, MEMBER_ID)).thenReturn(Optional.of(record));
 
             // when
             sideEffectService.deleteSideEffectRecord(100L, MEMBER_ID);
 
             // then
             verify(sideEffectSideEffectRecordRepository).deleteBySideEffectRecordId(100L);
-            verify(sideEffectRecordRepository).deleteById(100L);
+            verify(sideEffectRecordRepository).delete(record);
         }
 
         @Test
         @DisplayName("실패: 다른 회원 기록 삭제는 404")
         void fail_deleteOthersRecord() {
-            when(sideEffectRecordRepository.existsByIdAndMemberId(100L, MEMBER_ID)).thenReturn(false);
+            when(sideEffectRecordRepository.findByIdAndMemberId(100L, MEMBER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> sideEffectService.deleteSideEffectRecord(100L, MEMBER_ID))
                     .isInstanceOf(SideEffectNotFoundException.class);
-            verify(sideEffectRecordRepository, never()).deleteById(any());
-        }
-
-        @Test
-        @DisplayName("isOwner: loginId 가 같으면 true")
-        void isOwner() {
-            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
-
-            assertThat(sideEffectService.isOwner(MEMBER_ID, me.getLoginId())).isTrue();
-            assertThat(sideEffectService.isOwner(MEMBER_ID, "someone@else.com")).isFalse();
-            assertThat(sideEffectService.isOwner(null, me.getLoginId())).isFalse();
+            verify(sideEffectRecordRepository, never()).delete(any());
+            verifyNoInteractions(sideEffectSideEffectRecordRepository);
         }
     }
 }

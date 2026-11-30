@@ -45,6 +45,12 @@ class SleepRecordServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
+    /** 업무 시각 (오늘 = 2026-11-29) */
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(
+            LocalDateTime.of(2026, 11, 29, 12, 0).atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant(),
+            java.time.ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private SleepRecordService sleepRecordService;
 
@@ -256,12 +262,31 @@ class SleepRecordServiceTest {
         void fail_dateCollision() {
             SleepRecord record = savedRecord(me, 10L, SLEEP_AT, WAKE_AT);
             when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(record));
-            when(sleepRecordRepository.existsByMember_MemberIdAndRecordDate(MEMBER_ID, RECORD_DATE.plusDays(1)))
+            when(sleepRecordRepository.existsByMember_MemberIdAndRecordDate(MEMBER_ID, RECORD_DATE.minusDays(1)))
                     .thenReturn(true);
 
             assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L,
-                    new SleepRecordUpdateRequest(SLEEP_AT.plusDays(1), WAKE_AT.plusDays(1), null)))
+                    new SleepRecordUpdateRequest(SLEEP_AT.minusDays(1), WAKE_AT.minusDays(1), null)))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_ALREADY_EXISTS);
+        }
+
+        @Test
+        @DisplayName("실패: 기상 날짜(04:00 기준)가 오늘 뒤면 400 INVALID_INPUT + violations.wakeAt (생성·수정)")
+        void fail_futureRecordDate() {
+            SleepRecord record = savedRecord(me, 10L, SLEEP_AT, WAKE_AT);
+            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(record));
+            var tomorrow = new SleepRecordUpdateRequest(SLEEP_AT.plusDays(1), WAKE_AT.plusDays(1), null);
+
+            assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L, tomorrow))
+                    .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e ->
+                            assertThat(e.getViolations()).containsOnlyKeys("wakeAt"));
+            assertThatThrownBy(() -> sleepRecordService.createSleepRecord(MEMBER_ID,
+                    new com.Hamalog.dto.sleep.request.SleepRecordCreateRequest(
+                            SLEEP_AT.plusDays(1), WAKE_AT.plusDays(1), null)))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_INPUT);
+            // 내일 03:30 기상은 오늘(04:00 기준) 기록이라 받는다
+            assertThat(com.Hamalog.domain.sleep.SleepRecord.recordDateOf(RECORD_DATE.plusDays(1).atTime(3, 30)))
+                    .isEqualTo(RECORD_DATE);
             assertThat(record.getRecordDate()).isEqualTo(RECORD_DATE);
         }
 

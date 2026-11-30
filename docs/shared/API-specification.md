@@ -1031,7 +1031,7 @@ formData.append('image', imageFile); // 선택
 ```
 
 - `status`: `TAKEN` 또는 `SKIPPED` (그 외 값은 400).
-- `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
+- `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다. 초 아래는 버리고 저장합니다 (`09:10:00.789` → `09:10:00`, 응답과 다시 읽은 값이 같음 — 복용을 끝낸 시각도 같음).
 - 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
 - 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 단 **복용을 끝내기 전에 미리 기록한, 끝낸 뒤 예정 회차**는 그대로 남아 회차 목록·요약·캘린더·리포트·내보내기에 보이고, 그 기록의 수정·취소도 된다 (R4-001 - 저녁 약을 미리 먹고 낮에 복용 끝내기). **끝낸 날(04:00 기준)에는** 끝낸 뒤 회차도 새로 기록할 수 있다 — 미리 기록한 회차를 취소한 뒤 [되돌리기]로 다시 기록하는 경우 (R4-008, 예전에는 400). 목록에는 여전히 기록한 회차만 보인다. **다음 날부터는** 기록 없는 끝낸 뒤 회차에 새로 기록할 수 없다 (400 `INVALID_DOSE_DATE`). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
 - 다른 회원의 스케줄은 없는 것과 같게 404, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
@@ -1325,7 +1325,7 @@ formData.append('image', imageFile); // 선택
 ]
 ```
 
-- 포함: 오늘 포함 최근 14일(13일 전 00:00 이후) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
+- 포함: 오늘(04:00 기준) 포함 최근 14일(13일 전 날 **04:00** 이후 — 앱의 하루 경계, 예전에는 달력 자정) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
 - `lastUsedAt` = 마지막 기록 시각 (직접 추가한 증상은 추가 시각과 기록 시각 중 늦은 쪽).
 - 숨긴 증상은 숨긴 시각 이후 다시 기록하기 전까지 빠진다.
 - 예전 클라이언트가 보내던 `?userId=` 는 받지 않는다 (보내도 무시, 늘 토큰 회원 기준 — 2026-11-30 까지는 남의 ID 면 403 이었다).
@@ -1376,7 +1376,8 @@ formData.append('image', imageFile); // 선택
 
 **수면 기록 API (`/sleep-record`)**
 
-> 기록 날짜(`recordDate`) = **기상 시각이 속한 날**, 회원·날짜당 1건. 모두 토큰 회원 기준.
+> 기록 날짜(`recordDate`) = **기상 시각이 속한 논리적 날짜**(04:00 기준 — 04:00 전 기상은 전날, D39), 회원·날짜당 1건. 모두 토큰 회원 기준.
+> 기록 날짜가 오늘(04:00 기준)보다 뒤인 기상 시각은 `400 INVALID_INPUT` + `violations.wakeAt` (생성·수정, 예전에는 저장됐다).
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
@@ -1438,10 +1439,12 @@ formData.append('image', imageFile); // 선택
 | 날짜별 조회 | `/mood-diary/date/{diary-date}` | `GET` | yyyy-MM-dd, 없으면 404 `MOOD_DIARY_NOT_FOUND` |
 | 수정 | `/mood-diary/{id}` | `PUT` | 날짜 변경 불가 |
 | 삭제 | `/mood-diary/{id}` | `DELETE` | 소유자만 삭제 |
-| 통계 조회 | `/mood-diary/stats?startDate&endDate` | `GET` | 기분 분포, 연속 작성일. 최대 366일, 역순·초과는 400 `INVALID_QUERY_RANGE` |
+| 통계 조회 | `/mood-diary/stats?startDate&endDate` | `GET` | 기분 분포, 연속 작성일(`consecutiveDays`, 아래). 최대 366일, 역순·초과는 400 `INVALID_QUERY_RANGE` |
 | 캘린더 조회 | `/mood-diary/calendar?year&month` | `GET` | 월별 작성 현황. `month` 1~12·`year` 1900~2999 밖은 400 `INVALID_QUERY_RANGE` |
 
 - 생성 본문에 `memberId` 필드는 없다 (회원은 토큰으로 정함, 옛 앱처럼 보내도 모르는 필드라 무시).
+- `diaryDate` 는 오늘(04:00 기준 논리적 날짜)까지. 미래 날짜는 `400 INVALID_INPUT` + `violations.diaryDate` "오늘 이후 날짜에는 일기를 쓸 수 없어요." (예전에는 저장됐다)
+- 통계의 `consecutiveDays` = 홈 `streakDays` 와 같은 규칙으로 일기만 센 연속 작성일: 오늘(오늘 일기가 아직 없으면 어제)부터 거꾸로 일기를 쓴 날이 끊기지 않은 일수, 조회 기간 앞으로 이어지면 그 앞도 센다. 지난 기간(`endDate` < 오늘)은 `endDate`(그날 없으면 그 전날)부터. (예전에는 `endDate` 부터라 이번 달처럼 미래가 포함된 기간이면 늘 0)
 - 날짜별 조회의 경로 변수는 날짜 모양만 받는다 — 회원 ID 를 넣던 옛 `/mood-diary/date/{member-id}?diaryDate=` 같은 숫자 경로는 404.
 
 - **검색(`GET /mood-diary/search/{member-id}`)은 제거됨 → 404** (2026-11). 일기 본문은 암호화해 저장하므로 서버에서 내용을 검색할 수 없어 항상 빈 결과였고, 앱 설계에도 없다. 검색이 필요해지면 기기에서 받은 일기로 앱이 검색한다.
@@ -1597,7 +1600,7 @@ formData.append('image', imageFile); // 선택
 | `hasAnyRecord` | 기록이 한 번이라도 있는지 (기간과 무관) |
 | `days[].doseRate` | `GET /medication-doses?date=` 의 `summary.rate` 와 **같은 계산** (UPCOMING·DUE 제외). 그날 예정 회차가 없으면 `null`. 미래 날짜는 예정 회차가 있으면 `0.0` 이므로 `isFuture` 로 구분 |
 | `days[].hasSymptom` | 증상 기록 시각이 `[D 04:00, D+1 04:00)` 안 |
-| `days[].hasSleep` | 수면 기록 날짜(= 기상 날짜)가 D |
+| `days[].hasSleep` | 수면 기록 날짜(= 기상 시각의 04:00 기준 날짜)가 D |
 | `days[].hasDiary` | 마음 일기 날짜가 D |
 | `days[].isFuture` | D > `today` |
 
@@ -1806,7 +1809,7 @@ formData.append('image', imageFile); // 선택
 | `recordDays` / `previousRecordDays` | 복약 기록(먹음·안 먹음)을 남긴 날 수 (이번 / 이전 기간) |
 | `schedules` | 약별 이행 (센 회차가 있는 약만, 이름순). 복용을 끝낸 약도 끝내기 전 회차가 있으면 포함 |
 
-**수면 (`sleep`)** — 기록 날짜 = 기상 날짜
+**수면 (`sleep`)** — 기록 날짜 = 기상 시각의 04:00 기준 날짜
 
 | **필드** | **설명** |
 | --- | --- |
@@ -1924,7 +1927,7 @@ formData.append('image', imageFile); // 선택
 | `today` | 미션 기준 날짜 (새벽 04:00 전이면 전날) |
 | `earnedToday` / `dailyCap` | 오늘 받은 코인 / 하루 최대 코인 |
 | `hasUnseenReward` | 마지막 `POST /hama/seen` 이후 지급된 미션 보상이 있으면 `true` (홈 하마씨 아이콘 점 배지) |
-| `unseenRewards` | 그 보상들 (오래된 순, 최대 20개, 코인 내역 한 줄과 같은 모양) — 보상 '+n' 연출용. 연출한 뒤 마지막 `id` 를 `POST /hama/seen` 의 `upToLedgerId` 로 보내면, 앱을 다시 켜도 본 보상이 다시 나오지 않고 그 사이 새 보상은 남는다 |
+| `unseenRewards` | 그 보상들 (오래된 순, 최대 20개, 코인 내역 한 줄과 같은 모양) — 보상 '+n' 연출용. 하마씨 화면을 **한 번도 본 적 없으면**(`POST /hama/seen` 기록 없음) 오늘(04:00 기준) 지급된 보상만 (예전에는 가장 오래된 20개라 몇 달 전 보상이 한꺼번에 연출됐다). 연출한 뒤 마지막 `id` 를 `POST /hama/seen` 의 `upToLedgerId` 로 보내면, 앱을 다시 켜도 본 보상이 다시 나오지 않고 그 사이 새 보상은 남는다 |
 | `avatar` | 슬롯 → 착용 아이템. 4개 슬롯(`CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND`) 항상 포함, 처음엔 슬롯별 기본 아이템. 그림은 `code`/`assetKey` 로 앱 번들에서 찾습니다 |
 | `missions[].status` | `TODO` 미완료 / `DONE` 오늘 달성 |
 | `missions[].target` | 미완료 미션을 눌렀을 때 이동할 화면 키 (`null` = 이동 없음) |
@@ -2008,7 +2011,7 @@ formData.append('image', imageFile); // 선택
 
 **구매 요청** (`POST /hama/purchase`)
 
-헤더: `Idempotency-Key: 8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b` (구매 시도마다 새 UUID, 재시도에는 같은 값. 1~100자 영문·숫자·`-`·`_`·`.`·`:`)
+헤더: `Idempotency-Key: 8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b` (구매 시도마다 새 UUID, 재시도에는 같은 값. 1~100자 영문·숫자·`-`·`_`·`.`·`:`, **대소문자 구분** — `Key-A` 와 `key-a` 는 다른 키. 예전 MySQL 은 같은 키로 봤다, V36)
 
 ```json
 {
@@ -2070,8 +2073,8 @@ formData.append('image', imageFile); // 선택
 
 | 요청 | `Content-Disposition` |
 | --- | --- |
-| `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul) |
-| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 최근 3개월) |
+| `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul 04:00 기준 — 새벽 1시면 전날) |
+| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 끝 = 오늘(04:00 기준), 시작 = 그 3개월 전.) |
 
 - 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
 

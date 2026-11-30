@@ -35,7 +35,7 @@ class MedicationRecordTest {
             .phoneNumber("01012345678")
             .nickName("testNick")
             .birth(LocalDate.of(1990, 1, 1))
-            .createdAt(LocalDateTime.now())
+            .createdAt(LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
             .build();
         
         // No mock stubbings needed - MedicationRecord just stores references
@@ -46,7 +46,7 @@ class MedicationRecordTest {
     void createMedicationRecord_ValidParameters_Success() {
         // given
         Boolean isTakeMedication = true;
-        LocalDateTime realTakeTime = LocalDateTime.now();
+        LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
         // when
         MedicationRecord record = new MedicationRecord(
@@ -71,7 +71,7 @@ class MedicationRecordTest {
     void createMedicationRecord_MedicationTaken_Success() {
         // given
         Boolean isTakeMedication = true;
-        LocalDateTime realTakeTime = LocalDateTime.now();
+        LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
         // when
         MedicationRecord record = new MedicationRecord(
@@ -114,7 +114,7 @@ class MedicationRecordTest {
     void createMedicationRecord_LateTakeTime_Success() {
         // given
         Boolean isTakeMedication = true;
-        LocalDateTime realTakeTime = LocalDateTime.now().plusHours(2); // 2 hours late
+        LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusHours(2); // 2 hours late
 
         // when
         MedicationRecord record = new MedicationRecord(
@@ -135,7 +135,7 @@ class MedicationRecordTest {
     void createMedicationRecord_EarlyTakeTime_Success() {
         // given
         Boolean isTakeMedication = true;
-        LocalDateTime realTakeTime = LocalDateTime.now().minusMinutes(30); // 30 minutes early
+        LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusMinutes(30); // 30 minutes early
 
         // when
         MedicationRecord record = new MedicationRecord(
@@ -164,7 +164,7 @@ class MedicationRecordTest {
         );
 
         Boolean newIsTakeMedication = true;
-        LocalDateTime newRealTakeTime = LocalDateTime.now();
+        LocalDateTime newRealTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
         // when
         record.update(newIsTakeMedication, newRealTakeTime);
@@ -185,7 +185,7 @@ class MedicationRecordTest {
             mockMedicationTime,
             SCHEDULED_DATE,
             true,
-            LocalDateTime.now().minusHours(1)
+            LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusHours(1)
         );
 
         Boolean newIsTakeMedication = false;
@@ -203,7 +203,7 @@ class MedicationRecordTest {
     @DisplayName("Should update medication record with new take time")
     void updateMedicationRecord_WithNewTakeTime_Success() {
         // given
-        LocalDateTime originalTakeTime = LocalDateTime.now().minusHours(2);
+        LocalDateTime originalTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusHours(2);
         MedicationRecord record = new MedicationRecord(
             mockMedicationSchedule,
             mockMedicationTime,
@@ -213,7 +213,7 @@ class MedicationRecordTest {
         );
 
         Boolean newIsTakeMedication = true;
-        LocalDateTime newRealTakeTime = LocalDateTime.now();
+        LocalDateTime newRealTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
         // when
         record.update(newIsTakeMedication, newRealTakeTime);
@@ -237,14 +237,14 @@ class MedicationRecordTest {
         );
 
         // First update: mark as taken
-        LocalDateTime firstTakeTime = LocalDateTime.now().minusMinutes(30);
+        LocalDateTime firstTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusMinutes(30);
         record.update(true, firstTakeTime);
         
         assertThat(record.getIsTakeMedication()).isTrue();
         assertThat(record.getRealTakeTime()).isEqualTo(firstTakeTime);
 
         // Second update: correct the take time
-        LocalDateTime correctedTakeTime = LocalDateTime.now();
+        LocalDateTime correctedTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         record.update(true, correctedTakeTime);
 
         // then
@@ -283,7 +283,7 @@ class MedicationRecordTest {
             mockMedicationTime,
             SCHEDULED_DATE,
             true,
-            LocalDateTime.now()
+            LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
         );
 
         // when

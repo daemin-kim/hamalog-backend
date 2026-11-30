@@ -87,10 +87,10 @@ class RecentSideEffectServiceTest {
     }
 
     @Test
-    @DisplayName("기간 시작 = 오늘 포함 14일 전 자정")
+    @DisplayName("기간 시작 = 오늘(논리적 날짜) 포함 14일 전 날의 04:00 (하루 경계)")
     void recentWindowStart() {
         assertThat(RecentSideEffectService.recentWindowStart(LocalDate.of(2026, 11, 29)))
-                .isEqualTo(LocalDateTime.of(2026, 11, 16, 0, 0));
+                .isEqualTo(LocalDateTime.of(2026, 11, 16, 4, 0));
     }
 
     @Nested

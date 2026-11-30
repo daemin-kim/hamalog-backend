@@ -1,6 +1,7 @@
 package com.Hamalog.controller.export;
 
 import com.Hamalog.config.ApiVersion;
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.dto.export.ExportDataResponse;
 import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.export.ExportService;
@@ -15,6 +16,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -80,7 +82,8 @@ public class ExportController {
         byte[] bytes = jsonData.getBytes(StandardCharsets.UTF_8);
 
         // 파일 이름에 회원 번호 등 개인정보를 넣지 않는다 (영문 — 메일·윈도우에서 한글 파일명이 깨질 수 있음, G-I7)
-        String filename = allRecordsFilename(LocalDate.now(clock));
+        // 파일 이름 날짜도 앱의 하루(04:00 기준) - 새벽 1시에 받아도 그날 기록 파일 이름
+        String filename = allRecordsFilename(DosePolicy.logicalDateOf(LocalDateTime.now(clock)));
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -110,9 +113,9 @@ public class ExportController {
             @Parameter(description = "종료 날짜 (yyyy-MM-dd)", example = "2025-12-31")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate
     ) {
-        // 기본값: 최근 3개월
+        // 기본값: 최근 3개월 (끝 날 = 오늘, 04:00 기준 논리적 날짜)
         if (endDate == null) {
-            endDate = LocalDate.now(clock);
+            endDate = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
         }
         if (startDate == null) {
             startDate = endDate.minusMonths(3);

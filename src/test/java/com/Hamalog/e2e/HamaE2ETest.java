@@ -211,6 +211,23 @@ class HamaE2ETest extends BaseE2ETest {
         }
 
         @Test
+        @DisplayName("보상 연출: 하마씨 화면을 본 적 없으면 오늘 지급된 보상만 (예전엔 가장 오래된 보상 20개가 '+n' 으로 한꺼번에)")
+        void neverSeenShowsOnlyTodaysRewards() throws Exception {
+            loginAsTestMember();
+            entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 99L,
+                    "MISSION:ATTENDANCE:2026-08-01", 5, LocalDate.of(2026, 8, 1).atTime(9, 0)));
+            entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 98L,
+                    "MISSION:ATTENDANCE:" + YESTERDAY, 10, YESTERDAY.atTime(23, 0)));
+            entityManager.flush();
+            attend().andExpect(status().isOk());
+
+            getHama()
+                    .andExpect(jsonPath("$.hasUnseenReward").value(true))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(1)))
+                    .andExpect(jsonPath("$.unseenRewards[0].date").value(TODAY.toString()));
+        }
+
+        @Test
         @DisplayName("보상 연출: seen 에 upToLedgerId 를 보내면 그 뒤에 지급된 보상은 다음 GET 에 남는다 (연출 사이 경합)")
         void seenUpToLedgerId() throws Exception {
             loginAsTestMember();
@@ -369,6 +386,30 @@ class HamaE2ETest extends BaseE2ETest {
             attend().andExpect(status().isOk());
             createDiary(TODAY).andExpect(status().isCreated());
             batch(schedule, TODAY).andExpect(jsonPath("$.rewards[0].balanceAfter").value(20));
+        }
+
+        @Test
+        @DisplayName("Idempotency-Key 는 대소문자를 구분한다 (Key-A 와 key-a 는 다른 요청, MySQL 은 V36 utf8mb4_bin - 예전 ai_ci 는 같은 키로 봤다)")
+        void idempotencyKeyIsCaseSensitive() throws Exception {
+            loginAsTestMember();
+            earnTwenty();
+            Map<String, Long> ids = itemIds();
+            String body = "{\"itemIds\": [" + ids.get("face_smile") + "]}";
+
+            purchase("Key-A", body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.purchasedItemIds", hasSize(1)))
+                    .andExpect(jsonPath("$.balance").value(10));
+            // 다른 키라 첫 구매를 되돌려 주지 않고 새로 처리한다 (이미 보유 → 결제 없음)
+            purchase("key-a", body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.purchasedItemIds", hasSize(0)))
+                    .andExpect(jsonPath("$.totalPrice").value(0))
+                    .andExpect(jsonPath("$.balance").value(10));
+            // 같은 키는 그대로 첫 결과
+            purchase("Key-A", body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.purchasedItemIds", hasSize(1)));
         }
 
         @Test

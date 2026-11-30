@@ -1,5 +1,6 @@
 package com.Hamalog.service.sideEffect;
 
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.sideEffect.SideEffect;
 import com.Hamalog.domain.sideEffect.SideEffectRecentHide;
 import com.Hamalog.dto.sideEffect.projection.SideEffectUsageProjection;
@@ -30,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * "최근 & MY" 증상 서비스
  *
- * 최근 증상 = 오늘 포함 최근 14일 안에 기록한 증상 + 그 기간에 직접 추가한 사용자 정의 증상.
+ * 최근 증상 = 오늘(04:00 기준 논리적 날짜) 포함 최근 14일 안에 기록한 증상 + 그 기간에 직접 추가한 사용자 정의 증상.
  * 사용자가 숨긴 증상은 숨긴 뒤 다시 기록하기 전까지 빠집니다 (기록 자체는 유지).
  *
  * 예전에는 Redis 리스트(이름 5개)로 캐시했지만, 14일 기준·숨김·회원별 증상까지 맞추려면
@@ -58,7 +59,7 @@ public class RecentSideEffectService {
      * @param memberId 토큰의 회원 ID
      */
     public List<RecentSideEffectResponse> getRecentSideEffects(Long memberId) {
-        LocalDateTime since = recentWindowStart(LocalDate.now(clock));
+        LocalDateTime since = recentWindowStart(DosePolicy.logicalDateOf(LocalDateTime.now(clock)));
 
         // 1. 증상별 마지막 사용 시각 = max(마지막 기록 시각, 사용자 정의 증상 추가 시각)
         Map<Long, LocalDateTime> lastUsedAtById = new HashMap<>();
@@ -138,10 +139,11 @@ public class RecentSideEffectService {
     }
 
     /**
-     * 최근 목록 시작 시각 (오늘 포함 14일 전 자정)
+     * 최근 목록 시작 시각 = 오늘(논리적 날짜) 포함 14일 전 날의 04:00 (앱의 하루 경계, D39).
+     * 예전에는 달력 날짜 자정이라 00~04시에 보면 하루가 더 들어가거나, 13일 전 새벽 기록이 빠졌다.
      */
     static LocalDateTime recentWindowStart(LocalDate today) {
-        return today.minusDays(RECENT_WINDOW_DAYS - 1L).atStartOfDay();
+        return today.minusDays(RECENT_WINDOW_DAYS - 1L).atTime(DosePolicy.DAY_START);
     }
 
     private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {

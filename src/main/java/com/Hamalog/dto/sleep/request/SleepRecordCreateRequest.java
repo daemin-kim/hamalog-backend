@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 /**
  * 수면 기록 생성 요청
  *
- * 기록 날짜는 기상 시각의 날짜로 서버가 정합니다 (같은 날짜에 이미 있으면 409).
+ * 기록 날짜는 기상 시각의 04:00 기준 논리적 날짜로 서버가 정합니다 (같은 날짜에 이미 있으면 409, 오늘 뒤면 400).
  */
 @Schema(description = "수면 기록 생성 요청")
 public record SleepRecordCreateRequest(
@@ -17,7 +17,8 @@ public record SleepRecordCreateRequest(
         LocalDateTime sleepAt,
 
         @NotNull(message = "{sleepRecord.wakeAt.notNull}")
-        @Schema(description = "기상 시각. 취침보다 늦고 24시간 이내. 이 날짜가 기록 날짜", example = "2026-11-29T07:30",
+        @Schema(description = "기상 시각. 취침보다 늦고 24시간 이내. 이 시각의 04:00 기준 날짜(04:00 전이면 전날)가 기록 날짜 - "
+                + "오늘보다 뒤면 400 INVALID_INPUT", example = "2026-11-29T07:30",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime wakeAt,
 

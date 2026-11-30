@@ -119,6 +119,26 @@ class DoseLifecycleE2ETest extends RecordE2ESupport {
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("복용 시각의 초 아래는 버린다 - 기록 응답과 다시 읽은 값이 같다 (real_take_time 은 초 단위 컬럼)")
+    void takenAtTruncatedToSeconds() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(1), 7, "혈압약");
+        long morning = addTime(scheduleId, "09:00");
+
+        String body = mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, morning, TODAY)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"TAKEN\",\"takenAt\":\"" + TODAY + "T09:10:00.789\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(objectMapper.readTree(body).get("takenAt").asText()).isEqualTo(TODAY + "T09:10:00");
+        assertThat(getJson("/medication-doses?date={d}", TODAY).findValuesAsText("takenAt"))
+                .containsExactly(TODAY + "T09:10:00");
+    }
+
     private org.springframework.test.web.servlet.RequestBuilder legacyCreate(
             long scheduleId, long timeId, java.time.LocalDate date, String realTakeTime) {
         String takeTime = realTakeTime == null ? "null" : "\"" + realTakeTime + "\"";

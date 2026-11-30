@@ -4,7 +4,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import java.time.LocalDate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -36,7 +35,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
                     "diaryType": "FREE_FORM",
                     "freeContent": "오늘은 정말 좋은 하루였다!"
                 }
-                """, LocalDate.now().toString());
+                """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate().toString());
 
             mockMvc.perform(post("/mood-diary")
                     .header("Authorization", bearerToken())
@@ -62,7 +61,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             loginAsTestMember();
             String answer = "가".repeat(499) + "힣";
             String createJson = objectMapper.writeValueAsString(java.util.Map.of(
-                    "diaryDate", LocalDate.now().minusDays(3).toString(),
+                    "diaryDate", com.Hamalog.config.TestClockConfig.NOW.toLocalDate().minusDays(3).toString(),
                     "moodType", "SAD",
                     "diaryType", "TEMPLATE",
                     "templateAnswer1", answer,
@@ -91,7 +90,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             loginAsTestMember();
             String content = "마음".repeat(750);
             String createJson = objectMapper.writeValueAsString(java.util.Map.of(
-                    "diaryDate", LocalDate.now().minusDays(4).toString(),
+                    "diaryDate", com.Hamalog.config.TestClockConfig.NOW.toLocalDate().minusDays(4).toString(),
                     "moodType", "PEACEFUL",
                     "diaryType", "FREE_FORM",
                     "freeContent", content));
@@ -136,7 +135,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
                     "diaryType": "FREE_FORM",
                     "freeContent": "소유권 검증 회귀 테스트"
                 }
-                """, LocalDate.now().toString());
+                """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate().toString());
             String body = mockMvc.perform(post("/mood-diary")
                     .header("Authorization", bearerToken())
                     .contentType(MediaType.APPLICATION_JSON)
@@ -185,7 +184,7 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             loginAsTestMember();
             String json = String.format("""
                 {"diaryDate": "%s", "moodType": "SAD", "diaryType": "MOOD_ONLY"}
-                """, LocalDate.now());
+                """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate());
 
             mockMvc.perform(post("/mood-diary")
                     .header("Authorization", bearerToken())
@@ -207,5 +206,19 @@ class MoodDiaryE2ETest extends BaseE2ETest {
             mockMvc.perform(get("/mood-diary"))
                 .andExpect(status().isUnauthorized());
         }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("미래 날짜(04:00 기준 오늘 뒤) 일기는 400 INVALID_INPUT + violations.diaryDate")
+    void futureDiaryDateRejected() throws Exception {
+        loginAsTestMember();
+        mockMvc.perform(post("/mood-diary")
+                        .header("Authorization", bearerToken())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"diaryDate\":\"%s\",\"moodType\":\"HAPPY\",\"diaryType\":\"MOOD_ONLY\"}",
+                                com.Hamalog.config.TestClockConfig.NOW.toLocalDate().plusDays(1))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.violations.diaryDate").value("오늘 이후 날짜에는 일기를 쓸 수 없어요."));
     }
 }

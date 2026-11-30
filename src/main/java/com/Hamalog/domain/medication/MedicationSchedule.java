@@ -68,7 +68,10 @@ public class MedicationSchedule {
     @Column(name = "is_active")
     private Boolean isActive = true;
 
-    /** 복용을 끝낸 시각. 이 시각 전에 예정됐던 회차와 기록은 통계에 그대로 남는다. */
+    /**
+     * 복용을 끝낸 시각. 이 시각 전에 예정됐던 회차와 기록은 통계에 그대로 남는다.
+     * 컬럼이 초 단위(DATETIME)라 초 아래는 버리고 넣는다 - 응답과 다시 읽은 값이 같게 ({@link #finish}).
+     */
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
 
@@ -388,7 +391,7 @@ public class MedicationSchedule {
     public void finish(LocalDateTime at) {
         this.isActive = false;
         if (this.finishedAt == null) {
-            this.finishedAt = at;
+            this.finishedAt = at.truncatedTo(ChronoUnit.SECONDS);
         }
     }
 

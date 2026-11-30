@@ -1,7 +1,10 @@
 package com.Hamalog.service.diary;
 
+import com.Hamalog.domain.activity.LogicalDateRange;
+import com.Hamalog.domain.activity.RecordStreak;
 import com.Hamalog.domain.diary.MoodDiary;
 import com.Hamalog.domain.diary.MoodType;
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.dto.diary.response.MoodDiaryCalendarResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryCalendarResponse.CalendarDayRecord;
 import com.Hamalog.dto.diary.response.MoodDiaryStatsResponse;
@@ -11,13 +14,17 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.diary.MoodDiaryRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,8 +43,12 @@ public class MoodDiaryStatsService {
     static final int MIN_CALENDAR_YEAR = 1900;
     static final int MAX_CALENDAR_YEAR = 2999;
 
+    /** 연속 작성일이 조회 기간 앞으로 이어질 때 한 번에 더 읽는 일수 (홈 연속 기록일과 같음) */
+    static final int STREAK_EXTEND_DAYS = 180;
+
     private final MoodDiaryRepository moodDiaryRepository;
     private final MemberRepository memberRepository;
+    private final Clock clock;
 
     /**
      * 기간별 마음 일기 통계 조회
@@ -74,8 +85,8 @@ public class MoodDiaryStatsService {
                 ))
                 .collect(Collectors.toList());
 
-        // 연속 작성일 계산
-        int consecutiveDays = calculateConsecutiveDays(diaries, endDate);
+        // 연속 작성일 (홈 연속 기록일과 같은 규칙, 일기만)
+        int consecutiveDays = calculateConsecutiveDays(memberId, diaries, startDate, endDate);
 
         // 총 일수 계산
         int totalDays = (int) (endDate.toEpochDay() - startDate.toEpochDay() + 1);
@@ -125,27 +136,27 @@ public class MoodDiaryStatsService {
     }
 
     /**
-     * 연속 작성일 계산 (오늘 기준으로 역순 계산)
+     * 연속 작성일 = 기준일(오늘, 지난 기간이면 그 끝 날)부터 거꾸로 일기를 쓴 날이 끊기지 않은 일수.
+     * 기준일에 아직 일기가 없으면 그 전날부터 센다 - 홈 연속 기록일(streakDays)과 같은 규칙 ({@link RecordStreak}).
+     * 연속이 조회 기간 앞으로 이어지면 그 앞 일기도 읽어 이어서 센다.
+     *
+     * <p>예전에는 조회 끝 날(endDate)부터 셌다 - 앱이 이번 달처럼 미래가 포함된 기간을 물으면 끝 날에 일기가 없어 늘 0 이었고,
+     * 오늘 아직 쓰지 않은 날도 0 이었다.
      */
-    private int calculateConsecutiveDays(List<MoodDiary> diaries, LocalDate endDate) {
-        if (diaries.isEmpty()) {
-            return 0;
-        }
-
-        // 날짜 집합 생성
-        var dateSet = diaries.stream()
+    private int calculateConsecutiveDays(Long memberId, List<MoodDiary> diaries, LocalDate startDate, LocalDate endDate) {
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        LocalDate anchor = endDate.isBefore(today) ? endDate : today;
+        LocalDate loadedFrom = startDate.isBefore(anchor) ? startDate : anchor;
+        Set<LocalDate> written = diaries.stream()
                 .map(MoodDiary::getDiaryDate)
+                .filter(date -> !date.isAfter(anchor))
                 .collect(Collectors.toSet());
-
-        int consecutive = 0;
-        LocalDate checkDate = endDate;
-
-        while (dateSet.contains(checkDate)) {
-            consecutive++;
-            checkDate = checkDate.minusDays(1);
-        }
-
-        return consecutive;
+        return RecordStreak.count(
+                anchor,
+                LogicalDateRange.of(loadedFrom, anchor),
+                written,
+                older -> new HashSet<>(moodDiaryRepository.findDiaryDatesByMemberId(memberId, older.from(), older.to())),
+                STREAK_EXTEND_DAYS);
     }
 
     private void validateMemberExists(Long memberId) {

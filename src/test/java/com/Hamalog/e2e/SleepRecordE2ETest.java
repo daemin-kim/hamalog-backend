@@ -210,4 +210,25 @@ class SleepRecordE2ETest extends BaseE2ETest {
                     .andExpect(status().isUnauthorized());
         }
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("기록 날짜(기상 시각의 04:00 기준 날짜)가 오늘 뒤면 400 INVALID_INPUT + violations.wakeAt, 내일 03:30 기상은 오늘 기록이라 201")
+    void futureRecordDateRejected() throws Exception {
+        loginAsTestMember();
+        java.time.LocalDate today = com.Hamalog.config.TestClockConfig.NOW.toLocalDate();
+
+        mockMvc.perform(post("/sleep-record")
+                        .header("Authorization", bearerToken())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"sleepAt\":\"%sT23:00\",\"wakeAt\":\"%sT07:00\"}", today, today.plusDays(1))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.violations.wakeAt").exists());
+        mockMvc.perform(post("/sleep-record")
+                        .header("Authorization", bearerToken())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"sleepAt\":\"%sT23:00\",\"wakeAt\":\"%sT03:30\"}", today, today.plusDays(1))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recordDate").value(today.toString()));
+    }
 }

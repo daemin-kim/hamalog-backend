@@ -39,7 +39,8 @@ public class SleepRecordController {
     private final SleepRecordService sleepRecordService;
 
     @Operation(summary = "수면 기록 생성",
-            description = "기록 날짜는 기상 시각의 날짜입니다. 같은 날짜에 기록이 있으면 409 - 앱은 확인 후 PUT 으로 덮어씁니다.")
+            description = "기록 날짜는 기상 시각의 04:00 기준 날짜입니다 (04:00 전 기상은 전날). 같은 날짜에 기록이 있으면 409 - "
+                    + "앱은 확인 후 PUT 으로 덮어씁니다. 기록 날짜가 오늘 뒤면 400.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "생성 성공",
                     content = @Content(mediaType = "application/json",

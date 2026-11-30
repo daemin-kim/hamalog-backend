@@ -60,6 +60,9 @@ class FirstWriteConcurrencyTest extends BaseE2ETest {
     private SideEffectRepository sideEffectRepository;
 
     @Autowired
+    private com.Hamalog.service.sideEffect.SideEffectCatalogService sideEffectCatalogService;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Test
@@ -159,6 +162,25 @@ class FirstWriteConcurrencyTest extends BaseE2ETest {
                 .allSatisfy(t -> assertThat(t).isInstanceOfSatisfying(CustomException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.SLEEP_RECORD_ALREADY_EXISTS)));
         assertThat(count("sleep_record", memberId)).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("같은 이름 직접 입력 증상을 동시에 만들어도 409 없이 모두 같은 증상을 받고(하나만 created) 행은 1개")
+    void concurrentCustomSideEffectCreate() throws Exception {
+        Long memberId = testMember.getMemberId();
+        var request = new com.Hamalog.dto.sideEffect.request.CustomSideEffectCreateRequest("손 떨림 심함");
+
+        List<Object> outcomes = runConcurrently(() -> sideEffectCatalogService.createCustomSideEffect(memberId, request));
+
+        assertThat(outcomes).noneMatch(Throwable.class::isInstance);
+        List<com.Hamalog.dto.sideEffect.response.CustomSideEffectResponse> responses = outcomes.stream()
+                .map(com.Hamalog.dto.sideEffect.response.CustomSideEffectResponse.class::cast)
+                .toList();
+        assertThat(responses).extracting(com.Hamalog.dto.sideEffect.response.CustomSideEffectResponse::sideEffectId)
+                .containsOnly(responses.get(0).sideEffectId());
+        assertThat(responses).filteredOn(com.Hamalog.dto.sideEffect.response.CustomSideEffectResponse::created).hasSize(1);
+        assertThat(count("side_effect", memberId)).isEqualTo(1);
     }
 
     private List<Object> runConcurrently(Callable<Object> task) throws InterruptedException {

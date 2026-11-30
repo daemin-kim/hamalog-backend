@@ -45,6 +45,9 @@ import org.springframework.transaction.annotation.Transactional;
 class SideEffectE2ETest extends BaseE2ETest {
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @Autowired
     private SideEffectMasterDataService sideEffectMasterDataService;
 
     @Autowired
@@ -139,6 +142,28 @@ class SideEffectE2ETest extends BaseE2ETest {
     }
 
     // ========== 시나리오 ==========
+
+    @Nested
+    @DisplayName("직접 입력 증상 이름 비교 (DB 비교 규칙)")
+    class CustomNameCollation {
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("Cafe 뒤에 Café 를 만들어도 409 가 아니다 - MySQL(ai_ci, 유니크 제약과 같은 기준)이면 같은 증상(200), H2 면 다른 증상(201)")
+        void accentVariantIsNotConflict() throws Exception {
+            loginAsTestMember();
+            long cafe = createCustom("Cafe", 201);
+            boolean mysql = Boolean.TRUE.equals(jdbcTemplate.execute(
+                    (org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection ->
+                            connection.getMetaData().getDatabaseProductName().toLowerCase().contains("mysql")));
+
+            if (mysql) {
+                assertThat(createCustom("Café", 200)).isEqualTo(cafe);
+            } else {
+                assertThat(createCustom("Café", 201)).isNotEqualTo(cafe);
+            }
+        }
+    }
 
     @Nested
     @DisplayName("시나리오 1: 증상 목록(카탈로그)")

@@ -23,6 +23,9 @@ public interface SideEffectRepository extends JpaRepository<SideEffect, Long> {
     // 회원의 사용자 정의 증상 목록 (최신순)
     List<SideEffect> findByMember_MemberIdOrderByCreatedAtDesc(Long memberId);
 
+    // 회원의 직접 입력 증상 중 DB 비교 규칙으로 같은 이름 (MySQL utf8mb4_0900_ai_ci: 대소문자·악센트 무시, 유니크 제약과 같은 기준)
+    List<SideEffect> findByMember_MemberIdAndName(Long memberId, String name);
+
     // 회원의 사용자 정의 증상 중 특정 시각 이후 생성된 것 (최근 목록용)
     List<SideEffect> findByMember_MemberIdAndCreatedAtGreaterThanEqual(Long memberId, LocalDateTime since);
 

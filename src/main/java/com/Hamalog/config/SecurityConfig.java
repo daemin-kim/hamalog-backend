@@ -115,6 +115,10 @@ public class SecurityConfig {
                 )
                 .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
+                    // 비동기 응답(내보내기 스트리밍)의 ASYNC 재디스패치: 첫 요청(REQUEST)에서 이미 인증·인가를 마쳤다.
+                    // JWT 필터는 재디스패치에서 다시 돌지 않아 인증 정보가 없으므로 여기서 막으면 커밋된 응답이 끊긴다
+                    auth.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC).permitAll();
+
                     // 기본 공개 엔드포인트
                     auth.requestMatchers(
                             "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",

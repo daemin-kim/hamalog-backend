@@ -108,7 +108,7 @@ def main():
                           "agreements": DEMO_AGREEMENTS},
                          ok=(200, 201, 204, 409))
     if status == 409:
-        print("이미 시드된 서버입니다 (계정 존재). 서버 재시작 후 다시 실행하세요.")
+        print("이미 시드된 DB 입니다 (데모 계정 있음) - 그대로 씁니다. 처음부터 다시: scripts/dev-db-reset.sh 후 dev-up.sh")
         return
     _, login = api.call("POST", "/auth/login", {"loginId": DEMO_LOGIN_ID, "password": DEMO_PASSWORD})
     api.token = login["access_token"]

@@ -71,7 +71,8 @@ Hamalog/
 ├── scripts/
 │   ├── server-bootstrap.sh                  # 운영 서버 초기 설정 (Ubuntu 24.04)
 │   ├── verify-mysql-migrations.sh           # 실제 MySQL 8 에서 Flyway·엔티티·E2E 검증
-│   ├── dev-up.sh / seed-local.py            # 로컬 개발 서버·시드
+│   ├── dev-up.sh / seed-local.py            # 로컬 개발 서버·시드 (기본 로컬 MySQL 8.4 Docker, HAMALOG_LOCAL_DB=h2 로 H2)
+│   ├── dev-db-reset.sh                      # 로컬 MySQL 데이터 지우기
 │   └── generate-crud.sh                     # CRUD 스캐폴딩 스크립트
 ├── docs/
 │   ├── README.md                            # 문서 가이드
@@ -488,7 +489,7 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 
 | 구분 | 로컬 개발 | 운영 |
 |------|-----------|------|
-| 실행 | `./gradlew bootRun --args=--spring.profiles.active=local` (H2) 또는 `scripts/dev-up.sh` | `deploy/docker-compose.yml` |
+| 실행 | `scripts/dev-up.sh` (로컬 MySQL + Flyway, 재시작해도 데이터 유지) 또는 `./gradlew bootRun --args=--spring.profiles.active=local` (H2 인메모리) | `deploy/docker-compose.yml` |
 | DB 스키마 | H2 + `ddl-auto=update` | MySQL 8.4 + Flyway, `ddl-auto=validate` |
 | 프로파일 | `local` / `dev` | `prod` (`application-prod.properties`) |
 | 외부 노출 | localhost | Cloudflare Tunnel 만 |

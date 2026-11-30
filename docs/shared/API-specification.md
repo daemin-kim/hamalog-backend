@@ -151,10 +151,10 @@
 | **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용, 이어받을 수 없는 소셜 계정 등 |
 | **413** | 너무 큼 | 업로드 파일 5MB 초과 (`FILE_SIZE_EXCEEDED`) |
 | **415** | 형식 없음 | 지원하지 않는 Content-Type (`UNSUPPORTED_MEDIA_TYPE`) |
-| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`, 인증이 필요한 모든 API), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`), 비밀번호 변경 잠금(`PASSWORD_CHANGE_TEMPORARILY_LOCKED`). `Retry-After` 헤더 |
+| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`, 인증이 필요한 모든 API), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`), 비밀번호 변경 잠금(`PASSWORD_CHANGE_TEMPORARILY_LOCKED`), 내보내기 진행 중(`EXPORT_IN_PROGRESS`). `Retry-After` 헤더 |
 | **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
 | **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
-| **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
+| **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`), 동시 내보내기 한도(`SERVICE_UNAVAILABLE`, `Retry-After: 10`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
 
 > **남의 데이터 = 404 (2026-11-30)**: 다른 회원의 약·기록·일기·수면·증상·복용 시각·그룹을 id 로 요청하면, 없는 id 와 똑같이 그 리소스의 `404 *_NOT_FOUND` 를 준다 (403/404 차이로 남의 id 가 있는지 알아낼 수 없게). 다른 기기에서 지운 항목을 열 때도 같은 404 다.
 
@@ -2053,6 +2053,24 @@ formData.append('image', imageFile); // 선택
 
 - 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
 
+<a id="export-streaming"></a>
+**스트리밍 응답 · 동시 실행 제한** (2026-12-01)
+
+세 경로 모두 본문을 만들면서 바로 보낸다 (서버가 전체를 메모리에 올리지 않음 — 큰 기록도 서버 메모리가 거의 늘지 않는다).
+**본문 내용·필드 순서·헤더(`Content-Type`·`Content-Disposition`)·CSV BOM 은 예전과 바이트까지 같다.** 달라진 점:
+
+| 항목 | 내용 | 앱 |
+| --- | --- | --- |
+| `Content-Length` | **없다** (`Transfer-Encoding: chunked`). 상태·헤더가 먼저 오고 본문이 이어서 온다. 진행률을 길이로 계산하지 않는다 | 본문을 끝까지 읽어(`text()`) 쓰면 그대로 |
+| 같은 회원 동시 내보내기 | 회원당 **1개**. 진행 중에 또 요청하면 `429 EXPORT_IN_PROGRESS` + `Retry-After: 5` (JSON·CSV 공통) | 실패 다이얼로그 [다시 시도] — 자동 재시도 루프 금지 |
+| 서버 전체 동시 내보내기 | 서버 전체 **3개**까지 (설정 `hamalog.export.max-concurrent`). 넘으면 `503 SERVICE_UNAVAILABLE` + `Retry-After: 10` | 위와 같음 (로그아웃하지 않는다) |
+| 본문 도중 서버 실패 | 상태 `200` 이 이미 나갔으므로 **연결을 끊는다** (chunked 마지막 조각 없음 → 클라이언트는 본문 읽기 실패). 받다 만 파일이 완성본처럼 오지 않는다 | `res.text()` 가 실패하면 **네트워크 오류로 처리** (빈 문자열·성공으로 바꾸지 않는다, 파일을 저장하지 않음) |
+| 헤더를 보내기 전 서버 실패 | 회원·동의·스케줄·그룹(작은 앞부분)은 헤더를 보내기 전에 읽으므로, 여기서 나는 DB 장애 등은 표준 에러 JSON (`500 INTERNAL_ERROR` 등, 파일 헤더 없음) | 기존 에러 처리 |
+| 시간 제한 | 요청 하나 2분 (보통 몇 초). 넘으면 보내기 전이면 `503`, 보내는 중이면 연결을 끊는다 | 앱 시간 제한 60초면 충분 |
+
+- 클라이언트가 받다가 끊어도(앱 종료·화면 이동) 서버는 바로 그 내보내기를 멈추고 자리를 돌려준다 → 곧바로 다시 요청할 수 있다.
+- `400 INVALID_QUERY_RANGE`·`404 MEMBER_NOT_FOUND`·`429`·`503` 은 헤더를 보내기 전에 정해지므로 항상 표준 에러 JSON 이다.
+
 **내보내기 응답** (`GET /export/my-data`, `GET /export/my-data/download` 파일 내용 - 형식 `2.0`, 2026-11 변경)
 
 개인정보 이동권용 **전체** 데이터입니다. 예전(1.0)에는 마음 일기 최근 1년·증상 최근 1000건만 담고 수면·직접 입력 증상·동의·그룹·회차 상태가 빠져 있었습니다.
@@ -2106,6 +2124,7 @@ formData.append('image', imageFile); // 선택
 - `상태`: `복용`·`늦게 복용`(예정 + 2시간 뒤)·`안 먹음`·`놓침`·`기록 전`(오늘 예정 시각 ~ 2시간). 아직 오지 않은 회차와 기록하지 않은 등록 전 회차는 넣지 않습니다.
 - 예전에는 실제 복용 시각의 날짜로 걸러 새벽 회차가 다른 날로 가고, `안 먹음` 기록이 빠지고, 순서가 없었습니다. 머리글도 `날짜,약 이름,복용 여부,복용 시간` 에서 바뀌었습니다.
 - 시작일이 종료일보다 늦으면 `400 INVALID_QUERY_RANGE`.
+- 본문 첫 3바이트는 UTF-8 BOM(`EF BB BF`). 스트리밍이라 `Content-Length` 가 없다 ([위](#export-streaming)).
 
 ---
 
@@ -2278,7 +2297,7 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `LOGIN_TEMPORARILY_LOCKED` | 로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요. (`details.retryAfterMinutes`, `Retry-After`) | 429 |
 | `PASSWORD_CHANGE_TEMPORARILY_LOCKED` | 현재 비밀번호를 너무 많이 틀렸어요. 잠시 후 다시 로그인해 주세요. (`PUT /member/password` 15분 5회, `details.retryAfterMinutes`, `Retry-After`. 잠그는 응답에서 그 세션도 끝남) | 429 |
 | `TOO_MANY_REQUESTS` | 요청이 너무 많아요. 잠시 후 다시 시도해 주세요. (레이트 리밋, `Retry-After`) | 429 |
-| `SERVICE_UNAVAILABLE` | 일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요. (인증 확인 중 DB·Redis 장애, `Retry-After`) | 503 |
+| `SERVICE_UNAVAILABLE` | 일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요. (인증 확인 중 DB·Redis 장애, 동시 내보내기 한도 `/export/**`, `Retry-After`) | 503 |
 | `INVALID_REQUEST_PATH` | 요청 경로가 올바르지 않습니다. (인코딩된 `/`·`.`·`%` 등) | 400 |
 
 **회원 관련**
@@ -2354,6 +2373,7 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
 | `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats`·`/export/medication-records` 366일, `/mood-diary/calendar` 월·연도 범위) | 400 |
+| `EXPORT_IN_PROGRESS` | 이미 내보내기 파일을 만들고 있어요. 잠시 후 다시 시도해 주세요. (`/export/**` 회원당 1개, `Retry-After: 5`) | 429 |
 | `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**

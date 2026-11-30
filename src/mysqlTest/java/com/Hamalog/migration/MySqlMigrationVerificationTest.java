@@ -11,11 +11,13 @@ import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.service.auth.MemberDataPurgeService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -29,6 +31,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +76,9 @@ class MySqlMigrationVerificationTest {
     private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__.+\\.sql");
     private static final Pattern DEPLOY_JDBC_URL = Pattern.compile("SPRING_DATASOURCE_URL: jdbc:mysql://[^?\\s]+\\?(\\S+)");
     private static final String RAW_DATETIME = "%Y-%m-%d %H:%i:%s";
+    /** 1x1 PNG (약 사진 업로드용) */
+    private static final byte[] PNG_1X1 = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
 
     private static String host;
     private static String port;
@@ -469,6 +475,7 @@ class MySqlMigrationVerificationTest {
         expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
         expect2xx(send(httpPort, "PUT", "/notification/settings",
                 "{\"sleepReminderEnabled\":true,\"sleepReminderTime\":\"08:30\"}", token), "알림 설정 수정");
+        multipartLimits(httpPort, token, today);
         // 로컬 개발 시계는 운영에 없다 - 로그인해도 404
         for (String method : List.of("GET", "PUT", "DELETE")) {
             HttpResponse<String> devClock = send(httpPort, method, "/dev/clock",
@@ -476,6 +483,58 @@ class MySqlMigrationVerificationTest {
             assertThat(devClock.statusCode()).as("운영 %s /dev/clock → %s", method, devClock.body()).isEqualTo(404);
         }
         return memberId;
+    }
+
+    /**
+     * 약 사진 multipart(data JSON + image) 를 실제 Tomcat 이 받는다 (MockMvc 는 Tomcat multipart 한도를 거치지 않는다).
+     * application.properties 의 server.tomcat.max-part-count=10, max-part-header-size=1KB.
+     */
+    private void multipartLimits(int httpPort, String token, LocalDate today) throws Exception {
+        Part data = new Part("data", null, "application/json",
+                "{\"name\":\"검증약\",\"startOfAd\":\"%s\",\"prescriptionDays\":7,\"perDay\":1,\"alarmType\":\"SOUND\"}"
+                        .formatted(today).getBytes(StandardCharsets.UTF_8));
+        // 파일 이름이 길어 image part 헤더가 Tomcat 기본 한도(512B)를 넘는다 → 우리 한도(1KB) 안이라 통과
+        String longFileName = "a".repeat(600) + ".png";
+        HttpResponse<String> created = sendMultipart(httpPort, "/medication-schedule", token,
+                List.of(data, new Part("image", longFileName, "image/png", PNG_1X1)));
+        expect2xx(created, "약 스케줄 + 사진 (multipart 2 파트, 긴 파일 이름)");
+        assertThat(json.readTree(created.body()).get("hasImage").asBoolean()).as("사진 저장").isTrue();
+
+        // part 가 10개를 넘으면 Tomcat 이 거절한다 → Spring 이 MaxUploadSizeExceededException 으로 바꿔 413 (500 아님)
+        List<Part> tooMany = new ArrayList<>(List.of(data));
+        for (int i = 0; i < 10; i++) {
+            tooMany.add(new Part("extra" + i, null, "text/plain", "x".getBytes(StandardCharsets.UTF_8)));
+        }
+        HttpResponse<String> rejected = sendMultipart(httpPort, "/medication-schedule", token, tooMany);
+        assertThat(rejected.statusCode()).as("part 11개 → %s", rejected.body()).isEqualTo(413);
+        assertThat(rejected.body()).contains("FILE_SIZE_EXCEEDED");
+    }
+
+    private record Part(String name, String fileName, String contentType, byte[] content) {
+    }
+
+    private HttpResponse<String> sendMultipart(int httpPort, String path, String token, List<Part> parts)
+            throws IOException, InterruptedException {
+        String boundary = "hamalog-verify-" + System.nanoTime();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for (Part part : parts) {
+            String disposition = "form-data; name=\"" + part.name() + "\""
+                    + (part.fileName() == null ? "" : "; filename=\"" + part.fileName() + "\"");
+            body.writeBytes(("--" + boundary + "\r\nContent-Disposition: " + disposition
+                    + "\r\nContent-Type: " + part.contentType() + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            body.writeBytes(part.content());
+            body.writeBytes("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        body.writeBytes(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + path))
+                .timeout(Duration.ofSeconds(20))
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> send(int httpPort, String method, String path, String body, String token)

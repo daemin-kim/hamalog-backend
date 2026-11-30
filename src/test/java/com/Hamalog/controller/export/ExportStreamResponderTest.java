@@ -60,7 +60,8 @@ class ExportStreamResponderTest {
         headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"x.json\"");
         ResponseEntity<StreamingResponseBody> entity = responder.respond(request, response, export, headers);
         assertThat(entity.getStatusCode().value()).isEqualTo(200);
-        assertThat(entity.getHeaders()).as("헤더는 이미 보냈다").isEmpty();
+        // Spring 7 의 HttpHeaders 는 Map 이 아니다
+        assertThat(entity.getHeaders().isEmpty()).as("헤더는 이미 보냈다").isTrue();
         return entity.getBody();
     }
 

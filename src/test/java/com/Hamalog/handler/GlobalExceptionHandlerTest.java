@@ -148,7 +148,7 @@ class GlobalExceptionHandlerTest {
         @DisplayName("없는 경로(NoResourceFoundException, 제거된 API 포함)는 500 이 아니라 404")
         void handleNoResourceFoundException() {
             // given
-            NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.POST, "notification/token");
+            NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.POST, "/notification/token", "notification/token");
 
             // when
             ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleNoHandlerFound(exception, request);

@@ -30,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,7 +74,8 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
 
     // ========== 공통 ==========
 
-    private ResultActions as(String token, MockHttpServletRequestBuilder request) throws Exception {
+    // multipart 빌더는 Spring 7 부터 MockHttpServletRequestBuilder 의 하위 타입이 아니다 (공통 부모를 받는다)
+    private ResultActions as(String token, AbstractMockHttpServletRequestBuilder<?> request) throws Exception {
         return mockMvc.perform(request.header("Authorization", token));
     }
 
@@ -81,7 +83,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
         return objectMapper.readTree(actions.andReturn().getResponse().getContentAsString());
     }
 
-    private JsonNode okJson(String token, MockHttpServletRequestBuilder request) throws Exception {
+    private JsonNode okJson(String token, AbstractMockHttpServletRequestBuilder<?> request) throws Exception {
         return json(as(token, request).andExpect(status().isOk()));
     }
 
@@ -89,7 +91,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
      * B 가 A 의 리소스 ID 로 부른 응답과 없는 ID 로 부른 응답이 같은 404 code·message 인지
      */
     private void assertNotFoundLikeMissing(
-            String code, LongFunction<MockHttpServletRequestBuilder> request, long ownersId) throws Exception {
+            String code, LongFunction<AbstractMockHttpServletRequestBuilder<?>> request, long ownersId) throws Exception {
         JsonNode others = json(as(tokenB, request.apply(ownersId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(code)));

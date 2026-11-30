@@ -44,13 +44,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.mock.http.MockHttpOutputMessage;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 /**
  * 골든 테스트: 스트리밍 내보내기가 예전(전부 메모리에 올리던) 구현과 바이트까지 같은 응답을 준다.
@@ -80,7 +81,8 @@ class ExportGoldenE2ETest extends RecordE2ESupport {
     @Autowired private MedicationDoseReader medicationDoseReader;
     @Autowired private DosePolicy dosePolicy;
     @Autowired private Clock clock;
-    @Autowired private MappingJackson2HttpMessageConverter jsonConverter;
+    /** 앱이 실제로 쓰는 HTTP 변환기 (Spring Boot 4 는 JSON 변환기를 빈으로 두지 않는다) */
+    @Autowired private RequestMappingHandlerAdapter handlerAdapter;
     @Autowired private PlatformTransactionManager transactionManager;
 
     private LegacyExportReference legacy;
@@ -218,12 +220,17 @@ class ExportGoldenE2ETest extends RecordE2ESupport {
     @DisplayName("GET /export/my-data = 예전 JSON 변환기 출력 (한 줄 JSON, 바이트 동일)")
     void compactJsonIsByteIdentical() throws Exception {
         MockHttpOutputMessage expected = new MockHttpOutputMessage();
-        jsonConverter.write(legacyData(), MediaType.APPLICATION_JSON, expected);
+        jsonConverter().write(legacyData(), MediaType.APPLICATION_JSON, expected);
 
         MockHttpServletResponse actual = export(get("/export/my-data"));
 
         assertThat(actual.getContentType()).isEqualTo(MediaType.APPLICATION_JSON_VALUE);
         assertSameBytes(actual.getContentAsByteArray(), expected.getBodyAsBytes());
+        // 운영(Jackson 2 UTF-8 생성기)과 같게 이모지(BMP 밖 문자)는 \\uD83D\\uDE00 처럼 이스케이프한다.
+        // 위 비교는 같은 버전의 Jackson 끼리라 Jackson 을 바꿔도 통과하므로 바이트 모양을 따로 고정한다
+        String compact = new String(actual.getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(compact).contains("비타민 D \\uD83D\\uDE00").contains("\\uD83D\\uDE42");
+        assertThat(compact.codePoints().filter(cp -> cp > 0xFFFF).count()).as("이스케이프하지 않은 이모지").isZero();
         assertThat(objectMapper.readTree(actual.getContentAsByteArray()).get("medicationRecords").size())
                 .isGreaterThan(500);
     }
@@ -240,6 +247,9 @@ class ExportGoldenE2ETest extends RecordE2ESupport {
         assertThat(actual.getHeader("Content-Disposition"))
                 .isEqualTo("attachment; filename=\"hamalog-all-records_" + TODAY + ".json\"");
         assertSameBytes(actual.getContentAsByteArray(), expected);
+        // 들여쓴 파일은 예전처럼 문자 기반 생성기 - 이모지를 그대로 쓴다
+        String pretty = new String(actual.getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(pretty).contains("비타민 D 😀").doesNotContain("\\uD83D");
     }
 
     @Test
@@ -265,6 +275,14 @@ class ExportGoldenE2ETest extends RecordE2ESupport {
         String fourMonths = exportCsv(TODAY.minusDays(120), TODAY);
         assertThat(fourMonths.lines().count()).as("여러 달치 회차").isGreaterThan(500);
         assertThat(fourMonths).contains("\"'=수면제, \"\"저녁\"\"\"");
+    }
+
+    @SuppressWarnings("unchecked")
+    private HttpMessageConverter<Object> jsonConverter() {
+        return (HttpMessageConverter<Object>) handlerAdapter.getMessageConverters().stream()
+                .filter(c -> c.canWrite(ExportDataResponse.class, MediaType.APPLICATION_JSON))
+                .findFirst()
+                .orElseThrow();
     }
 
     private ExportDataResponse legacyData() {

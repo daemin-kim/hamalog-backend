@@ -3,7 +3,7 @@ package com.Hamalog.config;
 import com.Hamalog.common.time.AppClock;
 import com.Hamalog.common.time.ShiftableClock;
 import java.time.Clock;
-import org.springframework.boot.autoconfigure.validation.ValidationConfigurationCustomizer;
+import org.springframework.boot.validation.autoconfigure.ValidationConfigurationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;

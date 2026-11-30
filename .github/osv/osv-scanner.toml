@@ -1,0 +1,270 @@
+# OSV-Scanner 허용 목록 — 받아들인 High/Critical 취약점 (.github/workflows/ci.yml 의 dependency-scan 이 읽는다)
+#
+# 규칙: 항목마다 이유(reason)와 기한(effectiveUntil)을 둔다. 기한이 지나면 다시 CI 를 막는다.
+# 아래는 2026-11-30 보안 점검 시점에 Spring Boot 3.4.5 가 관리하는 버전들의 알려진 취약점이다.
+# Spring Boot 업그레이드는 별도 작업으로 하기로 했고(그 작업에서 이 목록을 비운다), 그 전까지 새로 나오는 High/Critical 만 CI 를 막는다.
+
+[[IgnoredVulns]]
+id = "GHSA-7hhh-6rmp-j9qf"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-core:2.18.3 CVE-2026-89425 (CVSS 7.5) jackson-core: UTF8DataInputJsonParser._reportInvalidToken() missing maxErrorTokenLength limit -> unbounded StringBuilder growth (DoS)"
+
+[[IgnoredVulns]]
+id = "GHSA-p6pp-m3f8-5c89"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-core:2.18.3 CVE-2026-89407 (CVSS 7.5) jackson-core: ReDoS: quadratic backtracking in NumberInput.PATTERN_FLOAT via looksLikeValidNumber()"
+
+[[IgnoredVulns]]
+id = "GHSA-r7wm-3cxj-wff9"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-core:2.18.3 CVE-2026-68494 (CVSS 8.7) jackson-core: Async parser maxNumberLength bypass via chunked digit accumulation (incomplete fix for GHSA-72hv-8253-57qq)"
+
+[[IgnoredVulns]]
+id = "GHSA-cxp5-3px4-pw24"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-databind:2.18.3 CVE-2026-91777 (CVSS 7.5) jackson-databind quadratic forward-reference completion"
+
+[[IgnoredVulns]]
+id = "GHSA-j3rv-43j4-c7qm"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-databind:2.18.3 CVE-2026-54512 (CVSS 8.1) jackson-databind has a PolymorphicTypeValidator bypass via generic type parameters that allows arbitrary class instantiation"
+
+[[IgnoredVulns]]
+id = "GHSA-q4xh-88c3-wmh7"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-databind:2.18.3 CVE-2026-68497 (CVSS 7.5) jackson-databind: Duration XMLGregorianCalendar Unbounded Number Parse DoS"
+
+[[IgnoredVulns]]
+id = "GHSA-rmj7-2vxq-3g9f"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-databind:2.18.3 CVE-2026-54513 (CVSS 8.1) jackson-databind has an array subtype allowlist bypass in BasicPolymorphicTypeValidator (allowIfSubTypeIsArray)"
+
+[[IgnoredVulns]]
+id = "GHSA-wv8q-qhhj-9h54"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Jackson 2.18.3 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — com.fasterxml.jackson.core:jackson-databind:2.18.3 CVE-2026-91776 (CVSS 7.5) jackson-databind retains every unknown raw type ID"
+
+[[IgnoredVulns]]
+id = "GHSA-g3pr-3p32-fp23"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Micrometer 1.14.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.micrometer:micrometer-core:1.14.6 CVE-2026-40984 (CVSS 7.5) Micrometer HTTP server instrumentations DoS"
+
+[[IgnoredVulns]]
+id = "GHSA-558v-64gr-wgg4"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Netty 4.1.119 (Lettuce Redis 클라이언트 전이 의존성, 서버 소켓·TLS·압축 해제 미사용) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.netty:netty-codec:4.1.119.Final CVE-2026-59901 (CVSS 8.7) Netty: [Bzip2Decoder] Infinite Loop in RLE State Machine Leads to Event-Loop Thread Hang"
+
+[[IgnoredVulns]]
+id = "GHSA-mj4r-2hfc-f8p6"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Netty 4.1.119 (Lettuce Redis 클라이언트 전이 의존성, 서버 소켓·TLS·압축 해제 미사용) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.netty:netty-codec:4.1.119.Final CVE-2026-42583 (CVSS 7.5) Netty Lz4FrameDecoder is vulnerable to resource exhaustion"
+
+[[IgnoredVulns]]
+id = "GHSA-3qp7-7mw8-wx86"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Netty 4.1.119 (Lettuce Redis 클라이언트 전이 의존성, 서버 소켓·TLS·압축 해제 미사용) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.netty:netty-handler:4.1.119.Final CVE-2026-44249 (CVSS 8.1) Netty has an IPv6 Subnet Filter Bypass via Incorrect Comparator Masking"
+
+[[IgnoredVulns]]
+id = "GHSA-c4c3-7fpv-j4q5"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Netty 4.1.119 (Lettuce Redis 클라이언트 전이 의존성, 서버 소켓·TLS·압축 해제 미사용) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.netty:netty-handler:4.1.119.Final CVE-2026-75595 (CVSS 9.1) Netty: SNI Routing Bypass via Fragmented TLS ClientHello Causing Fallback to Default SslContext"
+
+[[IgnoredVulns]]
+id = "GHSA-c653-97m9-rcg9"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Netty 4.1.119 (Lettuce Redis 클라이언트 전이 의존성, 서버 소켓·TLS·압축 해제 미사용) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.netty:netty-handler:4.1.119.Final CVE-2026-50010 (CVSS 7.5) Netty: Wrapping plain trust manager silently disables hostname verification"
+
+[[IgnoredVulns]]
+id = "GHSA-x4gw-5cx5-pgmh"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Netty 4.1.119 (Lettuce Redis 클라이언트 전이 의존성, 서버 소켓·TLS·압축 해제 미사용) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — io.netty:netty-handler:4.1.119.Final CVE-2026-45416 (CVSS 7.5) Netty: SNI handler pre-allocates up to 16 MiB from nine attacker bytes"
+
+[[IgnoredVulns]]
+id = "GHSA-hf6x-8p5f-cgmf"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "HttpCore 5.3.4 (카카오·Apple API 호출용 클라이언트, 서버로 쓰지 않음) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.apache.httpcomponents.core5:httpcore5:5.3.4 CVE-2026-54399 (CVSS 7.5) Apache HttpComponents Core HTTP/1 header parsing can cause memory-exhaustion denial of service"
+
+[[IgnoredVulns]]
+id = "GHSA-v3jc-474w-2wm6"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "HttpCore 5.3.4 (카카오·Apple API 호출용 클라이언트, 서버로 쓰지 않음) = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.apache.httpcomponents.core5:httpcore5-h2:5.3.4 CVE-2026-54428 (CVSS 7.5) Apache HttpComponents Core: HPackDecoder Unlimited Header List Size Before SETTINGS ACK"
+
+[[IgnoredVulns]]
+id = "GHSA-25xr-qj8w-c4vf"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-53506 (CVSS 7.5) Apache Tomcat Coyote vulnerable to Denial of Service via excessive HTTP/2 streams"
+
+[[IgnoredVulns]]
+id = "GHSA-563x-q5rq-57qp"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-24880 (CVSS 7.5) Apache Tomcat has an HTTP Request/Response Smuggling vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-5m62-pw8w-7w9f"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-43515 (CVSS 9.1) Apache Tomcat - Security constraints not correctly applied"
+
+[[IgnoredVulns]]
+id = "GHSA-5mp6-jrq3-r938"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-43513 (CVSS 7.5) Apache Tomcat: LockOutRealm treats user names as case-sensitive"
+
+[[IgnoredVulns]]
+id = "GHSA-9xv2-5v5q-p794"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-65905 (CVSS 9.8) Apache Tomcat's DIGEST authenticator has an Authentication Bypass by Capture-replay vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-fpj8-gq4v-p354"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-66614 (CVSS 9.1) Apache Tomcat - Client certificate verification bypass"
+
+[[IgnoredVulns]]
+id = "GHSA-fv25-8xcx-gqjc"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-42498 (CVSS 7.3) Apache Tomcat - WebSocket authentication header exposure"
+
+[[IgnoredVulns]]
+id = "GHSA-gcx9-497g-6cp6"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-65182 (CVSS 9.1) Apache Tomcat has an Improper Access Control, Incorrect Authorization vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-gqp3-2cvr-x8m3"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-48989 (CVSS 7.5) Apache Tomcat Improper Resource Shutdown or Release vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-gx5v-xp9w-j4cg"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-41284 (CVSS 7.5) Apache Tomcat: Unbounded read in WebDAV LOCK and  PROPFIND handling"
+
+[[IgnoredVulns]]
+id = "GHSA-h3gc-qfqq-6h8f"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-48988 (CVSS 8.7) Apache Tomcat - DoS in multipart upload"
+
+[[IgnoredVulns]]
+id = "GHSA-h3x4-894j-xpx5"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-68525 (CVSS 9.1) Apache Tomcat's FORM authentication process has an Incorrect Authorization vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-h6fc-48rj-7qqh"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-43512 (CVSS 9.8) Apache Tomcat - Digest authenticator will authenticate any unknown user"
+
+[[IgnoredVulns]]
+id = "GHSA-h792-v28v-ppgr"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-53404 (CVSS 7.3) Apache Tomcat's rewrite valve has an Always-Incorrect Control Flow Implementation vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-mgp5-rv84-w37q"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-24734 (CVSS 7.5) Apache Tomcat has an Improper Input Validation vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-mqg3-r7h5-24x4"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-55276 (CVSS 9.1) Apache Tomcat has an Always-Incorrect Control Flow Implementation vulnerability"
+
+[[IgnoredVulns]]
+id = "GHSA-r29c-68gh-xp6x"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-41293 (CVSS 9.8) Apache Tomcat - HTTP/2 request headers not validated"
+
+[[IgnoredVulns]]
+id = "GHSA-rv64-5gf8-9qq8"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-34483 (CVSS 7.5) Apache Tomcat has an Improper Encoding or Escaping of Output vulnerability in the JsonAccessLogValve"
+
+[[IgnoredVulns]]
+id = "GHSA-vfww-5hm6-hx2j"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-55754 (CVSS 9.6) Apache Tomcat Vulnerable to Improper Neutralization of Escape, Meta, or Control Sequences"
+
+[[IgnoredVulns]]
+id = "GHSA-wmwf-9ccg-fff5"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-55752 (CVSS 7.7) Apache Tomcat Vulnerable to Relative Path Traversal"
+
+[[IgnoredVulns]]
+id = "GHSA-wr62-c79q-cv37"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2025-52520 (CVSS 7.5) Apache Tomcat Catalina is vulnerable to DoS attack through bypassing of size limits"
+
+[[IgnoredVulns]]
+id = "GHSA-x4m4-345f-5h5g"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Tomcat 10.1.40 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업)에서 함께 올린다 — org.apache.tomcat.embed:tomcat-embed-core:10.1.40 CVE-2026-34487 (CVSS 7.5) Apache Tomcat vulnerable to Insertion of Sensitive Information into Log File"
+
+[[IgnoredVulns]]
+id = "GHSA-wwpq-f5c3-7hvx"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Boot 3.4.5. 업그레이드는 별도 작업 — org.springframework.boot:spring-boot:3.4.5 CVE-2026-40973 (CVSS 7.0) Spring Boot accepts predictable temp directory without ownership verification"
+
+[[IgnoredVulns]]
+id = "GHSA-8hfc-fq58-r658"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Boot 3.4.5. 업그레이드는 별도 작업 — org.springframework.boot:spring-boot-starter-actuator:3.4.5 CVE-2026-22731 (CVSS 8.2) Spring Boot has an Authentication Bypass under Actuator Health groups paths"
+
+[[IgnoredVulns]]
+id = "GHSA-mgvc-8q2h-5pgc"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Boot 3.4.5. 업그레이드는 별도 작업 — org.springframework.boot:spring-boot-starter-actuator:3.4.5 CVE-2026-22733 (CVSS 8.2) Spring Boot has an Authentication Bypass under Actuator CloudFoundry endpoints"
+
+[[IgnoredVulns]]
+id = "GHSA-88fw-v6x4-3f58"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Data 2024.1.5 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework.data:spring-data-commons:3.4.5 CVE-2026-41695 (CVSS 7.5) Spring Data: Unbounded property-path cache keyed by externally-supplied path string"
+
+[[IgnoredVulns]]
+id = "GHSA-9fw2-h3hf-293r"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Data 2024.1.5 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework.data:spring-data-commons:3.4.5 CVE-2026-41716 (CVSS 7.5) Spring Data Commons: Heap exhaustion from unbounded property-lookup cache retaining crafted string keys"
+
+[[IgnoredVulns]]
+id = "GHSA-8v5q-rhf3-jphm"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Security 6.4.5 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework.security:spring-security-core:6.4.5 CVE-2025-41248 (CVSS 7.5) Spring Security annotation detection mechanism has authorization bypass"
+
+[[IgnoredVulns]]
+id = "GHSA-9pp5-9c7g-4r83"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Security 6.4.5 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework.security:spring-security-core:6.4.5 CVE-2025-41232 (CVSS 9.1) Spring Security authorization bypass for method security annotations on private methods"
+
+[[IgnoredVulns]]
+id = "GHSA-mf92-479x-3373"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Security 6.4.5 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework.security:spring-security-web:6.4.5 CVE-2026-22732 (CVSS 9.1) Spring Security HTTP Headers Are not Written Under Some Conditions"
+
+[[IgnoredVulns]]
+id = "GHSA-jmp9-x22r-554x"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Framework 6.2.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework:spring-core:6.2.6 CVE-2025-41249 (CVSS 7.5) Spring Framework annotation detection mechanism may result in improper authorization"
+
+[[IgnoredVulns]]
+id = "GHSA-r5w3-xv2f-j59q"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Framework 6.2.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework:spring-expression:6.2.6 CVE-2026-41850 (CVSS 7.5) Spring Framework Algorithmic Denial of Service via SpEL Expressions"
+
+[[IgnoredVulns]]
+id = "GHSA-3chg-m5w7-qfv5"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Framework 6.2.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework:spring-webmvc:6.2.6 CVE-2026-41845 (CVSS 7.1) Spring Framework Cross-site Scripting via JavaScriptUtils"
+
+[[IgnoredVulns]]
+id = "GHSA-j9f9-w8pj-32f8"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Framework 6.2.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework:spring-webmvc:6.2.6 CVE-2026-47890 (CVSS 9.8) Spring Framework Server Sent Event stream corruption while rendering fragments"
+
+[[IgnoredVulns]]
+id = "GHSA-pc63-qcmh-9cmg"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Framework 6.2.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework:spring-webmvc:6.2.6 CVE-2026-47884 (CVSS 9.8) Spring Framework Improper Path Limitation in XsltView"
+
+[[IgnoredVulns]]
+id = "GHSA-x23c-287f-qqv5"
+effectiveUntil = 2026-12-31T23:59:59Z
+reason = "Spring Framework 6.2.6 = Spring Boot 3.4.5 관리 버전. Spring Boot 업그레이드(별도 작업) — org.springframework:spring-webmvc:6.2.6 CVE-2026-41842 (CVSS 7.5) Spring Framework Denial of Service via Versioned Resources in Spring MVC and WebFlux"

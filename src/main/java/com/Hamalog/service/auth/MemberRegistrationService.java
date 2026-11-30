@@ -42,7 +42,9 @@ public class MemberRegistrationService {
         validateMemberRegistration(request);
 
         Member member = createMemberFromRequest(request);
+        // IDENTITY 키라 save 가 바로 INSERT 한다 → 아래 조회가 방금 넣은 행을 본다
         memberRepository.save(member);
+        rejectIfDbEquivalentToSocialLoginId(member);
         memberConsentService.recordConsent(member, request.agreements());
 
         log.info("[REGISTRATION] New member registered - loginId: {}",
@@ -80,6 +82,31 @@ public class MemberRegistrationService {
     private void rejectReservedLoginId(String loginId) {
         if (LoginIds.isReservedSocialLoginId(loginId)) {
             log.warn("[SECURITY] 소셜 로그인 내부 도메인으로 가입·확인 시도 거절");
+            throw new CustomException(ErrorCode.RESERVED_EMAIL_DOMAIN);
+        }
+    }
+
+    /**
+     * 예약 도메인 이중 확인 (DB 기준): 방금 넣은 행을 같은 로컬 부분의 소셜 내부 ID({@code <로컬>@oauth2.internal})로
+     * 찾을 수 있으면 DB 콜레이션이 둘을 같다고 보는 것이다 → 거절하고 가입 트랜잭션을 롤백한다.
+     * 문자열 검사({@link LoginIds#isReservedSocialLoginId})는 자바 정규형이라 MySQL {@code utf8mb4_unicode_ci} 의 규칙
+     * (결합 라틴 글자 U+0363~036F 가 a·e·i·o·u… 와 같음 등)을 다 따라가지 못한다. 그런 ID 로 먼저 가입해 두면 그 카카오·Apple
+     * 사용자의 첫 로그인이 409 로 막혔다 (2026-11 보안 점검, {@code kakao_<id>@oauth2.ͥnternal}). 요청 형식이 ASCII 만 받아
+     * 지금은 오지 않는 경우지만, 형식 검사를 거치지 않는 호출도 같은 결과가 되도록 DB 로 한 번 더 본다.
+     */
+    private void rejectIfDbEquivalentToSocialLoginId(Member saved) {
+        String loginId = saved.getLoginId();
+        int at = loginId.lastIndexOf('@');
+        if (at <= 0) {
+            return;
+        }
+        // 같은 로컬 부분의 실제 소셜 회원(예: kakao_1@oauth2.internal 과 kakao_1@example.com)과 헷갈리지 않게 방금 넣은 행인지 본다
+        String socialForm = loginId.substring(0, at + 1) + LoginIds.SOCIAL_INTERNAL_DOMAIN;
+        boolean sameRow = memberRepository.findMemberIdByLoginId(socialForm)
+                .filter(id -> id.equals(saved.getMemberId()))
+                .isPresent();
+        if (sameRow) {
+            log.warn("[SECURITY] 소셜 로그인 내부 ID 와 DB 에서 같은 로그인 ID 로 가입 시도 거절");
             throw new CustomException(ErrorCode.RESERVED_EMAIL_DOMAIN);
         }
     }

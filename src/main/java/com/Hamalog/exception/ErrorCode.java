@@ -102,6 +102,9 @@ public enum ErrorCode {
     ACCOUNT_DELETION_SCHEDULED(HttpStatus.FORBIDDEN, "ACCOUNT_DELETION_SCHEDULED", "탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요."),
     RESTORE_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "RESTORE_TOKEN_INVALID", "탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요."),
     LOGIN_TEMPORARILY_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "LOGIN_TEMPORARILY_LOCKED", "로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요."),
+    /** 비밀번호 변경에서 현재 비밀번호를 15분 안에 5번 틀림 — 잠그는 응답과 함께 그 요청의 세션도 끝난다 (MemberProfileService) */
+    PASSWORD_CHANGE_TEMPORARILY_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "PASSWORD_CHANGE_TEMPORARILY_LOCKED",
+            "현재 비밀번호를 너무 많이 틀렸어요. 잠시 후 다시 로그인해 주세요."),
     INVALID_REQUEST_PATH(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PATH", "요청 경로가 올바르지 않습니다."),
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요."),
     // ===== (계정 보호 끝) =====

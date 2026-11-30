@@ -16,6 +16,7 @@ import com.Hamalog.service.auth.LoginSessionService.IssuedSession;
 import com.Hamalog.service.auth.LoginSessionService.RotatedSession;
 import com.Hamalog.service.common.TransactionRunner;
 import com.Hamalog.service.security.LoginAttemptService;
+import com.Hamalog.service.security.LoginAttemptService.AttemptKey;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,9 +65,10 @@ public class AuthenticationService {
     /**
      * 사용자 인증 후 JWT 토큰을 생성합니다. 비밀번호가 틀리면 로그인 실패 기록을 남깁니다.
      *
-     * <p>로그인 ID 별로 시도를 센다 ({@link LoginAttemptService}, 기본 15분 10회 → 15분 잠금). 비밀번호를 확인하기 전에
+     * <p>계정별로 시도를 센다 ({@link LoginAttemptService}, 기본 15분 10회 → 15분 잠금). 키는 DB 가 로그인 ID 로 찾은
+     * 회원 ID 이고, 없는 이메일은 로그인 ID 정규형의 해시다 (같은 응답·같은 한도). 비밀번호를 확인하기 전에
      * 시도 1회를 원자적으로 예약하므로 동시 요청으로 한도를 넘겨 추측할 수 없다. 잠긴 동안은 비밀번호를 확인하지 않고
-     * 429 LOGIN_TEMPORARILY_LOCKED. 없는 이메일도 같은 방식으로 센다.
+     * 429 LOGIN_TEMPORARILY_LOCKED.
      *
      * <p>트랜잭션 없이 돈다 (어노테이션 없음, 클래스 기본값도 없음). 회원 조회는 짧게 끝나 커넥션을 바로 돌려주고
      * (비밀번호 해시 비교 동안 커넥션을 쥐지 않음), 비밀번호가 틀리면 실패 기록이 자기 트랜잭션으로 바로 커밋된다 —
@@ -82,7 +84,8 @@ public class AuthenticationService {
      * @throws com.Hamalog.exception.DetailedCustomException 429 LOGIN_TEMPORARILY_LOCKED (details.retryAfterMinutes)
      */
     public LoginResponse authenticateAndGenerateToken(String loginId, String password) {
-        long attempt = loginAttemptService.reserveAttempt(loginId);
+        AttemptKey attemptKey = loginAttemptKey(loginId);
+        long attempt = loginAttemptService.reserveAttempt(attemptKey);
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
@@ -92,17 +95,17 @@ public class AuthenticationService {
             // 로그인 트랜잭션이 없으니 실패 기록만 짧게 커밋된다 (커넥션 하나). 없는 이메일은 기록하지 않는다.
             // (요청 밖에서 바깥 트랜잭션 안에 부르면 거기에 참여한다)
             loginHistoryService.recordLoginFailure(loginId, securityContextUtils.currentLoginClient(), "BAD_CREDENTIALS");
-            loginAttemptService.recordFailure(loginId, attempt);
+            loginAttemptService.recordFailure(attemptKey, attempt);
             throw e;
         } catch (DisabledException e) {
             // 비밀번호 확인 뒤에만 계정 상태를 본다 (SecurityConfig). 비활성 = 탈퇴 유예 중
-            loginAttemptService.recordSuccess(loginId);
+            loginAttemptService.recordSuccess(attemptKey);
             Member member = memberRepository.findByLoginId(loginId)
                     .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
             throw deletionScheduled(member);
         }
 
-        loginAttemptService.recordSuccess(loginId);
+        loginAttemptService.recordSuccess(attemptKey);
         // 세션·refresh token 저장은 한 쓰기 트랜잭션으로. JWT subject 는 인증된 주체 이름(= 저장된 loginId)을 쓴다
         String subject = authentication.getName();
         return transactionRunner.write(() -> {
@@ -110,6 +113,16 @@ public class AuthenticationService {
                 .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
             return issueLoginTokens(member, subject);
         });
+    }
+
+    /**
+     * 로그인 시도 횟수 키: DB 가 이 로그인 ID 로 찾은 회원이면 회원 ID, 없으면 로그인 ID 정규형의 해시.
+     * 회원 ID 로 세므로 DB 콜레이션이 같다고 보는 변형 ID 로 새 횟수를 받지 못한다. 두 경우의 응답·한도는 같다.
+     */
+    private AttemptKey loginAttemptKey(String loginId) {
+        return memberRepository.findMemberIdByLoginId(loginId)
+                .map(AttemptKey::loginForMember)
+                .orElseGet(() -> AttemptKey.loginForUnknownId(loginId));
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.Hamalog.dto.auth.request;
 
+import com.Hamalog.security.LoginIds;
 import com.Hamalog.validation.MaxGraphemes;
 import com.Hamalog.validation.ValidNickname;
 import com.Hamalog.validation.ValidPassword;
@@ -8,10 +9,17 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
 
+/**
+ * 회원가입 요청. loginId 는 앞뒤 공백을 지우고 소문자로 바꿔 저장한다 (ASCII 이메일만, {@link LoginIds#PATTERN}).
+ */
 @Schema(description = "회원가입 요청 데이터")
 public record SignupRequest(
-        @Schema(description = "로그인 ID (이메일 형식)", example = "user@example.com", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotBlank @Email(message = "{member.loginId.email}") String loginId,
+        @Schema(description = "로그인 ID (영문 이메일, 100자 이하, 소문자로 저장, 한글 도메인은 punycode)", example = "user@example.com",
+                requiredMode = Schema.RequiredMode.REQUIRED, maxLength = LoginIds.MAX_LENGTH)
+        @NotBlank @Email(message = "{member.loginId.email}")
+        @Size(max = LoginIds.MAX_LENGTH, message = "{auth.loginId.size}")
+        @Pattern(regexp = LoginIds.PATTERN, message = "{auth.loginId.format}")
+        String loginId,
         
         @Schema(description = "비밀번호 (영문·숫자·특수문자 각 1자 이상, 8~20자)", example = "Hamalog123!", requiredMode = Schema.RequiredMode.REQUIRED, format = "password")
         @NotBlank @ValidPassword String password,
@@ -34,4 +42,9 @@ public record SignupRequest(
         @NotNull(message = "{terms.agreements.notNull}")
         @Valid
         TermsAgreementRequest agreements
-) {}
+) {
+
+    public SignupRequest {
+        loginId = LoginIds.normalize(loginId);
+    }
+}

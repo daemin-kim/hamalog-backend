@@ -22,6 +22,7 @@ import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.jwt.TokenBlacklistService;
 import com.Hamalog.service.common.TestTransactions;
 import com.Hamalog.service.common.TransactionRunner;
+import com.Hamalog.service.security.LoginAttemptService.AttemptKey;
 import com.Hamalog.service.security.RefreshTokenService.IssuedRefreshToken;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -164,11 +165,14 @@ class AuthenticationServiceTest {
     @DisplayName("계정별 로그인 실패 잠금")
     class LoginLockoutTest {
 
+        /** 가입되지 않은 로그인 ID 의 시도 키 */
+        private final AttemptKey unknownKey = AttemptKey.loginForUnknownId("test@example.com");
+
         @Test
         @DisplayName("잠긴 로그인 ID 는 비밀번호를 확인하지 않고 429")
         void lockedLoginIdSkipsPasswordCheck() {
             org.mockito.Mockito.doThrow(new com.Hamalog.exception.DetailedCustomException(ErrorCode.LOGIN_TEMPORARILY_LOCKED))
-                    .when(loginAttemptService).reserveAttempt("test@example.com");
+                    .when(loginAttemptService).reserveAttempt(unknownKey);
 
             assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "pw"))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.LOGIN_TEMPORARILY_LOCKED);
@@ -178,17 +182,32 @@ class AuthenticationServiceTest {
         @Test
         @DisplayName("비밀번호 확인 전에 시도를 예약하고, 틀리면 그 시도 번호로 실패를 기록한다")
         void countsFailuresAndResetsOnSuccess() {
-            given(loginAttemptService.reserveAttempt("test@example.com")).willReturn(7L);
+            given(loginAttemptService.reserveAttempt(unknownKey)).willReturn(7L);
             given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                     .willThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
 
             assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "wrong"))
                     .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
             org.mockito.InOrder order = inOrder(loginAttemptService, authenticationManager);
-            order.verify(loginAttemptService).reserveAttempt("test@example.com");
+            order.verify(loginAttemptService).reserveAttempt(unknownKey);
             order.verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
-            order.verify(loginAttemptService).recordFailure("test@example.com", 7L);
+            order.verify(loginAttemptService).recordFailure(unknownKey, 7L);
             verify(loginAttemptService, never()).recordSuccess(any());
+        }
+
+        @Test
+        @DisplayName("DB 가 로그인 ID 로 회원을 찾으면 회원 ID 키로 센다 (콜레이션이 같다고 보는 변형 ID 도 같은 횟수)")
+        void existingMemberIsCountedByMemberId() {
+            AttemptKey memberKey = AttemptKey.loginForMember(1L);
+            given(memberRepository.findMemberIdByLoginId("test@example.com")).willReturn(Optional.of(1L));
+            given(loginAttemptService.reserveAttempt(memberKey)).willReturn(3L);
+            given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                    .willThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
+
+            assertThatThrownBy(() -> authenticationService.authenticateAndGenerateToken("test@example.com", "wrong"))
+                    .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+            verify(loginAttemptService).recordFailure(memberKey, 3L);
+            verify(loginAttemptService, never()).reserveAttempt(unknownKey);
         }
     }
 

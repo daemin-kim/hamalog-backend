@@ -54,9 +54,9 @@ class LoginRequestTest {
         // when
         Set<ConstraintViolation<LoginRequest>> violations = validator.validate(loginRequest);
 
-        // then
-        assertThat(violations).hasSize(1);
-        assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("loginId");
+        // then (공백만이면 정규화 뒤 빈 문자열 → 필수·형식 위반이 함께 나올 수 있다)
+        assertThat(violations).isNotEmpty();
+        assertThat(violations).extracting(v -> v.getPropertyPath().toString()).containsOnly("loginId");
     }
 
     @ParameterizedTest
@@ -81,7 +81,7 @@ class LoginRequestTest {
     @DisplayName("Should fail validation when loginId exceeds maximum length")
     void validation_WithTooLongLoginId_ShouldFailValidation() {
         // given
-        String tooLongLoginId = "a".repeat(101); // 101 characters
+        String tooLongLoginId = "a".repeat(89) + "@example.com"; // 101 characters
         LoginRequest loginRequest = new LoginRequest(tooLongLoginId, "validpassword");
 
         // when
@@ -129,7 +129,7 @@ class LoginRequestTest {
         LoginRequest minPasswordRequest = new LoginRequest("user@example.com", "123456");
         
         // given - maximum valid loginId length (100 characters)
-        String maxLoginId = "a".repeat(100);
+        String maxLoginId = "a".repeat(88) + "@example.com";
         LoginRequest maxLoginIdRequest = new LoginRequest(maxLoginId, "validpassword");
         
         // given - maximum valid password length (100 characters)
@@ -151,11 +151,11 @@ class LoginRequestTest {
         // when
         Set<ConstraintViolation<LoginRequest>> violations = validator.validate(invalidRequest);
 
-        // then
-        assertThat(violations).hasSize(2);
+        // then (빈 loginId 는 필수·형식 위반 둘 다)
         assertThat(violations).extracting(ConstraintViolation::getPropertyPath)
                 .extracting(Object::toString)
-                .containsExactlyInAnyOrder("loginId", "password");
+                .containsOnly("loginId", "password")
+                .contains("loginId", "password");
     }
 
     @Test
@@ -204,17 +204,25 @@ class LoginRequestTest {
     }
 
     @Test
-    @DisplayName("Should handle Unicode characters correctly")
+    @DisplayName("ASCII 가 아닌 로그인 ID(한글 로컬 부분·한글 도메인)는 형식 위반 — 한글 도메인은 punycode 로 (비밀번호는 그대로 받는다)")
     void validation_WithUnicodeCharacters_ShouldHandleCorrectly() {
         // given
-        LoginRequest loginRequest = new LoginRequest("사용자@예시.com", "한글비밀번호123");
-
-        // when
-        Set<ConstraintViolation<LoginRequest>> violations = validator.validate(loginRequest);
+        LoginRequest unicode = new LoginRequest("사용자@예시.com", "한글비밀번호123");
+        LoginRequest punycode = new LoginRequest("user@xn--9n2bp8q.com", "한글비밀번호123");
 
         // then
-        assertThat(violations).isEmpty();
-        assertThat(loginRequest.loginId()).isEqualTo("사용자@예시.com");
-        assertThat(loginRequest.password()).isEqualTo("한글비밀번호123");
+        assertThat(validator.validate(unicode)).extracting(v -> v.getPropertyPath().toString())
+                .containsExactly("loginId");
+        assertThat(validator.validate(punycode)).isEmpty();
+        assertThat(punycode.password()).isEqualTo("한글비밀번호123");
+    }
+
+    @Test
+    @DisplayName("로그인 ID 는 앞뒤 공백을 지우고 소문자로 바꿔 보관한다")
+    void loginIdIsNormalized() {
+        LoginRequest request = new LoginRequest("  User+Test@Example-Domain.COM ", "password123");
+
+        assertThat(request.loginId()).isEqualTo("user+test@example-domain.com");
+        assertThat(validator.validate(request)).isEmpty();
     }
 }

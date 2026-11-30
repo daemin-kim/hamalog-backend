@@ -461,7 +461,7 @@ class MoodDiaryServiceTest {
                 .isInstanceOf(MoodDiaryNotFoundException.class);
     }
 
-    // 소유권 검증 테스트는 ResourceOwnershipValidatorTest로 이동됨
+    // 소유권: 조회·수정·삭제 모두 findByIdAndMemberId 회원 범위 조회 (다른 회원의 일기 = 없는 일기, CrossMemberAccessE2ETest)
 
     private MoodDiary buildTemplateDiary(Long id, LocalDate diaryDate) {
         return MoodDiary.builder()

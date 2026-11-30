@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,8 +26,14 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * CSRF 토큰 관리 컨트롤러
  * SPA 클라이언트가 CSRF 토큰을 요청할 수 있는 엔드포인트 제공
+ *
+ * <p>{@code hamalog.security.csrf-endpoints.enabled=false} 면 빈이 없어 두 경로 모두 404 다 (운영 prod 프로필 기본값).
+ * 앱은 Bearer 토큰만 써서 CSRF 대상이 아니고(EXPO_PUBLIC_CSRF_ENABLED 기본 false) 이 경로를 부르지 않는다.
+ * 그런데 /auth/csrf-status 는 로그인 ID 를 돌려주고 /auth/csrf-token 은 부를 때마다 Redis 에 쓴다 (2026-11 보안 점검).
+ * 쿠키로 인증하는 웹 OAuth2 흐름을 다시 쓰게 되면 켠다.
  */
 @Tag(name = "CSRF API", description = "CSRF 토큰 관리 API")
+@ConditionalOnProperty(name = "hamalog.security.csrf-endpoints.enabled", havingValue = "true", matchIfMissing = true)
 @RestController
 @RequestMapping(ApiVersion.AUTH)
 @RequiredArgsConstructor

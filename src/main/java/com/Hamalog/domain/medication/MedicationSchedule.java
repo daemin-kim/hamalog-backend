@@ -339,7 +339,8 @@ public class MedicationSchedule {
      *       같은 시각을 다시 복용한 날부터 새로 만든다 - 시각 수정과 같은 방식이라 지난 회차·기록·순번(D22)은 그대로고,
      *       새 시각의 오늘 회차 중 다시 복용하기 전 시각은 등록 전 회차(D44, 기록 가능·놓침 아님)다.
      *       쉬는 동안 지운 시각도 끝낸 시각까지로 줄인다 (그 사이 회차가 되살아나지 않게)</li>
-     *   <li>다시 복용한 날 이후부터 적용되는 시각(쉬는 동안 새로 넣은 시각)은 그대로 둔다</li>
+     *   <li>쉬는 동안 오늘부터로 새로 넣은 시각도 같은 방식으로 바꾼다 - 오늘 다시 복용하기 전 회차가 놓침이 되지 않게
+     *       (새 시각의 생긴 시각 = 다시 복용한 시각). 내일 이후부터 적용되는 시각은 그대로 둔다</li>
      * </ul>
      *
      * @param now                  다시 복용한 시각
@@ -361,8 +362,8 @@ public class MedicationSchedule {
         List<MedicationTime> resumed = new ArrayList<>();
         for (MedicationTime time : List.copyOf(this.medicationTimes)) {
             boolean live = !time.isDeleted();
-            boolean startsFromToday = time.getEffectiveFrom() != null && !time.getEffectiveFrom().isBefore(today);
-            if ((live && startsFromToday) || (!live && !time.getDeletedAt().isAfter(finished))) {
+            boolean startsAfterToday = time.getEffectiveFrom() != null && time.getEffectiveFrom().isAfter(today);
+            if ((live && startsAfterToday) || (!live && !time.getDeletedAt().isAfter(finished))) {
                 continue;
             }
             // 끝낸 날 회차: 끝내기 전 예정이면 남고, 끝낸 뒤 예정이면 기록이 있을 때만 남는다
@@ -371,9 +372,7 @@ public class MedicationSchedule {
                     && recordedOnFinishDay.test(time);
             time.endNoLaterThan(keepsLateDose ? endOfFinishDay : finished);
             if (live) {
-                LocalDate effectiveFrom = time.getEffectiveFrom() != null && time.getEffectiveFrom().isAfter(today)
-                        ? time.getEffectiveFrom() : today;
-                MedicationTime copy = new MedicationTime(this, time.getTakeTime(), effectiveFrom, now);
+                MedicationTime copy = new MedicationTime(this, time.getTakeTime(), today, now);
                 this.medicationTimes.add(copy);
                 resumed.add(copy);
             }

@@ -330,6 +330,70 @@ class MySqlMigrationVerificationTest {
                 .isEqualTo(6);
     }
 
+    @Test
+    @Order(7)
+    @DisplayName("V36: 스케줄을 만든 날 추가한 시각만 effective_from NULL (그날 시각 수정이 섞이면 그대로), 멱등 키는 대소문자 구분")
+    void initialTimesFromStartAndCaseSensitiveKeys() throws Exception {
+        String db = database + "_v36";
+        recreateDatabase(db);
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .target("35").load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        jdbc.update("INSERT INTO member (login_id, password, nickname) VALUES ('v36@hamalog.test', 'x', '시각')");
+        long memberId = count(jdbc, "SELECT member_id FROM member WHERE login_id = 'v36@hamalog.test'");
+        String schedule = "INSERT INTO medication_schedule (member_id, name, start_of_ad, prescription_days, per_day, "
+                + "alarm_type, created_at) VALUES (?, ?, ?, 30, 2, 'SOUND', ?)";
+        String time = "INSERT INTO medication_time (medication_schedule_id, take_time, effective_from, created_at, deleted_at) "
+                + "VALUES (?, ?, ?, ?, ?)";
+        // A: 11-20 10:00 등록, 시작일 11-20
+        jdbc.update(schedule, memberId, "A", "2026-11-20", "2026-11-20 10:00:00");
+        long a = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, a, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", null);   // 만든 날 → NULL
+        jdbc.update(time, a, "20:00:00", "2026-11-21", "2026-11-21 09:00:00", null);   // 다음 날 추가 → 그대로
+        jdbc.update(time, a, "22:00:00", "2026-11-20", "2026-11-21 02:00:00", null);   // 04:00 전 = 만든 날 → NULL
+        // B: 그 뒤 시작일을 바꾼 스케줄 (적용일 ≠ 지금 시작일) → 그대로
+        jdbc.update(schedule, memberId, "B", "2026-11-25", "2026-11-20 10:00:00");
+        long b = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, b, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", null);
+        // C: 만든 날 시각 수정 (옛 시각 그날 04:00 에 끝, 새 시각 그날부터) → 옛 시각만 NULL, 새 시각은 그대로
+        jdbc.update(schedule, memberId, "C", "2026-11-20", "2026-11-20 10:00:00");
+        long c = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, c, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", "2026-11-20 04:00:00");
+        jdbc.update(time, c, "09:00:00", "2026-11-20", "2026-11-20 10:10:00", null);
+        // D: 등록 시각을 모르는 예전 스케줄 → 그대로
+        jdbc.update(schedule, memberId, "D", "2026-11-20", null);
+        long d = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, d, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", null);
+
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .load().migrate();
+
+        String effective = "SELECT IFNULL(DATE_FORMAT(effective_from, '%Y-%m-%d'), 'NULL') FROM medication_time "
+                + "WHERE medication_schedule_id = ? ORDER BY medication_time_id";
+        assertThat(jdbc.queryForList(effective, String.class, a)).containsExactly("NULL", "2026-11-21", "NULL");
+        assertThat(jdbc.queryForList(effective, String.class, b)).containsExactly("2026-11-20");
+        assertThat(jdbc.queryForList(effective, String.class, c)).containsExactly("NULL", "2026-11-20");
+        assertThat(jdbc.queryForList(effective, String.class, d)).containsExactly("2026-11-20");
+
+        // 멱등 키: 대소문자만 다른 키는 다른 키 (예전 utf8mb4_unicode_ci 는 유니크 위반)
+        String purchase = "INSERT INTO purchase (member_id, idempotency_key, item_ids, total_price, balance_after, created_at) "
+                + "VALUES (?, ?, '1', 10, 0, NOW(6))";
+        jdbc.update(purchase, memberId, "Key-A");
+        jdbc.update(purchase, memberId, "key-a");
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM purchase WHERE idempotency_key = 'Key-A'")).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(purchase, memberId, "Key-A"))
+                .as("같은 키는 여전히 유니크").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        for (String table : List.of("purchase", "coin_ledger")) {
+            assertThat(jdbc.queryForObject("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                    + "AND TABLE_NAME = ? AND COLUMN_NAME = 'idempotency_key'", String.class, db, table))
+                    .as(table).isEqualTo("utf8mb4_bin");
+        }
+        assertThat(jdbc.queryForObject("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'coin_ledger' AND COLUMN_NAME = 'idempotency_key'", String.class, db))
+                .as("컬럼 설명 유지").contains("MISSION:");
+    }
+
     private static String indexColumns(JdbcTemplate jdbc, String db, String table, String index) {
         return jdbc.queryForObject("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
                 + "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?", String.class, db, table, index);

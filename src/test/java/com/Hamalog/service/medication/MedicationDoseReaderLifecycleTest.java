@@ -102,7 +102,7 @@ class MedicationDoseReaderLifecycleTest {
     }
 
     @Test
-    @DisplayName("다시 복용: 쉬는 동안 지운 시각도 끝낸 시각까지로 줄이고, 다시 복용한 날부터 적용되는 시각은 그대로 둔다")
+    @DisplayName("다시 복용: 쉬는 동안 지운 시각도 끝낸 시각까지로 줄이고, 오늘부터로 넣은 시각도 다시 복용한 시각 기준으로 바꾼다 (내일부터인 시각은 그대로)")
     void resumeTrimsTimesChangedWhilePaused() {
         MedicationSchedule schedule = schedule(15L, member(1L), "항생제", START, 30);
         MedicationTime old = time(schedule, 107L, LocalTime.of(8, 0));
@@ -110,12 +110,18 @@ class MedicationDoseReaderLifecycleTest {
         old.delete(LocalDateTime.of(2026, 11, 29, 4, 0)); // 쉬는 동안 지움 (오늘 04:00)
         MedicationTime added = time(schedule, 108L, LocalTime.of(9, 0));
         ReflectionTestUtils.setField(added, "effectiveFrom", NOW.toLocalDate()); // 오늘 새로 넣은 시각
+        MedicationTime tomorrow = time(schedule, 109L, LocalTime.of(21, 0));
+        ReflectionTestUtils.setField(tomorrow, "effectiveFrom", NOW.toLocalDate().plusDays(1));
 
         List<MedicationTime> resumed = schedule.resume(NOW, time -> false);
 
-        assertThat(resumed).isEmpty();
         assertThat(old.getDeletedAt()).isEqualTo(LocalDateTime.of(2026, 11, 24, 12, 0));
-        assertThat(added.isDeleted()).isFalse();
+        assertThat(added.isDeleted()).as("오늘 09:00 이 놓침이 되지 않게 다시 만든다").isTrue();
+        assertThat(resumed).singleElement().satisfies(copy -> {
+            assertThat(copy.getTakeTime()).isEqualTo(LocalTime.of(9, 0));
+            assertThat(copy.getCreatedAt()).isEqualTo(NOW);
+        });
+        assertThat(tomorrow.isDeleted()).isFalse();
         assertThat(expand(schedule)).filteredOn(dose -> dose.date().isAfter(LocalDate.of(2026, 11, 24)))
                 .extracting(MedicationDose::date).containsExactly(NOW.toLocalDate());
     }

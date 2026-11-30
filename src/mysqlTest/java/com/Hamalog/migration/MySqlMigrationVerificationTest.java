@@ -423,8 +423,8 @@ class MySqlMigrationVerificationTest {
                         + "DATE_FORMAT(wake_at, '" + RAW_DATETIME + "') AS wake_at, "
                         + "DATE_FORMAT(created_at, '" + RAW_DATETIME + "') AS created_at "
                         + "FROM sleep_record WHERE member_id = ?", memberId);
-        assertThat(raw.get("sleep_at")).hasToString(today.minusDays(1) + " 23:40:00");
-        assertThat(raw.get("wake_at")).hasToString(today + " 07:30:00");
+        assertThat(raw.get("sleep_at")).hasToString(today.minusDays(2) + " 23:40:00");
+        assertThat(raw.get("wake_at")).hasToString(today.minusDays(1) + " 07:30:00");
         LocalDateTime createdAt = LocalDateTime.parse(String.valueOf(raw.get("created_at")).replace(' ', 'T'));
         assertThat(Duration.between(createdAt, LocalDateTime.now()).abs())
                 .as("서버가 찍은 시각(created_at)도 JVM 시각 그대로 - 9시간 밀리지 않음").isLessThan(Duration.ofMinutes(5));
@@ -453,9 +453,10 @@ class MySqlMigrationVerificationTest {
         assertThat(loginBody.get("terms_consent_required").asBoolean()).isFalse();
 
         LocalDate today = LocalDate.now();
+        // 그저께 밤 → 어제 아침: 몇 시에 돌려도 지난 수면 (오늘 07:30 이면 00~07시 실행에서 '아직 오지 않은 날' 400)
         expect2xx(send(httpPort, "POST", "/sleep-record",
                 "{\"sleepAt\":\"%sT23:40\",\"wakeAt\":\"%sT07:30\",\"refreshed\":true}"
-                        .formatted(today.minusDays(1), today), token), "수면 기록");
+                        .formatted(today.minusDays(2), today.minusDays(1)), token), "수면 기록");
         // 암호화하면 길어지는 일기 본문: 한글 최대 길이 (V22 전에는 VARCHAR 를 넘어 500)
         String answer = "가".repeat(500);
         String content = "나".repeat(1500);

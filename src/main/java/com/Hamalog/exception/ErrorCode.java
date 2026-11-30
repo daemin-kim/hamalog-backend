@@ -25,7 +25,6 @@ public enum ErrorCode {
     MEDICATION_SCHEDULE_NOT_FOUND(HttpStatus.NOT_FOUND, "SCHEDULE_NOT_FOUND", "복약 스케줄을 찾을 수 없습니다."),
     MEDICATION_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "RECORD_NOT_FOUND", "복약 기록을 찾을 수 없습니다."),
     MEDICATION_TIME_NOT_FOUND(HttpStatus.NOT_FOUND, "TIME_NOT_FOUND", "복약 시간 정보를 찾을 수 없습니다."),
-    INVALID_MEDICATION_SCHEDULE(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE", "유효하지 않은 복약 스케줄입니다."),
     INVALID_PRESCRIPTION_DAYS(HttpStatus.BAD_REQUEST, "INVALID_PRESCRIPTION_DAYS", "처방일수는 1~365일로 입력해 주세요."),
     INVALID_PER_DAY(HttpStatus.BAD_REQUEST, "INVALID_PER_DAY", "1일 복용 횟수는 1회 이상이어야 합니다."),
     INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "시작일은 처방일 이후여야 합니다."),

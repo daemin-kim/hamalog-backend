@@ -290,19 +290,30 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 복용을 끝낸 뒤의 회차는 INVALID_DOSE_DATE (끝내기 전 회차는 가능) - 취소도 같다")
+        @DisplayName("실패: 끝낸 다음 날부터는 끝낸 뒤 회차가 INVALID_DOSE_DATE (끝내기 전 회차는 가능) - 기록 없는 회차의 취소도 같다")
         void fail_afterFinish() {
-            // 오늘 10:00 에 복용 끝 → 오늘 09:00 회차는 유효, 19:00 회차는 없음
-            schedule.finish(TODAY.atTime(10, 0));
-            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
+            // 어제 10:00 에 복용 끝 → 어제 09:00 회차는 유효, 19:00 회차는 없음
+            LocalDate yesterday = TODAY.minusDays(1);
+            schedule.finish(yesterday.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, yesterday)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 12L, TODAY, taken(null)))
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 12L, yesterday, taken(null)))
                     .isInstanceOf(InvalidInputException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
-            assertThatThrownBy(() -> service.cancelDose(MEMBER_ID, 101L, 12L, TODAY))
+            assertThatThrownBy(() -> service.cancelDose(MEMBER_ID, 101L, 12L, yesterday))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
-            assertThat(service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null)).status())
+            assertThat(service.recordDose(MEMBER_ID, 101L, 11L, yesterday, taken(null)).status())
                     .isEqualTo(DoseStatus.TAKEN_LATE);
+        }
+
+        @Test
+        @DisplayName("성공: 끝낸 날에는 끝낸 뒤 회차도 기록을 받는다 (미리 기록한 회차를 취소한 뒤 되돌리기, R4-008)")
+        void success_finishDayAcceptsLateDose() {
+            schedule.finish(TODAY.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY)).thenReturn(Optional.empty());
+
+            assertThat(service.recordDose(MEMBER_ID, 101L, 12L, TODAY, taken(null)).status())
+                    .isEqualTo(DoseStatus.TAKEN);
         }
 
         @Test

@@ -80,6 +80,16 @@ public class MedicationTime {
         }
     }
 
+    /**
+     * 끝나는 시각을 앞당긴다 (아직 끝나지 않았으면 그 시각에 끝낸다, 이미 더 일찍 끝났으면 그대로).
+     * 다시 복용할 때 쉰 기간의 회차를 없애는 데 쓴다 ({@link MedicationSchedule#resume}).
+     */
+    public void endNoLaterThan(LocalDateTime endAt) {
+        if (this.deletedAt == null || endAt.isBefore(this.deletedAt)) {
+            this.deletedAt = endAt;
+        }
+    }
+
     public boolean isDeleted() {
         return this.deletedAt != null;
     }

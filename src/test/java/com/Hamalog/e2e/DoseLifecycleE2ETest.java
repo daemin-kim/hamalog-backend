@@ -61,28 +61,71 @@ class DoseLifecycleE2ETest extends RecordE2ESupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"SKIPPED\"}"))
                 .andExpect(status().isOk());
-        // 끝낸 뒤의 기록 없는 회차(22:00)에는 새로 기록할 수 없다
-        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, night, TODAY)
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"TAKEN\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_DOSE_DATE"));
-        mockMvc.perform(post("/medication-record")
-                        .header("Authorization", bearerToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(String.format(
-                                "{\"medicationScheduleId\":%d,\"medicationTimeId\":%d,\"isTakeMedication\":true,"
-                                        + "\"scheduledDate\":\"%s\"}", scheduleId, night, TODAY)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_DOSE_DATE"));
-
-        // 진료용 CSV 에도 미리 먹은 저녁 기록이 남는다
+        // 진료용 CSV 에도 미리 먹은 저녁 기록이 남는다 (기록 없는 22:00 은 없음)
         String csv = mockMvc.perform(get("/export/medication-records")
                         .param("startDate", TODAY.toString()).param("endDate", TODAY.toString())
                         .header("Authorization", bearerToken()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(csv).contains("20:00").doesNotContain("22:00");
+
+        // 끝낸 날에는 끝낸 뒤 회차(22:00)도 기록할 수 있고(R4-008 - 취소 뒤 되돌리기), 기록하면 보인다.
+        // 다음 날부터는 400 (ScheduleFinishResumeE2ETest)
+        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, night, TODAY)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"TAKEN\"}"))
+                .andExpect(status().isOk());
+        assertThat(getJson("/medication-doses?date={d}", TODAY).findValuesAsText("timeId"))
+                .containsExactly(String.valueOf(morning), String.valueOf(evening), String.valueOf(night));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("예전 /medication-record 도 PUT /medication-doses 와 같은 규칙: 7일보다 오래된 회차 400, 미래 복용 시각 400 INVALID_PARAMETER, 다른 스케줄의 시각 404")
+    void legacyRecordApiFollowsDoseRules() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(10), 14, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        long otherSchedule = createSchedule(TODAY.minusDays(2), 7, "비타민");
+        long otherTime = addTime(otherSchedule, "09:00");
+
+        mockMvc.perform(legacyCreate(scheduleId, morning, TODAY.minusDays(7), null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_DOSE_DATE"));
+        mockMvc.perform(legacyCreate(scheduleId, morning, TODAY, "2099-01-01T09:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        mockMvc.perform(legacyCreate(scheduleId, otherTime, TODAY, null))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
+
+        String created = mockMvc.perform(legacyCreate(scheduleId, morning, TODAY.minusDays(6), null))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long recordId = objectMapper.readTree(created).get("medicationRecordId").asLong();
+        mockMvc.perform(put("/medication-record/{id}", recordId)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isTakeMedication\":true,\"realTakeTime\":\"2099-01-01T09:00:00\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        mockMvc.perform(put("/medication-record/batch")
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"records\":[{\"medicationRecordId\":" + recordId
+                                + ",\"isTakeMedication\":true,\"realTakeTime\":\"2099-01-01T09:00:00\"}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+    }
+
+    private org.springframework.test.web.servlet.RequestBuilder legacyCreate(
+            long scheduleId, long timeId, java.time.LocalDate date, String realTakeTime) {
+        String takeTime = realTakeTime == null ? "null" : "\"" + realTakeTime + "\"";
+        return post("/medication-record")
+                .header("Authorization", bearerToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(String.format("{\"medicationScheduleId\":%d,\"medicationTimeId\":%d,\"isTakeMedication\":true,"
+                        + "\"realTakeTime\":%s,\"scheduledDate\":\"%s\"}", scheduleId, timeId, takeTime, date));
     }
 }

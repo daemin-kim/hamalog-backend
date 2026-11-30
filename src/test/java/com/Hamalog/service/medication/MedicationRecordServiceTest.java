@@ -3,6 +3,7 @@ package com.Hamalog.service.medication;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MedicationRecordService Tests")
@@ -148,7 +150,7 @@ class MedicationRecordServiceTest {
         // Mock the relationship between MedicationTime and MedicationSchedule
         when(mockTime.getMedicationSchedule()).thenReturn(mockSchedule);
         when(mockSchedule.getMedicationScheduleId()).thenReturn(1L);
-        when(mockSchedule.hasDose(any(), any())).thenReturn(true);
+        when(mockSchedule.acceptsRecord(any(), any(), anyBoolean(), any())).thenReturn(true);
 
         when(medicationRecordRepository.save(any(MedicationRecord.class))).thenReturn(mockRecord);
 
@@ -203,6 +205,10 @@ class MedicationRecordServiceTest {
         Long recordId = 1L;
         when(medicationRecordRepository.findById(recordId)).thenReturn(Optional.of(mockRecord));
         when(medicationRecordRepository.save(mockRecord)).thenReturn(mockRecord);
+        when(mockRecord.getScheduledDate()).thenReturn(NOW.toLocalDate());
+        when(mockRecord.getMedicationSchedule()).thenReturn(mockSchedule);
+        when(mockRecord.getMedicationTime()).thenReturn(mockTime);
+        when(mockSchedule.acceptsRecord(mockTime, NOW.toLocalDate(), true, NOW.toLocalDate())).thenReturn(true);
 
         // when
         MedicationRecord result = medicationRecordService.updateMedicationRecord(recordId, updateRequest);
@@ -380,7 +386,7 @@ class MedicationRecordServiceTest {
             lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
             // 그 날짜에 회차가 있다 (복약 기간·적용일·복용 끝내기 규칙은 아래 DoseLifecycle 에서 실제 엔티티로)
-            lenient().when(mockSchedule.hasDose(any(), any())).thenReturn(true);
+            lenient().when(mockSchedule.acceptsRecord(any(), any(), anyBoolean(), any())).thenReturn(true);
         }
 
         @Test
@@ -498,7 +504,7 @@ class MedicationRecordServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 일괄 생성에서 다른 스케줄의 복약 시간이면 INVALID_MEDICATION_SCHEDULE")
+        @DisplayName("실패: 일괄 생성에서 다른 스케줄의 복약 시간이면 없는 시각과 같은 404 TIME_NOT_FOUND")
         void fail_batchTimeOfOtherSchedule() {
             // given
             MedicationSchedule otherSchedule = mock(MedicationSchedule.class);
@@ -511,8 +517,8 @@ class MedicationRecordServiceTest {
 
             // when & then
             assertThatThrownBy(() -> medicationRecordService.createMedicationRecordsBatch(List.of(request)))
-                    .isInstanceOf(InvalidInputException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_MEDICATION_SCHEDULE);
+                    .isInstanceOf(MedicationTimeNotFoundException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_TIME_NOT_FOUND);
         }
     }
 
@@ -561,6 +567,65 @@ class MedicationRecordServiceTest {
                     new MedicationRecordCreateRequest(1L, 2L, false, null, LocalDate.of(2026, 11, 27))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
+        }
+
+        @Test
+        @DisplayName("오늘 포함 7일보다 오래된 회차는 400 INVALID_DOSE_DATE (UX D8, PUT /medication-doses 와 같음)")
+        void beyondBackfillWindow() {
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
+                    new MedicationRecordCreateRequest(1L, 1L, true, null, LocalDate.of(2026, 11, 22))))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
+        }
+
+        @Test
+        @DisplayName("끝낸 날에는 끝낸 뒤 회차도 기록할 수 있다 (R4-008), 다음 날부터는 400")
+        void finishDayAcceptsLateDose() {
+            when(medicationRecordRepository.save(any(MedicationRecord.class))).thenAnswer(inv -> inv.getArgument(0));
+            MedicationTime evening = schedule.addMedicationTime(java.time.LocalTime.of(20, 0));
+            org.springframework.test.util.ReflectionTestUtils.setField(evening, "medicationTimeId", 2L);
+            when(medicationTimeRepository.findById(2L)).thenReturn(Optional.of(evening));
+
+            schedule.finish(NOW); // 오늘 12:00 에 끝냄
+            assertThat(medicationRecordService.createMedicationRecord(
+                    new MedicationRecordCreateRequest(1L, 2L, false, null, NOW.toLocalDate())).getScheduledDate())
+                    .isEqualTo(NOW.toLocalDate());
+
+            ReflectionTestUtils.setField(schedule, "finishedAt", NOW.minusDays(1)); // 어제 끝냄
+            assertThatThrownBy(() -> medicationRecordService.createMedicationRecord(
+                    new MedicationRecordCreateRequest(1L, 2L, false, null, NOW.toLocalDate().minusDays(1))))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
+        }
+
+        @Test
+        @DisplayName("수정(단건·일괄)도 같은 규칙: 미래 복용 시각 400 INVALID_PARAMETER, 기록 가능 기간 밖 기록 400 INVALID_DOSE_DATE")
+        void updatesApplySameRules() {
+            MedicationRecord recent = new MedicationRecord(schedule, morning, LocalDate.of(2026, 11, 28), true,
+                    LocalDateTime.of(2026, 11, 28, 8, 0));
+            MedicationRecord old = new MedicationRecord(schedule, morning, LocalDate.of(2026, 11, 21), true,
+                    LocalDateTime.of(2026, 11, 21, 8, 0));
+            when(medicationRecordRepository.findById(10L)).thenReturn(Optional.of(recent));
+            when(medicationRecordRepository.findById(11L)).thenReturn(Optional.of(old));
+            LocalDateTime future = LocalDateTime.of(2099, 1, 1, 9, 0);
+
+            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(
+                    10L, new MedicationRecordUpdateRequest(true, future)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_PARAMETER);
+            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(List.of(
+                    new com.Hamalog.dto.medication.request.MedicationRecordBatchUpdateItem(10L, true, future))))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_PARAMETER);
+            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecord(
+                    11L, new MedicationRecordUpdateRequest(false, null)))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
+            assertThatThrownBy(() -> medicationRecordService.updateMedicationRecordsBatch(List.of(
+                    new com.Hamalog.dto.medication.request.MedicationRecordBatchUpdateItem(11L, false, null))))
+                    .isInstanceOf(InvalidInputException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.INVALID_DOSE_DATE);
+            assertThat(recent.getRealTakeTime()).as("실패한 수정은 반영되지 않음").isEqualTo(LocalDateTime.of(2026, 11, 28, 8, 0));
         }
 
         @Test

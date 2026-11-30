@@ -2,6 +2,7 @@ package com.Hamalog.service.medication;
 
 import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.medication.MedicationSchedule;
+import com.Hamalog.domain.medication.MedicationTime;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleUpdateRequest;
@@ -182,6 +183,7 @@ public class MedicationScheduleService {
 
     /**
      * 복용 중/복용 끝 상태 전환. '복용 끝내기'는 삭제가 아니라 비활성화라서 과거 기록과 통계가 보존된다.
+     * 다시 복용하면 쉰 기간에는 회차가 없다 ({@link MedicationSchedule#resume} - 날이 바뀐 뒤면 시각이 새 ID 로 바뀐다).
      */
     @RequireResourceOwnership(
             resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
@@ -192,10 +194,18 @@ public class MedicationScheduleService {
     public MedicationSchedule changeActive(Long medicationScheduleId, boolean active) {
         MedicationSchedule schedule = medicationScheduleRepository.findById(medicationScheduleId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
-        if (active) {
-            schedule.activate();
-        } else {
-            schedule.finish(java.time.LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!active) {
+            schedule.finish(now);
+            return schedule;
+        }
+        LocalDateTime finishedAt = schedule.getFinishedAt();
+        List<MedicationTime> resumed = schedule.resume(now, time ->
+                medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
+                        time.getMedicationTimeId(), DosePolicy.logicalDateOf(finishedAt)));
+        if (!resumed.isEmpty()) {
+            log.info("다시 복용 - scheduleId: {}, finishedAt: {}, 새 시각 {}개 (오늘부터)",
+                    medicationScheduleId, finishedAt, resumed.size());
         }
         return schedule;
     }

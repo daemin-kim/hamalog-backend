@@ -685,13 +685,19 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
 | 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 (삭제한 시각 제외) |
 | 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | 201. 같은 시각 409 `DUPLICATE_MEDICATION_TIME`, 시각 20개 넘으면 400 `TOO_MANY_MEDICATION_TIMES` (아래 알림 시간 API) |
-| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
+| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존), `{"active": true}` = 다시 복용 (쉰 기간에는 회차 없음, 아래) |
 | 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
 
 - **사진 파일 정리**: 스케줄 삭제·사진 삭제·회원 최종 삭제 때 서버의 사진 파일도 지운다 (DB 변경이 커밋된 뒤).
 - **사진 교체**(`PUT .../image`)는 새 파일을 먼저 검증·저장하고 DB 를 바꾼 뒤 이전 파일을 지운다. 새 파일이 거절되면
   (`400 INVALID_FILE_TYPE`·`413 FILE_SIZE_EXCEEDED`) 이전 사진이 그대로 남는다 (예전에는 이전 파일부터 지워 사진이 사라졌다).
 - 사진 조회에서 파일이 없으면 `404` (`FILE_NOT_FOUND`).
+
+**다시 복용 (`PATCH .../active` `{"active": true}`)** — 쉰 기간(끝낸 시각 ~ 다시 복용한 날 전)에는 **회차가 없습니다** (놓침·이행률·리포트·캘린더·CSV 에 생기지 않음). 예전에는 끝낸 시각만 지워 쉰 기간 전체가 '놓침'으로 되살아났습니다.
+
+- **끝낸 날(04:00 기준) 다시 복용**: 시각 ID 그대로, 끝낸 시각만 지웁니다 — 그날 끝낸 뒤 예정이던 회차가 그대로 돌아옵니다.
+- **다음 날 이후 다시 복용**: 시각 수정과 같은 방식입니다. 복용 중이던 시각은 끝낸 시각에서 끝나고(끝내기 전에 미리 기록한 끝낸 날 회차는 남음), **같은 시각이 다시 복용한 날부터 새 ID 로** 생깁니다 (`effectiveFrom` = 그날). 지난 회차·기록·`doseIndex` 는 그대로, `totalCount` 는 끝내기 전 회차 + 다시 복용한 날부터의 회차입니다. 새 시각의 오늘 회차 중 다시 복용하기 전 시각은 `BEFORE_REGISTRATION`(기록 가능, 놓침 아님). 쉬는 동안 지운 시각도 끝낸 시각까지로 줄이고, 쉬는 동안 새로 넣은(다시 복용한 날부터 적용되는) 시각은 그대로 둡니다.
+- 앱: 다시 복용 뒤에는 시각 목록(`GET .../times`)을 다시 받아 복용 알림의 시각 ID 를 바꿔야 합니다 (옛 ID 는 지난 날짜 회차에만 남음).
 
 **복약 스케줄 데이터 구조**
 
@@ -848,9 +854,12 @@ formData.append('image', imageFile); // 선택
 ```
 
 - `scheduledDate` (선택): 생략하면 `realTakeTime` 의 논리적 날짜, 그것도 없으면 오늘.
-- 미래 `scheduledDate`(오늘 이후)·미래 `realTakeTime` 은 400.
+- 미래 `scheduledDate`(오늘 이후)·미래 `realTakeTime` 은 `400 INVALID_PARAMETER`.
+- 기록 규칙은 `PUT /medication-doses` 와 같다: **오늘 포함 최근 7일**(오늘−6일 ~ 오늘)만, 그리고 회차가 있는 날짜만 (기간 밖·복용을 끝낸 뒤(끝낸 날 제외)·시각 적용 전은 `400 INVALID_DOSE_DATE`). 예전에는 이 API 만 7일 제한이 없었다.
 - 같은 `medicationTimeId` + `scheduledDate` 기록이 이미 있으면 **409 `DUPLICATE_MEDICATION_RECORD`** (덮어쓰려면 `PUT /medication-record/{id}` 또는 `PUT /medication-doses/...`).
 - 삭제된 복약 시간은 삭제 전에 예정됐던 회차만 기록할 수 있습니다 (이후 회차는 404).
+- 그 스케줄 소속이 아닌 `medicationTimeId`(다른 스케줄·다른 회원의 시각)는 없는 시각과 같은 `404 TIME_NOT_FOUND` (예전 `400 INVALID_SCHEDULE`).
+- 앱(`hamalog-app/src/api`)은 이 쓰기 API(생성·수정·삭제·일괄)를 쓰지 않는다 — 복용 체크는 `/medication-doses`.
 
 **수정 요청** (`scheduledDate` 는 바뀌지 않음)
 
@@ -860,6 +869,8 @@ formData.append('image', imageFile); // 선택
   "realTakeTime": "2025-08-11T20:00:15"
 }
 ```
+
+- 단건·일괄 수정 모두 미래 `realTakeTime` 은 `400 INVALID_PARAMETER`, 기록 가능 기간(오늘 포함 7일) 밖이거나 회차가 없는 기록(날짜를 모르는 예전 기록 포함)은 `400 INVALID_DOSE_DATE`. 일괄 수정은 하나라도 실패하면 전체 취소.
 
 **응답**
 
@@ -1020,7 +1031,7 @@ formData.append('image', imageFile); // 선택
 - `status`: `TAKEN` 또는 `SKIPPED` (그 외 값은 400).
 - `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
 - 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
-- 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 단 **복용을 끝내기 전에 미리 기록한, 끝낸 뒤 예정 회차**는 그대로 남아 회차 목록·요약·캘린더·리포트·내보내기에 보이고, 그 기록의 수정·취소도 된다 (R4-001 - 저녁 약을 미리 먹고 낮에 복용 끝내기). 기록 없는 끝낸 뒤 회차에는 새로 기록할 수 없다. 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
+- 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 단 **복용을 끝내기 전에 미리 기록한, 끝낸 뒤 예정 회차**는 그대로 남아 회차 목록·요약·캘린더·리포트·내보내기에 보이고, 그 기록의 수정·취소도 된다 (R4-001 - 저녁 약을 미리 먹고 낮에 복용 끝내기). **끝낸 날(04:00 기준)에는** 끝낸 뒤 회차도 새로 기록할 수 있다 — 미리 기록한 회차를 취소한 뒤 [되돌리기]로 다시 기록하는 경우 (R4-008, 예전에는 400). 목록에는 여전히 기록한 회차만 보인다. **다음 날부터는** 기록 없는 끝낸 뒤 회차에 새로 기록할 수 없다 (400 `INVALID_DOSE_DATE`). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
 - 다른 회원의 스케줄은 없는 것과 같게 404, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
 - 같은 회차에 요청이 거의 동시에 와도(두 기기·연타) 차례로 덮어쓰며 409 로 실패하지 않습니다. 기록이 없던 회차를 정확히 동시에 처음 기록한 경우에만 한쪽이 409 `RESOURCE_CONFLICT` 입니다.
 - 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개 + **`rewards`** (이번 기록으로 지급된 미션 보상, 없으면 `[]`). 하마씨 미션 규칙은 아래 **하마씨 API** 참고.
@@ -2329,8 +2340,8 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
 | `INVALID_START_DATE` | 복용 시작일은 오늘 기준 1년 전부터 1년 뒤까지 정할 수 있어요. (스케줄 등록, 수정에서 시작일을 바꿀 때) | 400 |
 | `INVALID_PRESCRIPTION_DAYS` | 처방일수는 1~365일로 입력해 주세요. (요청 검증을 거치지 않은 호출 방어 — 앱 요청은 보통 `INVALID_INPUT` + `violations.prescriptionDays`) | 400 |
-| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다. (오늘−6일 이전·미래·기간 밖·복용을 끝낸 뒤·시각 적용 전 회차) | 400 |
-| `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
+| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다. (오늘−6일 이전·미래·기간 밖·복용을 끝낸 다음 날부터 끝낸 뒤 회차·시각 적용 전 회차. `/medication-doses`·`/medication-record` 공통) | 400 |
+| `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`·`realTakeTime`, 날짜 형식 오류 등) | 400 |
 
 **증상 관련**
 

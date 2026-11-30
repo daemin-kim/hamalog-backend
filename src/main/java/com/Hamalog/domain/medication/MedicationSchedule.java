@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -151,7 +152,7 @@ public class MedicationSchedule {
      *
      * <p>복용을 끝낸 시각 뒤에 예정됐던 회차라도 <b>끝내기 전에 기록했으면</b> 남긴다 (예: 저녁 약을 미리 먹고 복용 끝내기 -
      * 예전에는 그 기록이 오늘 회차·요약·캘린더·리포트·내보내기에서 사라졌다, QA R4-001). 기록 없는 회차는 그대로 없다.
-     * 끝낸 뒤에는 새 기록을 받지 않으므로(기록 검증은 recorded=false 로 본다) 이 예외는 끝내기 전 기록에만 해당한다.
+     * 끝낸 뒤 새 기록은 끝낸 날에만 받는다 ({@link #acceptsRecord}) - 그 기록도 이 예외로 보인다.
      *
      * @param recorded 이 회차(시각·날짜)에 복약 기록이 있는지
      */
@@ -164,6 +165,23 @@ public class MedicationSchedule {
             return false;
         }
         return !isFinishedAt(plannedAt) || recorded;
+    }
+
+    /**
+     * 이 회차를 기록(새로 기록·수정·취소)할 수 있는지 - 회차 규칙 {@link #hasDose(MedicationTime, LocalDate, boolean)} 에
+     * 복용을 끝낸 날의 예외를 더한다 (R4-008).
+     *
+     * <p>복용을 끝낸 날(04:00 기준 논리적 날짜)에는 끝낸 뒤 예정이던 회차도 기록을 받는다 - 끝내기 전에 미리 기록한 회차를
+     * 취소한 뒤 [되돌리기]로 다시 기록하면 예전에는 400 이었다. 목록에는 여전히 기록한 회차만 보인다. 다음 날부터는 받지 않는다.
+     * 기록 가능 기간(오늘 포함 7일)·시각 삭제는 호출하는 쪽이 따로 본다.
+     *
+     * @param recorded 이 회차에 지금 기록이 있는지
+     * @param today    오늘 (04:00 기준 논리적 날짜)
+     */
+    public boolean acceptsRecord(MedicationTime time, LocalDate logicalDate, boolean recorded, LocalDate today) {
+        boolean finishedToday = !Boolean.TRUE.equals(this.isActive) && this.finishedAt != null
+                && DosePolicy.logicalDateOf(this.finishedAt).equals(today);
+        return hasDose(time, logicalDate, recorded || finishedToday);
     }
 
     /**
@@ -301,11 +319,63 @@ public class MedicationSchedule {
     }
 
     /**
-     * 다시 복용. 복용을 끝낸 기간의 회차는 기록이 없으면 놓친 회차로 보인다.
+     * 복용 중으로 되돌린다 (끝낸 시각을 지움). 끝낸 기간의 회차가 다시 생기므로 날이 바뀐 뒤 다시 복용은 {@link #resume} 을 쓴다.
      */
     public void activate() {
         this.isActive = true;
         this.finishedAt = null;
+    }
+
+    /**
+     * 다시 복용 (PATCH active=true). 쉰 기간(끝낸 시각 ~ 다시 복용한 날 전)에는 회차가 없다.
+     *
+     * <p>예전에는 끝낸 시각만 지워 쉰 기간 전체가 기록 없는 '놓침'으로 되살아났다 (통계·리포트·캘린더·내보내기).
+     * <ul>
+     *   <li>끝낸 날(04:00 기준 논리적 날짜)에 다시 복용하면 시각을 그대로 두고 끝낸 시각만 지운다 (그날 회차가 그대로 돌아온다)</li>
+     *   <li>다음 날 이후면 시각마다: 끝낸 시각에서 끝내고(끝내기 전에 미리 기록한 끝낸 날 회차는 R4-001 처럼 남긴다),
+     *       같은 시각을 다시 복용한 날부터 새로 만든다 - 시각 수정과 같은 방식이라 지난 회차·기록·순번(D22)은 그대로고,
+     *       새 시각의 오늘 회차 중 다시 복용하기 전 시각은 등록 전 회차(D44, 기록 가능·놓침 아님)다.
+     *       쉬는 동안 지운 시각도 끝낸 시각까지로 줄인다 (그 사이 회차가 되살아나지 않게)</li>
+     *   <li>다시 복용한 날 이후부터 적용되는 시각(쉬는 동안 새로 넣은 시각)은 그대로 둔다</li>
+     * </ul>
+     *
+     * @param now                  다시 복용한 시각
+     * @param recordedOnFinishDay  그 시각의 끝낸 날 회차에 기록이 있는지
+     * @return 새로 만든 시각들 (끝낸 날 다시 복용했거나 바꿀 시각이 없으면 빈 목록)
+     */
+    public List<MedicationTime> resume(LocalDateTime now, Predicate<MedicationTime> recordedOnFinishDay) {
+        LocalDateTime finished = this.finishedAt;
+        activate();
+        if (finished == null) {
+            return List.of(); // 복용 중이었거나, 끝낸 시각을 모르는 예전 데이터
+        }
+        LocalDate finishDay = DosePolicy.logicalDateOf(finished);
+        LocalDate today = DosePolicy.logicalDateOf(now);
+        if (!today.isAfter(finishDay)) {
+            return List.of();
+        }
+        LocalDateTime endOfFinishDay = finishDay.plusDays(1).atTime(DosePolicy.DAY_START);
+        List<MedicationTime> resumed = new ArrayList<>();
+        for (MedicationTime time : List.copyOf(this.medicationTimes)) {
+            boolean live = !time.isDeleted();
+            boolean startsFromToday = time.getEffectiveFrom() != null && !time.getEffectiveFrom().isBefore(today);
+            if ((live && startsFromToday) || (!live && !time.getDeletedAt().isAfter(finished))) {
+                continue;
+            }
+            // 끝낸 날 회차: 끝내기 전 예정이면 남고, 끝낸 뒤 예정이면 기록이 있을 때만 남는다
+            boolean keepsLateDose = time.isEffectiveOn(finishDay)
+                    && !DosePolicy.plannedAt(finishDay, time.getTakeTime()).isBefore(finished)
+                    && recordedOnFinishDay.test(time);
+            time.endNoLaterThan(keepsLateDose ? endOfFinishDay : finished);
+            if (live) {
+                LocalDate effectiveFrom = time.getEffectiveFrom() != null && time.getEffectiveFrom().isAfter(today)
+                        ? time.getEffectiveFrom() : today;
+                MedicationTime copy = new MedicationTime(this, time.getTakeTime(), effectiveFrom, now);
+                this.medicationTimes.add(copy);
+                resumed.add(copy);
+            }
+        }
+        return resumed;
     }
 
     public void deactivate() {

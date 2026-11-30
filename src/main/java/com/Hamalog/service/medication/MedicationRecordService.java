@@ -95,10 +95,10 @@ public class MedicationRecordService {
         MedicationRecord medicationRecord = medicationRecordRepository.findById(medicationRecordId)
                 .orElseThrow(MedicationRecordNotFoundException::new);
 
-        // 복용 시간 검증
-        if (medicationRecordUpdateRequest.isTakeMedication() && medicationRecordUpdateRequest.realTakeTime() != null) {
-            validateRealTakeTime(medicationRecordUpdateRequest.realTakeTime(), LocalDateTime.now(clock));
-        }
+        // PUT /medication-doses 와 같은 규칙: 미래 복용 시각 400, 기록 가능 기간·회차가 있는 기록만 고친다
+        LocalDateTime now = LocalDateTime.now(clock);
+        validateRealTakeTime(medicationRecordUpdateRequest.realTakeTime(), now);
+        validateEditableRecord(medicationRecord, now);
 
         medicationRecord.update(
                 medicationRecordUpdateRequest.isTakeMedication(),
@@ -191,7 +191,7 @@ public class MedicationRecordService {
     }
 
     /**
-     * MedicationTime이 해당 MedicationSchedule에 속하는지 검증
+     * MedicationTime이 해당 MedicationSchedule에 속하는지 검증 (아니면 404 TIME_NOT_FOUND)
      */
     private void validateMedicationTimeBelongsToSchedule(MedicationTime medicationTime, MedicationSchedule medicationSchedule) {
         if (!medicationTime.getMedicationSchedule().getMedicationScheduleId()
@@ -199,18 +199,31 @@ public class MedicationRecordService {
             log.warn("MedicationTime {} does not belong to MedicationSchedule {}",
                     medicationTime.getMedicationTimeId(),
                     medicationSchedule.getMedicationScheduleId());
-            throw new InvalidInputException(ErrorCode.INVALID_MEDICATION_SCHEDULE);
+            // 없는 시각과 같은 404 (다른 회원의 시각 ID 가 있는지 400/404 차이로 알 수 없게)
+            throw new MedicationTimeNotFoundException();
         }
     }
 
     /**
-     * 실제 복용 시간 검증 - 미래 시간은 불가
+     * 실제 복용 시간 검증 - 미래 시간은 400 INVALID_PARAMETER (PUT /medication-doses 의 takenAt 과 같음)
      */
     private void validateRealTakeTime(LocalDateTime realTakeTime, LocalDateTime now) {
-        if (realTakeTime.isAfter(now)) {
+        if (realTakeTime != null && realTakeTime.isAfter(now)) {
             log.warn("Real take time {} is in the future", realTakeTime);
-            throw new InvalidInputException(ErrorCode.INVALID_DATE_RANGE);
+            throw new InvalidInputException(ErrorCode.INVALID_PARAMETER);
         }
+    }
+
+    /**
+     * 고칠 수 있는 기록인지 - 회차 날짜가 기록 가능 기간(오늘 포함 7일) 안이고 그 회차가 있어야 한다 (PUT /medication-doses 와 같은 규칙).
+     * 날짜를 모르는 예전 기록(V6 전)은 회차가 없어 고칠 수 없다.
+     */
+    private void validateEditableRecord(MedicationRecord record, LocalDateTime now) {
+        LocalDate scheduledDate = record.getScheduledDate();
+        if (scheduledDate == null) {
+            throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
+        }
+        validateRecordableDose(record.getMedicationSchedule(), record.getMedicationTime(), scheduledDate, true, now);
     }
 
     /**
@@ -237,21 +250,29 @@ public class MedicationRecordService {
     }
 
     /**
-     * 삭제된 복용 시간은 삭제 전에 예정됐던 회차만 기록할 수 있다
+     * PUT /medication-doses 와 같은 기록 규칙 ({@link MedicationDoseCommandService}):
+     * <ul>
+     *   <li>오늘(04:00 기준) 포함 7일 전보다 오래된 회차 날짜는 400 INVALID_DOSE_DATE (UX D8 - 예전에는 이 API 만 기간 제한이 없었다)</li>
+     *   <li>그 회차 전에 삭제된 복용 시각은 404</li>
+     *   <li>회차 조회와 같은 규칙으로 회차가 있어야 한다 - 복약 기간 밖, 복용을 끝낸 뒤(끝낸 날 제외, R4-008),
+     *       나중에 추가한 시각의 적용일 전은 400 INVALID_DOSE_DATE</li>
+     * </ul>
+     *
+     * @param recorded 이미 있는 기록을 고치는 것인지 (복용을 끝내기 전에 미리 기록한 회차, R4-001)
      */
-    private void validateTimeNotDeleted(MedicationTime medicationTime, LocalDate scheduledDate) {
-        if (medicationTime.isDeleted()
-                && medicationTime.isDeletedAt(DosePolicy.plannedAt(scheduledDate, medicationTime.getTakeTime()))) {
+    private void validateRecordableDose(MedicationSchedule schedule, MedicationTime time, LocalDate scheduledDate,
+                                        boolean recorded, LocalDateTime now) {
+        LocalDate today = DosePolicy.logicalDateOf(now);
+        if (scheduledDate.isAfter(today)
+                || scheduledDate.isBefore(today.minusDays(MedicationDoseCommandService.MAX_BACKFILL_DAYS))) {
+            log.warn("기록할 수 없는 회차 날짜 - scheduleId: {}, scheduledDate: {}, today: {}",
+                    schedule.getMedicationScheduleId(), scheduledDate, today);
+            throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
+        }
+        if (time.isDeleted() && time.isDeletedAt(DosePolicy.plannedAt(scheduledDate, time.getTakeTime()))) {
             throw new MedicationTimeNotFoundException();
         }
-    }
-
-    /**
-     * 회차 조회(/medication-doses)와 같은 규칙으로 그 날짜에 회차가 있어야 한다 - 복약 기간 밖, 복용을 끝낸 뒤,
-     * 나중에 추가한 시각의 적용일 전 기록은 400 INVALID_DOSE_DATE (예전에는 저장돼 누적 횟수·연속 기록에 섞였다)
-     */
-    private void validateDoseExists(MedicationSchedule schedule, MedicationTime time, LocalDate scheduledDate) {
-        if (!schedule.hasDose(time, scheduledDate)) {
+        if (!schedule.acceptsRecord(time, scheduledDate, recorded, today)) {
             log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, scheduledDate: {}",
                     schedule.getMedicationScheduleId(), time.getMedicationTimeId(), scheduledDate);
             throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
@@ -288,14 +309,11 @@ public class MedicationRecordService {
         LocalDateTime now = LocalDateTime.now(clock);
 
         // 복용 시간 검증
-        if (request.isTakeMedication() && request.realTakeTime() != null) {
-            validateRealTakeTime(request.realTakeTime(), now);
-        }
+        validateRealTakeTime(request.realTakeTime(), now);
 
         LocalDate scheduledDate = resolveScheduledDate(request, now);
         validateScheduledDate(scheduledDate, now);
-        validateTimeNotDeleted(medicationTime, scheduledDate);
-        validateDoseExists(medicationSchedule, medicationTime, scheduledDate);
+        validateRecordableDose(medicationSchedule, medicationTime, scheduledDate, false, now);
         validateNotDuplicated(medicationTime, scheduledDate);
 
         return new MedicationRecord(
@@ -320,7 +338,7 @@ public class MedicationRecordService {
     }
 
     /**
-     * 복약 기록 일괄 수정
+     * 복약 기록 일괄 수정 (단건 수정과 같은 검증, 하나라도 실패하면 전체 롤백)
      */
     @Transactional(rollbackFor = {Exception.class})
     public List<MedicationRecord> updateMedicationRecordsBatch(
@@ -332,6 +350,9 @@ public class MedicationRecordService {
                             .orElseThrow(MedicationRecordNotFoundException::new);
 
                     if (item.isTakeMedication() != null) {
+                        LocalDateTime now = LocalDateTime.now(clock);
+                        validateRealTakeTime(item.realTakeTime(), now);
+                        validateEditableRecord(record, now);
                         record.update(item.isTakeMedication(), item.realTakeTime());
                     }
 

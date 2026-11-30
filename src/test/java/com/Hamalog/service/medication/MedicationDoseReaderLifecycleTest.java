@@ -61,16 +61,63 @@ class MedicationDoseReaderLifecycleTest {
     }
 
     @Test
-    @DisplayName("다시 복용하면 끝낸 시각이 지워져 전체 기간이 다시 회차가 된다")
-    void resumeClearsFinish() {
+    @DisplayName("끝낸 날 다시 복용하면 시각을 그대로 두고 끝낸 시각만 지운다 (그날 회차가 그대로 돌아온다)")
+    void resumeOnFinishDayKeepsTimes() {
         MedicationSchedule schedule = schedule(12L, member(1L), "비타민", START, 30);
-        time(schedule, 102L, LocalTime.of(9, 0));
-        schedule.finish(LocalDateTime.of(2026, 11, 22, 12, 0));
+        MedicationTime morning = time(schedule, 102L, LocalTime.of(9, 0));
+        schedule.finish(LocalDateTime.of(2026, 11, 29, 8, 0));
 
-        schedule.activate();
+        List<MedicationTime> resumed = schedule.resume(NOW, time -> false);
 
+        assertThat(resumed).isEmpty();
         assertThat(schedule.getFinishedAt()).isNull();
+        assertThat(morning.isDeleted()).isFalse();
         assertThat(expand(schedule)).hasSize(10); // 11/20 ~ 11/29
+    }
+
+    @Test
+    @DisplayName("날이 바뀐 뒤 다시 복용하면 쉰 기간에는 회차가 없고, 같은 시각이 오늘부터 새로 생긴다 (끝내기 전 미리 기록한 끝낸 날 회차는 남음)")
+    void resumeAfterDaysSkipsPausedPeriod() {
+        MedicationSchedule schedule = schedule(14L, member(1L), "혈압약", START, 30);
+        MedicationTime morning = time(schedule, 105L, LocalTime.of(9, 0));
+        MedicationTime evening = time(schedule, 106L, LocalTime.of(20, 0));
+        schedule.finish(LocalDateTime.of(2026, 11, 24, 12, 0)); // 11/24 09:00 뒤, 20:00 전
+
+        List<MedicationTime> resumed = schedule.resume(NOW, time -> time == evening); // 11/24 20:00 은 미리 기록
+
+        assertThat(resumed).extracting(MedicationTime::getTakeTime)
+                .containsExactly(LocalTime.of(9, 0), LocalTime.of(20, 0));
+        assertThat(resumed).extracting(MedicationTime::getEffectiveFrom).containsOnly(NOW.toLocalDate());
+        assertThat(resumed).extracting(MedicationTime::getCreatedAt).containsOnly(NOW);
+        assertThat(morning.getDeletedAt()).isEqualTo(LocalDateTime.of(2026, 11, 24, 12, 0));
+        assertThat(evening.getDeletedAt()).as("미리 기록한 끝낸 날 20:00 회차는 남게 그날 끝까지")
+                .isEqualTo(LocalDateTime.of(2026, 11, 25, 4, 0));
+        List<MedicationDose> doses = expand(schedule);
+        assertThat(doses).extracting(MedicationDose::date).doesNotContain(
+                LocalDate.of(2026, 11, 25), LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 28));
+        assertThat(doses).filteredOn(dose -> dose.date().equals(LocalDate.of(2026, 11, 24))).hasSize(2);
+        assertThat(doses).filteredOn(dose -> dose.date().equals(NOW.toLocalDate()))
+                .extracting(dose -> dose.time().getTakeTime())
+                .containsExactly(LocalTime.of(9, 0), LocalTime.of(20, 0));
+    }
+
+    @Test
+    @DisplayName("다시 복용: 쉬는 동안 지운 시각도 끝낸 시각까지로 줄이고, 다시 복용한 날부터 적용되는 시각은 그대로 둔다")
+    void resumeTrimsTimesChangedWhilePaused() {
+        MedicationSchedule schedule = schedule(15L, member(1L), "항생제", START, 30);
+        MedicationTime old = time(schedule, 107L, LocalTime.of(8, 0));
+        schedule.finish(LocalDateTime.of(2026, 11, 24, 12, 0));
+        old.delete(LocalDateTime.of(2026, 11, 29, 4, 0)); // 쉬는 동안 지움 (오늘 04:00)
+        MedicationTime added = time(schedule, 108L, LocalTime.of(9, 0));
+        ReflectionTestUtils.setField(added, "effectiveFrom", NOW.toLocalDate()); // 오늘 새로 넣은 시각
+
+        List<MedicationTime> resumed = schedule.resume(NOW, time -> false);
+
+        assertThat(resumed).isEmpty();
+        assertThat(old.getDeletedAt()).isEqualTo(LocalDateTime.of(2026, 11, 24, 12, 0));
+        assertThat(added.isDeleted()).isFalse();
+        assertThat(expand(schedule)).filteredOn(dose -> dose.date().isAfter(LocalDate.of(2026, 11, 24)))
+                .extracting(MedicationDose::date).containsExactly(NOW.toLocalDate());
     }
 
     @Test

@@ -2,7 +2,7 @@
 # 로컬 백엔드 기동 + 시드 (로컬 Redis DB 5). 앱 개발·QA 용.
 #
 # DB 는 기본이 로컬 MySQL 8.4 (Docker, 운영과 같은 Flyway 스키마, 재시작해도 데이터 유지 - application-local-mysql.properties).
-#   HAMALOG_LOCAL_DB=h2 scripts/dev-up.sh  → 예전처럼 H2 인메모리 (재시작하면 데이터 초기화)
+#   HAMALOG_LOCAL_DB=h2 scripts/dev-up.sh  → 예전처럼 H2 인메모리 (재시작하면 데이터 초기화, H2 는 운영 jar 에 없어 bootRun 으로 띄움)
 #   scripts/dev-db-reset.sh                → 로컬 MySQL 데이터를 지우고 처음부터
 # 사용: scripts/dev-up.sh   (Ctrl+C 로 종료)
 #
@@ -48,11 +48,17 @@ if [ "$DB_MODE" = "mysql" ]; then
 fi
 
 LOG="${TMPDIR:-/tmp}/hamalog-bootrun.log"
-# Gradle 데몬 안에서 돌리지 않고 jar 로 직접 띄운다 - 다른 작업이 `./gradlew --stop` 을 하면 bootRun 서버까지 꺼졌다
-echo "빌드 중..."
-./gradlew -q bootJar -x test
-JAR="$(ls -t build/libs/*.jar | grep -v -- '-plain.jar' | head -1)"
-java -jar "$JAR" --spring.profiles.active="$PROFILES" >"$LOG" 2>&1 &
+if [ "$DB_MODE" = "mysql" ]; then
+  # Gradle 데몬 안에서 돌리지 않고 jar 로 직접 띄운다 - 다른 작업이 `./gradlew --stop` 을 하면 bootRun 서버까지 꺼졌다
+  echo "빌드 중..."
+  ./gradlew -q bootJar -x test
+  JAR="$(ls -t build/libs/*.jar | grep -v -- '-plain.jar' | head -1)"
+  java -jar "$JAR" --spring.profiles.active="$PROFILES" >"$LOG" 2>&1 &
+else
+  # H2 는 운영 jar 에 넣지 않는다 (build.gradle testAndDevelopmentOnly) → bootRun 으로. --no-daemon 이라 데몬과 따로 돈다
+  echo "빌드·기동 중 (bootRun)..."
+  ./gradlew -q bootRun --no-daemon --args="--spring.profiles.active=$PROFILES" >"$LOG" 2>&1 &
+fi
 PID=$!
 trap 'kill $PID 2>/dev/null' INT TERM EXIT
 echo "기동 중... (로그: $LOG)"

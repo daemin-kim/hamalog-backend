@@ -1,15 +1,15 @@
 # Hamalog Project Context for AI Assistants
 
 ## 프로젝트 개요
-Hamalog는 **Spring Boot 3.4.5** 기반의 헬스케어 백엔드 시스템입니다.
+Hamalog는 **Spring Boot 3.5.16** 기반의 헬스케어 백엔드 시스템입니다.
 복약 스케줄 관리, 마음 일기 작성, 부작용 기록 기능을 제공합니다.
 
 ## 기술 스택
 - **Language**: Java 21 (OpenJDK)
-- **Framework**: Spring Boot 3.4.5, Spring Security, Spring Data JPA
+- **Framework**: Spring Boot 3.5.16, Spring Security, Spring Data JPA
 - **Database**: MySQL 8.0 (Production), H2 (Development/Test)
 - **Cache**: Redis 7 (CSRF 토큰, Rate Limiting, 캐싱)
-- **Auth**: JWT (jjwt 0.12.6) + CSRF 이중 보호
+- **Auth**: JWT (jjwt 0.13.0) + CSRF 이중 보호
 - **Migration**: Flyway
 - **Build**: Gradle
 - **Container**: Docker, Docker Compose

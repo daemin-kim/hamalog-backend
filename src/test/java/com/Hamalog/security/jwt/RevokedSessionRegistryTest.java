@@ -8,11 +8,16 @@ import static org.mockito.Mockito.*;
 
 import com.Hamalog.repository.security.LoginHistoryRepository;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -126,24 +131,30 @@ class RevokedSessionRegistryTest {
         new RevokedSessionRegistry(null, loginHistoryRepository, 1_800_000L).probeRedisWrite();
     }
 
+    /** 오래전에(TTL 보다 전) 만든 표식 - 평소 상태 */
+    private static final String OLD_MARKER = "2026-01-01T00:00:00Z 00000000-0000-0000-0000-000000000001";
+
     @Test
     @DisplayName("표식이 있으면(Redis 가 데이터를 갖고 있음) 아무것도 바꾸지 않는다 - 요청은 Redis 만 본다")
     void markerPresentKeepsRedisOnlyMode() {
-        when(redisTemplate.hasKey(RevokedSessionRegistry.MARKER_KEY)).thenReturn(true);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(RevokedSessionRegistry.MARKER_KEY)).thenReturn(OLD_MARKER);
         RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
 
         registry.checkRedisMarker();
+        registry.checkRedisMarker();
 
         assertThat(registry.isVerifyingWithDb()).isFalse();
-        verify(redisTemplate, never()).opsForValue();
+        verify(valueOperations, never()).setIfAbsent(anyString(), any());
         assertThat(registry.isRevoked("sid-unknown")).isFalse();
         verifyNoInteractions(loginHistoryRepository);
     }
 
     @Test
-    @DisplayName("표식이 없어졌으면(Redis 가 비었음) TTL 동안 DB 확인 모드 + 표식을 TTL 없이 다시 만든다 - 다른 인스턴스·재시작 전에 끝낸 세션도 막힌다")
+    @DisplayName("표식이 없어졌으면(Redis 가 비었음) TTL 동안 DB 확인 모드 + 표식을 '만든 시각 UUID' 로 TTL 없이 다시 만든다")
     void missingMarkerSwitchesToDatabaseMode() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(anyString(), any())).thenReturn(true);
         when(redisTemplate.hasKey(anyString())).thenReturn(false);
         when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-ended-elsewhere")).thenReturn(false);
         when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-live")).thenReturn(true);
@@ -156,7 +167,9 @@ class RevokedSessionRegistryTest {
         assertThat(registry.isVerifyingWithDb()).isTrue();
         assertThat(registry.isRevoked("sid-ended-elsewhere")).isTrue();
         assertThat(registry.isRevoked("sid-live")).isFalse();
-        verify(valueOperations).setIfAbsent(eq("session_revoked:__marker__"), anyString());
+        ArgumentCaptor<Object> marker = ArgumentCaptor.forClass(Object.class);
+        verify(valueOperations).setIfAbsent(eq("session_revoked:__marker__"), marker.capture());
+        assertThat(marker.getValue().toString()).matches("\\d{4}-\\d{2}-\\d{2}T\\S+Z [0-9a-f-]{36}");
         verify(valueOperations, never()).set(eq(RevokedSessionRegistry.MARKER_KEY), any(), any(Duration.class));
         // 모드는 access token 수명 + 60초 동안
         assertThat(verifyWithDbUntil(registry)).isBetween(before + 1_860_000L, System.currentTimeMillis() + 1_860_000L);
@@ -167,7 +180,7 @@ class RevokedSessionRegistryTest {
     @ExtendWith(OutputCaptureExtension.class)
     void warnsOncePerLoss(CapturedOutput output) {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(redisTemplate.hasKey(RevokedSessionRegistry.MARKER_KEY)).thenReturn(false, false, true, false);
+        when(valueOperations.get(RevokedSessionRegistry.MARKER_KEY)).thenReturn(null, null, OLD_MARKER, null);
         RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
 
         registry.checkRedisMarker();
@@ -182,7 +195,8 @@ class RevokedSessionRegistryTest {
     @Test
     @DisplayName("표식을 읽지 못해도(Redis 재시작·연결 끊김) DB 확인 모드 - 다시 붙은 Redis 가 비어 있어도 다음 확인 전부터 막힌다")
     void markerReadErrorVerifiesWithDatabase() {
-        when(redisTemplate.hasKey(RevokedSessionRegistry.MARKER_KEY)).thenThrow(new RedisConnectionFailureException("down"));
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(RevokedSessionRegistry.MARKER_KEY)).thenThrow(new RedisConnectionFailureException("down"));
         when(redisTemplate.hasKey("session_revoked:sid-ended-elsewhere")).thenReturn(false);   // 다시 붙었는데 비어 있음
         when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-ended-elsewhere")).thenReturn(false);
         RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
@@ -191,14 +205,13 @@ class RevokedSessionRegistryTest {
 
         assertThat(registry.isVerifyingWithDb()).isTrue();
         assertThat(registry.isRevoked("sid-ended-elsewhere")).isTrue();
-        verify(redisTemplate, never()).opsForValue();
+        verify(valueOperations, never()).setIfAbsent(anyString(), any());
     }
 
     @Test
     @DisplayName("표식을 다시 만들지 못해도(noeviction OOM) DB 확인 모드는 켜진다")
     void markerRecreateFailureStillVerifiesWithDatabase() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(redisTemplate.hasKey(anyString())).thenReturn(false);
         when(valueOperations.setIfAbsent(anyString(), any()))
                 .thenThrow(new org.springframework.data.redis.RedisSystemException("OOM", new RuntimeException("OOM")));
         RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
@@ -218,13 +231,14 @@ class RevokedSessionRegistryTest {
 
         verify(redisTemplate).hasKey("session_revoked:sid-1");
         verify(redisTemplate, never()).hasKey(RevokedSessionRegistry.MARKER_KEY);
+        verify(redisTemplate, never()).opsForValue();
     }
 
     @Test
     @DisplayName("기동할 때(요청을 받기 전) 쓰기 시험과 표식 확인을 한다")
     void startupRunsProbeAndMarkerCheck() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(redisTemplate.hasKey(RevokedSessionRegistry.MARKER_KEY)).thenReturn(false);
+        when(valueOperations.setIfAbsent(anyString(), any())).thenReturn(true);
         RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
 
         registry.afterSingletonsInstantiated();
@@ -233,6 +247,105 @@ class RevokedSessionRegistryTest {
         verify(valueOperations).setIfAbsent(eq(RevokedSessionRegistry.MARKER_KEY), anyString());
         assertThat(registry.isVerifyingWithDb()).isTrue();
         new RevokedSessionRegistry(null, loginHistoryRepository, 1_800_000L).afterSingletonsInstantiated();
+    }
+
+    /**
+     * M4: 같은 Redis 를 쓰는 인스턴스 둘. 예전에는 먼저 확인한 A 만 빈 것을 보고 표식을 다시 만들어 DB 확인 모드가 됐고,
+     * B 는 다시 생긴 표식을 보고 Redis 만 믿어 다른 인스턴스(재시작 전)가 끝낸 세션을 통과시켰다.
+     */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("인스턴스 둘: A 가 먼저 빈 Redis 에 표식을 다시 만들어도 B 는 값이 바뀐 것으로 알아채 DB 확인 모드 (한 번만 WARN)")
+    void otherInstanceSeesRecreatedMarker(CapturedOutput output) {
+        FakeRedis redis = new FakeRedis();
+        redis.data.put(RevokedSessionRegistry.MARKER_KEY, OLD_MARKER);
+        when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-ended-elsewhere")).thenReturn(false);
+        when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-live")).thenReturn(true);
+        RevokedSessionRegistry a = new RevokedSessionRegistry(redis.template, loginHistoryRepository, 1_800_000L);
+        RevokedSessionRegistry b = new RevokedSessionRegistry(redis.template, loginHistoryRepository, 1_800_000L);
+        a.afterSingletonsInstantiated();
+        b.afterSingletonsInstantiated();
+        assertThat(a.isVerifyingWithDb()).isFalse();
+        assertThat(b.isVerifyingWithDb()).as("오래된 표식 = 평소 상태").isFalse();
+
+        redis.data.clear();   // FLUSHDB (종료 기록 session_revoked:sid-ended-elsewhere 도 사라짐)
+        a.checkRedisMarker();
+        assertThat(a.isVerifyingWithDb()).isTrue();
+        assertThat(redis.data.get(RevokedSessionRegistry.MARKER_KEY)).as("A 가 새 값으로 다시 만듦").isNotEqualTo(OLD_MARKER);
+        assertThat(b.isRevoked("sid-ended-elsewhere")).as("B 가 확인하기 전 (최대 15초의 틈)").isFalse();
+
+        b.checkRedisMarker();
+
+        assertThat(b.isVerifyingWithDb()).as("표식은 있지만 B 가 본 값과 다르다").isTrue();
+        assertThat(b.isRevoked("sid-ended-elsewhere")).isTrue();
+        assertThat(b.isRevoked("sid-live")).isFalse();
+        assertThat(countOccurrences(output.getOut(), "표식(session_revoked:__marker__)이 바뀌었습니다")).isEqualTo(1);
+        b.checkRedisMarker();
+        a.checkRedisMarker();
+        assertThat(countOccurrences(output.getOut(), "이 바뀌었습니다")).as("같은 값이면 다시 알리지 않는다 (A 는 자기가 만든 값)")
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("다른 인스턴스가 표식을 다시 만든 직후(TTL 안)에 뜬 인스턴스도 만든 시각 + TTL 까지 DB 확인 모드, 오래된 표식이면 아님")
+    void instanceStartingRightAfterRecreationVerifiesWithDb() {
+        FakeRedis redis = new FakeRedis();
+        long createdAt = System.currentTimeMillis() - 600_000L;   // 10분 전에 다시 만듦
+        redis.data.put(RevokedSessionRegistry.MARKER_KEY, Instant.ofEpochMilli(createdAt) + " " + UUID.randomUUID());
+        RevokedSessionRegistry fresh = new RevokedSessionRegistry(redis.template, loginHistoryRepository, 1_800_000L);
+
+        fresh.afterSingletonsInstantiated();
+
+        assertThat(fresh.isVerifyingWithDb()).isTrue();
+        assertThat(verifyWithDbUntil(fresh)).as("만든 시각 + 31분 (지금부터가 아니라)").isEqualTo(createdAt + 1_860_000L);
+
+        redis.data.put(RevokedSessionRegistry.MARKER_KEY, "2026-01-01T00:00:00Z");   // 예전 버전이 만든 값 (만든 시각만)
+        RevokedSessionRegistry steady = new RevokedSessionRegistry(redis.template, loginHistoryRepository, 1_800_000L);
+        steady.afterSingletonsInstantiated();
+        assertThat(steady.isVerifyingWithDb()).isFalse();
+        redis.data.put(RevokedSessionRegistry.MARKER_KEY, "verify");   // 만든 시각을 모르는 값
+        RevokedSessionRegistry unknown = new RevokedSessionRegistry(redis.template, loginHistoryRepository, 1_800_000L);
+        unknown.afterSingletonsInstantiated();
+        assertThat(unknown.isVerifyingWithDb()).isFalse();
+    }
+
+    /**
+     * L2: 요청 경로에서 Redis 를 읽지 못하면 그 요청은 DB 로 판단하고, DB 확인 모드로도 바꾼다 - Redis 가 비어서 돌아와도
+     * 다음 표식 확인(최대 15초)을 기다리지 않고 막는다. 예전에는 그 요청만 DB 로 보고 다음 요청부터 Redis 만 믿었다.
+     */
+    @Test
+    @DisplayName("요청 경로의 Redis 읽기 오류도 DB 확인 모드로 바꾼다 - 비어서 돌아온 Redis 에서도 다음 표식 확인 전부터 막힌다")
+    void requestReadErrorSwitchesToDatabaseMode() {
+        when(redisTemplate.hasKey(anyString()))
+                .thenThrow(new RedisConnectionFailureException("down"))
+                .thenReturn(false);   // 다시 붙었는데 비어 있음
+        when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-live")).thenReturn(true);
+        when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-ended-elsewhere")).thenReturn(false);
+        RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
+
+        assertThat(registry.isRevoked("sid-live")).as("오류 중에는 DB").isFalse();
+
+        assertThat(registry.isVerifyingWithDb()).isTrue();
+        assertThat(registry.isRevoked("sid-ended-elsewhere")).as("Redis 에는 없지만 DB 로 막힘").isTrue();
+    }
+
+    /** 키-값 맵으로 흉내 낸 Redis (인스턴스끼리 공유) */
+    private static final class FakeRedis {
+        final Map<String, Object> data = new ConcurrentHashMap<>();
+        @SuppressWarnings("unchecked")
+        final RedisTemplate<String, Object> template = mock(RedisTemplate.class);
+
+        @SuppressWarnings("unchecked")
+        FakeRedis() {
+            ValueOperations<String, Object> ops = mock(ValueOperations.class);
+            when(template.opsForValue()).thenReturn(ops);
+            when(template.hasKey(anyString())).thenAnswer(inv -> data.containsKey(inv.<String>getArgument(0)));
+            when(ops.get(anyString())).thenAnswer(inv -> data.get(inv.<String>getArgument(0)));
+            doAnswer(inv -> data.put(inv.getArgument(0), inv.getArgument(1)))
+                    .when(ops).set(anyString(), any(), any(Duration.class));
+            when(ops.setIfAbsent(anyString(), any()))
+                    .thenAnswer(inv -> data.putIfAbsent(inv.getArgument(0), inv.getArgument(1)) == null);
+        }
     }
 
     private static long verifyWithDbUntil(RevokedSessionRegistry registry) {

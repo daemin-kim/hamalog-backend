@@ -38,6 +38,7 @@ class EmptiedRedisRevocationTest {
         ValueOperations<String, Object> ops = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(ops);
         when(redis.hasKey(anyString())).thenAnswer(inv -> redisData.containsKey(inv.<String>getArgument(0)));
+        when(ops.get(anyString())).thenAnswer(inv -> redisData.get(inv.<String>getArgument(0)));
         doAnswer(inv -> redisData.put(inv.getArgument(0), inv.getArgument(1)))
                 .when(ops).set(anyString(), any(), any(Duration.class));
         when(ops.setIfAbsent(anyString(), any()))
@@ -64,9 +65,12 @@ class EmptiedRedisRevocationTest {
     @DisplayName("다른 인스턴스(또는 재시작 전)가 로그아웃시킨 토큰: Redis 가 비면 표식 확인 전엔 통하고, 확인 뒤엔 DB 로 막힌다. 살아 있는 세션은 그대로")
     void loggedOutTokenStaysRejectedAfterRedisIsEmptied() {
         RedisTemplate<String, Object> redis = fakeRedis();
-        Instance a = startInstance(redis);   // Redis 가 처음 비어 있어 a 는 DB 확인 모드로 시작하고 표식을 만든다
-        Instance b = startInstance(redis);   // 표식이 있어 Redis 만 믿는 평소 상태
-        assertThat(a.sessions().isVerifyingWithDb()).isTrue();
+        // 오래전에 만든 표식이 있는 평소 상태 - 두 인스턴스 모두 Redis 만 믿는다
+        // (표식을 방금 다시 만든 Redis 에 뜬 인스턴스는 DB 확인 모드로 시작한다 - RevokedSessionRegistryTest)
+        redisData.put(RevokedSessionRegistry.MARKER_KEY, "2026-01-01T00:00:00Z 00000000-0000-0000-0000-000000000001");
+        Instance a = startInstance(redis);
+        Instance b = startInstance(redis);
+        assertThat(a.sessions().isVerifyingWithDb()).isFalse();
         assertThat(b.sessions().isVerifyingWithDb()).isFalse();
 
         String outToken = a.jwt().createAccessToken("out@hamalog.test", 1L, "sid-out");

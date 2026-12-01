@@ -317,8 +317,9 @@ class AuthSecurityVerificationTest {
         assertThat(redis.hasKey("jwt_blacklist:" + out.token())).isTrue();
         assertThat(redis.hasKey("session_revoked:" + outSid)).isTrue();
 
-        // 이 로그아웃을 메모리에 갖고 있지 않은 다른 인스턴스, 표식이 있는 평소 상태 (Redis 만 본다)
-        redis.opsForValue().setIfAbsent(MARKER_KEY, "verify");
+        // 이 로그아웃을 메모리에 갖고 있지 않은 다른 인스턴스, 오래전에 만든 표식이 있는 평소 상태 (Redis 만 본다).
+        // 표식을 방금 만든 Redis(이 테스트의 앱이 기동하며 만듦)에 뜬 인스턴스는 그 뒤 31분 동안 DB 로도 보므로 만든 시각을 옛날로
+        redis.opsForValue().set(MARKER_KEY, "2026-01-01T00:00:00Z verify");
         RevokedSessionRegistry other = new RevokedSessionRegistry(redis, loginHistory, accessTokenMs);
         other.afterSingletonsInstantiated();
         assertThat(other.isVerifyingWithDb()).isFalse();

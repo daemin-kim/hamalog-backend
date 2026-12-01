@@ -173,22 +173,83 @@ public class MedicationSchedule {
 
     /**
      * 이 회차를 기록(새로 기록·수정·취소)할 수 있는지 - 회차 규칙 {@link #hasDose(MedicationTime, LocalDate, boolean)} 에
-     * 복용을 끝낸 날의 예외를 더한다 (R4-008).
+     * 오늘 안의 [되돌리기] 예외 두 가지를 더한다. 회차 API(단건·일괄, MedicationDoseCommandService)와 예전 기록 API
+     * (MedicationRecordService)가 모두 이 규칙을 쓴다. 기록 가능 기간(오늘 포함 7일)·시각 소속은 호출하는 쪽이 따로 본다.
      *
-     * <p>복용을 끝낸 날(04:00 기준 논리적 날짜)에는 끝낸 뒤 예정이던 회차도 기록을 받는다 - 끝내기 전에 미리 기록한 회차를
-     * 취소한 뒤 [되돌리기]로 다시 기록하면 예전에는 400 이었다. 목록에는 여전히 기록한 회차만 보인다. 다음 날부터는 받지 않는다.
-     * 기록 가능 기간(오늘 포함 7일)·시각 삭제는 호출하는 쪽이 따로 본다.
+     * <ul>
+     *   <li>이미 기록이 있는 회차(수정·취소): 회차 규칙 그대로 - 지운 시각·끝낸 뒤 회차라도 그 기록은 보이므로 고칠 수 있다.</li>
+     *   <li>새 기록: 회차가 있어야 한다. 예외는 <b>오늘(04:00 기준 논리적 날짜) 회차</b>에만 - 기록을 취소한 바로 그날 [되돌리기]
+     *       (같은 PUT)로 다시 기록할 수 있게:
+     *     <ul>
+     *       <li><b>복용을 끝낸 날</b>(R4-008): 오늘 끝냈으면 끝낸 뒤 예정이던 오늘 회차.</li>
+     *       <li><b>지우거나 바꾼 시각</b>(UX D50): 오늘 끝냈고({@code deleted_at} 이 오늘), 끝낼 때 오늘 회차에 기록이 있었고
+     *           ({@link MedicationTime#isEndedWithRecord()}), 같은 복용 시각을 다시 넣은 시각이 오늘 회차를 갖지 않을 때
+     *           ({@link #replacesToday}). 예: 기록한 08:00 을 지움 → 기록 취소(회차 사라짐) → [되돌리기] = 200,
+     *           기록한 08:00 을 09:00 으로 바꿈(09:00 은 내일부터) → 08:00 취소 → [되돌리기] = 200.</li>
+     *     </ul>
+     *   </li>
+     * </ul>
+     * 예전에는 오늘 끝난 시각이면 기록 여부와 상관없이 오늘 하루 종일 받고 날짜도 보지 않아, 같은 날 회차가 둘이 됐다 (리뷰 M1·L3):
+     * 기록 없던 08:00 을 지우고 08:00 을 다시 넣은 뒤 옛 08:00 기록, 08:00 기록 → 취소 → 09:00 으로 바꾼 뒤 옛 08:00 기록,
+     * 기록한 08:00 지움 → 취소 → 08:00 다시 넣음 → 옛 08:00 [되돌리기], 그리고 이틀 전에 지운 시각이 오늘 복용을 끝내면 그날 회차로
+     * 기록됐다. 이제 모두 받지 않는다 (지운 시각이면 호출하는 쪽이 404 TIME_NOT_FOUND - 앱은 '목록이 바뀌었어요' 로 다시 읽는다).
      *
      * @param recorded 이 회차에 지금 기록이 있는지
      * @param today    오늘 (04:00 기준 논리적 날짜)
      */
     public boolean acceptsRecord(MedicationTime time, LocalDate logicalDate, boolean recorded, LocalDate today) {
-        boolean finishedToday = !Boolean.TRUE.equals(this.isActive) && this.finishedAt != null
+        if (recorded || hasDose(time, logicalDate, false)) {
+            return hasDose(time, logicalDate, recorded);
+        }
+        if (!logicalDate.equals(today)) {
+            return false;
+        }
+        if (time.isDeletedAt(DosePolicy.plannedAt(logicalDate, time.getTakeTime()))) {
+            return undoableAfterEnding(time, today) && hasDose(time, logicalDate, true);
+        }
+        return isFinishedOn(today) && hasDose(time, logicalDate, true);
+    }
+
+    /** 오늘 복용을 끝냈는지 (04:00 기준 논리적 날짜) */
+    private boolean isFinishedOn(LocalDate today) {
+        return !Boolean.TRUE.equals(this.isActive) && this.finishedAt != null
                 && DosePolicy.logicalDateOf(this.finishedAt).equals(today);
-        // 오늘 지우거나 바꾼 시각의 오늘 회차도 오늘 안에는 받는다 - 기록 취소 뒤 [되돌리기] (UX D50). 다음 날부터는 받지 않는다
-        boolean timeEndedToday = time.getDeletedAt() != null && !time.isErased()
-                && DosePolicy.logicalDateOf(time.getDeletedAt()).equals(today);
-        return hasDose(time, logicalDate, recorded || finishedToday || timeEndedToday);
+    }
+
+    /** 오늘 지우거나 바꾼 시각의 오늘 회차를 [되돌리기]로 다시 기록할 수 있는지 (UX D50, {@link #acceptsRecord}) */
+    private boolean undoableAfterEnding(MedicationTime ended, LocalDate today) {
+        return ended.isEndedWithRecord() && !ended.isErased()
+                && DosePolicy.logicalDateOf(ended.getDeletedAt()).equals(today)
+                && this.medicationTimes.stream().noneMatch(other -> replacesToday(other, ended, today));
+    }
+
+    /**
+     * {@code other} 가 끝낸 시각과 같은 복용 시각으로 다시 넣은 시각이라 오늘 그 회차를 맡는지 - 그러면 옛 시각의 [되돌리기]는 받지 않는다
+     * (같은 날 같은 시각 회차가 둘이 되지 않게).
+     * <ul>
+     *   <li>복용 중이고 오늘부터 적용되는 같은 시각 (기록한 08:00 을 지우고 다시 넣은 08:00 은 내일부터라 해당 없음 - [되돌리기] 가능)</li>
+     *   <li>그 뒤에 다시 넣었다가 오늘 또 지운 같은 시각으로, 끝낼 때 기록이 있던 것 (그쪽 회차가 오늘 남거나 그쪽이 [되돌리기]를 받는다 -
+     *       나중에 생긴 쪽 하나만)</li>
+     * </ul>
+     */
+    private static boolean replacesToday(MedicationTime other, MedicationTime ended, LocalDate today) {
+        if (other == ended || other.isErased() || !other.getTakeTime().equals(ended.getTakeTime())
+                || !other.isEffectiveOn(today)) {
+            return false;
+        }
+        if (!other.isDeleted()) {
+            return true;
+        }
+        return other.isEndedWithRecord() && DosePolicy.logicalDateOf(other.getDeletedAt()).equals(today)
+                && createdAfter(other, ended);
+    }
+
+    /** a 가 b 보다 나중에 생긴 시각인지 (ID 순, 저장 전이면 생긴 시각) */
+    private static boolean createdAfter(MedicationTime a, MedicationTime b) {
+        if (a.getMedicationTimeId() != null && b.getMedicationTimeId() != null) {
+            return a.getMedicationTimeId() > b.getMedicationTimeId();
+        }
+        return a.getCreatedAt() != null && (b.getCreatedAt() == null || a.getCreatedAt().isAfter(b.getCreatedAt()));
     }
 
     /**

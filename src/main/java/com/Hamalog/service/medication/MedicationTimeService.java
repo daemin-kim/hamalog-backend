@@ -172,6 +172,8 @@ public class MedicationTimeService {
      * <ul>
      *   <li>변경한 논리일(04:00 기준) 전 회차는 그대로 (기록이 없으면 놓침 그대로)</li>
      *   <li>변경한 날 회차는 기록이 있을 때만 남는다 (deleted_at = 그날 04:00, 기록을 취소하면 사라짐 - UX D50)</li>
+     *   <li>그때 기록이 있었는지를 ended_with_record 에 남긴다 - 그 기록을 취소한 뒤 그날 안의 [되돌리기]는 이 시각만 받는다
+     *       (기록이 없던 시각은 받지 않는다 - 같은 시각을 다시 넣거나 다른 시각으로 바꾼 뒤 옛 시각이 기록돼 회차가 둘이 됐다, 리뷰 M1)</li>
      * </ul>
      * 예전에는 삭제한 순간을 deleted_at 에 넣어, 그날 이미 '안 먹음' 등으로 기록한 회차도 예정 시각이 지나지 않았으면 사라지고
      * 이미 지난 기록 없는 회차는 남아 같은 날 회차가 겹쳤다 (QA-019: 복용률 75% → 100%).
@@ -182,9 +184,9 @@ public class MedicationTimeService {
         boolean recordedToday = medicationRecordRepository
                 .existsByMedicationTime_MedicationTimeIdAndScheduledDate(time.getMedicationTimeId(), today);
         // 언제나 오늘 04:00 - 오늘 회차는 기록이 있을 때만 남는다 (MedicationSchedule#hasDose). 기록을 취소하면 회차도 사라지고
-        // (놓침으로 남지 않음), 그날 안에는 다시 기록을 받는다 ([되돌리기], acceptsRecord) - UX D50.
+        // (놓침으로 남지 않음), 그날 안에는 기록이 있던 시각만 다시 기록을 받는다 ([되돌리기], acceptsRecord) - UX D50.
         // 예전에는 기록이 있으면 내일 04:00 이라 그 뒤 기록을 취소하면 지운 시각의 오늘 회차가 MISSED 로 남았다 (리뷰)
-        time.delete(today.atTime(DosePolicy.DAY_START));
+        time.retire(today.atTime(DosePolicy.DAY_START), recordedToday);
         return recordedToday;
     }
 

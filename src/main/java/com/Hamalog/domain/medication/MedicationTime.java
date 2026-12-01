@@ -35,6 +35,13 @@ public class MedicationTime {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
+    /**
+     * 삭제·수정으로 끝낼 때({@link #retire}) 그날 회차에 기록이 있었는지 (V39). 그날 안의 [되돌리기]는 이 시각만 받는다
+     * (UX D50, {@link MedicationSchedule#acceptsRecord}). 처음부터 없던 시각({@link #erase()})·다시 복용 때 끝낸 시각은 false.
+     */
+    @Column(name = "ended_with_record", nullable = false)
+    private boolean endedWithRecord;
+
     @Version
     private Long version;
 
@@ -80,6 +87,19 @@ public class MedicationTime {
     public void delete(LocalDateTime deletedAt) {
         if (this.deletedAt == null) {
             this.deletedAt = deletedAt;
+        }
+    }
+
+    /**
+     * 삭제·수정으로 끝낸다 (MedicationTimeService.retire). 끝낸 날 회차에 기록이 있었는지도 남긴다 - 그 기록을 취소한 뒤
+     * 그날 안의 [되돌리기]는 기록이 있던 시각만 받는다 (UX D50). 이미 끝났으면 처음 값을 그대로 둔다.
+     *
+     * @param recordedThatDay 끝낸 날(04:00 기준 논리적 날짜) 회차에 기록이 있었는지
+     */
+    public void retire(LocalDateTime deletedAt, boolean recordedThatDay) {
+        if (this.deletedAt == null) {
+            this.deletedAt = deletedAt;
+            this.endedWithRecord = recordedThatDay;
         }
     }
 

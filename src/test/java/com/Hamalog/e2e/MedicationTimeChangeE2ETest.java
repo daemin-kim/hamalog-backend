@@ -2,6 +2,7 @@ package com.Hamalog.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -369,9 +370,7 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         deleteTime(morning);
         assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(morning, evening);
 
-        mockMvc.perform(delete("/medication-doses/{s}/{t}/{d}", scheduleId, morning, TODAY)
-                        .header("Authorization", bearerToken()))
-                .andExpect(status().isNoContent());
+        cancelDose(scheduleId, morning, TODAY);
 
         JsonNode cancelled = getJson("/medication-doses?date={d}", TODAY);
         assertThat(timeIds(cancelled)).as("지운 08:00 의 오늘 회차는 사라짐").containsExactly(evening);
@@ -405,6 +404,148 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
                         .content("{\"status\":\"TAKEN\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("D50: 기록한 08:00 을 09:00 으로 바꾸면(09:00 은 내일부터) 08:00 기록 취소 뒤 그날 [되돌리기]가 된다")
+    void cancelAfterEditingRecordedTimeAndUndoWorksSameDay() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+        JsonNode edited = editTime(morning, "09:00");
+        assertThat(edited.get("effectiveFrom").asString()).isEqualTo(TODAY.plusDays(1).toString());
+
+        cancelDose(scheduleId, morning, TODAY);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).isEmpty();
+
+        recordDose(scheduleId, morning, TODAY, "TAKEN"); // [되돌리기]
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(morning);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("리뷰 M1-A: 기록 없던 08:00 을 지우고 08:00 을 다시 넣으면 옛 08:00 기록은 단건·일괄·예전 기록 API 모두 404 TIME_NOT_FOUND - 오늘 08:00 하나")
+    void oldTimeDeletedWithoutRecordIsNotRecordableAfterReAdd() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        deleteTime(morning);
+        JsonNode reAdded = postTime(scheduleId, "08:00");
+        long newMorning = reAdded.get("medicationTimeId").asLong();
+        assertThat(reAdded.get("effectiveFrom").asString()).isEqualTo(TODAY.toString());
+
+        assertNotRecordable(scheduleId, morning, TODAY);
+
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(newMorning);
+        recordDose(scheduleId, newMorning, TODAY, "TAKEN");
+        JsonNode today = getJson("/medication-doses?date={d}", TODAY);
+        assertThat(timeIds(today)).containsExactly(newMorning);
+        assertThat(today.at("/summary/scheduled").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("리뷰 M1-B: 08:00 기록 → 취소 → 08:00 을 09:00 으로(오늘부터) 바꾸면 옛 08:00 다시 기록은 404 TIME_NOT_FOUND - 하루 1회 약의 오늘 회차는 09:00 하나")
+    void oldTimeEditedAfterCancelIsNotRecordable() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+        cancelDose(scheduleId, morning, TODAY);
+        JsonNode edited = editTime(morning, "09:00");
+        long nine = edited.get("medicationTimeId").asLong();
+        assertThat(edited.get("effectiveFrom").asString()).as("바꿀 때 08:00 에 기록이 없었다").isEqualTo(TODAY.toString());
+
+        assertNotRecordable(scheduleId, morning, TODAY);
+
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(nine);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("리뷰 M1: 08:00 기록 → 지움 → 기록 취소 → 08:00 다시 넣음(오늘부터) → 옛 08:00 [되돌리기]는 404 TIME_NOT_FOUND - 오늘 08:00 하나")
+    void undoOfOldTimeRejectedAfterReAddingSameTime() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+        deleteTime(morning);
+        cancelDose(scheduleId, morning, TODAY);
+        JsonNode reAdded = postTime(scheduleId, "08:00");
+        long newMorning = reAdded.get("medicationTimeId").asLong();
+        assertThat(reAdded.get("effectiveFrom").asString()).as("옛 08:00 의 오늘 기록을 취소해서").isEqualTo(TODAY.toString());
+
+        assertNotRecordable(scheduleId, morning, TODAY);
+
+        recordDose(scheduleId, newMorning, TODAY, "TAKEN");
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(newMorning);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("리뷰 L3: 이틀 전에 지운(그날 기록 없음) 시각은 오늘 복용을 끝내도 그날 회차를 기록할 수 없다 (404 TIME_NOT_FOUND), 끝낸 날 오늘 회차 [되돌리기]는 그대로")
+    void finishingTodayDoesNotReopenOldDeletedTime() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(4), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        long evening = addTime(scheduleId, "20:00");
+        deleteTime(morning);
+        // 이틀 전에 지운 것으로 옮긴다 (그날 04:00 에 끝남, 그날 기록 없음)
+        jdbcTemplate.update("UPDATE medication_time SET deleted_at = ? WHERE medication_time_id = ?",
+                TODAY.minusDays(2).atTime(4, 0), morning);
+        recordDose(scheduleId, evening, TODAY, "TAKEN"); // 저녁 약을 미리 먹고 복용 끝내기 (R4-001)
+        mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\": false}"))
+                .andExpect(status().isOk());
+
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.minusDays(2)))).containsExactly(evening);
+        assertNotRecordable(scheduleId, morning, TODAY.minusDays(2));
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.minusDays(2)))).containsExactly(evening);
+
+        // 끝낸 날 예외(R4-008): 끝내기 전에 미리 기록한 오늘 20:00 을 취소해도 오늘 안에는 [되돌리기]
+        cancelDose(scheduleId, evening, TODAY);
+        recordDose(scheduleId, evening, TODAY, "TAKEN");
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).contains(evening);
+    }
+
+    /**
+     * 그 회차 기록을 받지 않는다 - 회차 API 단건(PUT)·일괄(POST batch)과 예전 기록 API(POST /medication-record) 모두
+     * 404 TIME_NOT_FOUND (앱 R4-004 는 이 코드만 '목록이 바뀌었어요' 로 잡는다, 400·409 면 일반 실패 토스트)
+     */
+    private void assertNotRecordable(long scheduleId, long timeId, LocalDate date) throws Exception {
+        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, timeId, date)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"TAKEN\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
+        mockMvc.perform(post("/medication-doses/batch")
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"date\":\"%s\",\"doses\":[{\"scheduleId\":%d,\"timeId\":%d}]}",
+                                date, scheduleId, timeId)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
+        mockMvc.perform(post("/medication-record")
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"medicationScheduleId\":%d,\"medicationTimeId\":%d,"
+                                + "\"isTakeMedication\":true,\"scheduledDate\":\"%s\"}", scheduleId, timeId, date)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM medication_record WHERE medication_time_id = ? AND scheduled_date = ?",
+                Integer.class, timeId, date)).as("기록이 생기지 않았다").isZero();
+    }
+
+    private void cancelDose(long scheduleId, long timeId, LocalDate date) throws Exception {
+        mockMvc.perform(delete("/medication-doses/{s}/{t}/{d}", scheduleId, timeId, date)
+                        .header("Authorization", bearerToken()))
+                .andExpect(status().isNoContent());
     }
 
     private JsonNode postTime(long scheduleId, String takeTime) throws Exception {

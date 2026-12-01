@@ -245,7 +245,7 @@ public class MedicationRecordService {
      * PUT /medication-doses 와 같은 기록 규칙 ({@link MedicationDoseCommandService}):
      * <ul>
      *   <li>오늘(04:00 기준) 포함 7일 전보다 오래된 회차 날짜는 400 INVALID_DOSE_DATE (UX D8 - 예전에는 이 API 만 기간 제한이 없었다)</li>
-     *   <li>그 회차 전에 삭제된 복용 시각은 404</li>
+     *   <li>그 회차 전에 삭제된 복용 시각은 404 (기록이 남은 회차의 수정, 오늘 회차의 [되돌리기] D50 은 받는다)</li>
      *   <li>회차 조회와 같은 규칙으로 회차가 있어야 한다 - 복약 기간 밖, 복용을 끝낸 뒤(끝낸 날 제외, R4-008),
      *       나중에 추가한 시각의 적용일 전은 400 INVALID_DOSE_DATE</li>
      * </ul>
@@ -261,13 +261,14 @@ public class MedicationRecordService {
                     schedule.getMedicationScheduleId(), scheduledDate, today);
             throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
         }
-        // 회차 API(loadTarget)와 같은 규칙: 지운 시각은 기록이 남은 회차의 수정과 지운 그날 안의 [되돌리기](D50)만
-        // (리뷰: 다시 복용 뒤 보이는 기록을 이 API 로는 고칠 수 없었다 - 404 TIME_NOT_FOUND)
-        if (time.isDeleted() && time.isDeletedAt(DosePolicy.plannedAt(scheduledDate, time.getTakeTime()))
-                && !schedule.acceptsRecord(time, scheduledDate, recorded, today)) {
+        // 회차 API(loadTarget)와 같은 규칙 (MedicationSchedule#acceptsRecord): 지운 시각은 기록이 남은 회차의 수정과
+        // 기록이 있던 시각을 오늘 지운 뒤 오늘 회차의 [되돌리기](D50)만, 그 밖에는 404 TIME_NOT_FOUND
+        // (리뷰: 다시 복용 뒤 보이는 기록을 이 API 로는 고칠 수 없었다)
+        boolean accepted = schedule.acceptsRecord(time, scheduledDate, recorded, today);
+        if (!accepted && time.isDeleted() && time.isDeletedAt(DosePolicy.plannedAt(scheduledDate, time.getTakeTime()))) {
             throw new MedicationTimeNotFoundException();
         }
-        if (!schedule.acceptsRecord(time, scheduledDate, recorded, today)) {
+        if (!accepted) {
             log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, scheduledDate: {}",
                     schedule.getMedicationScheduleId(), time.getMedicationTimeId(), scheduledDate);
             throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);

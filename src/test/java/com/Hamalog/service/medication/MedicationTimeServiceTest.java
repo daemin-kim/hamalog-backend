@@ -233,6 +233,7 @@ class MedicationTimeServiceTest {
             // 옛 시각은 그대로 (지난 회차의 예정 시각·늦게 먹음 판정이 바뀌지 않음)
             assertThat(oldTime.getTakeTime()).isEqualTo(LocalTime.of(9, 0));
             assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
+            assertThat(oldTime.isEndedWithRecord()).as("기록 없이 끝남 - 오늘 [되돌리기] 없음 (리뷰 M1)").isFalse();
             ArgumentCaptor<MedicationTime> saved = ArgumentCaptor.forClass(MedicationTime.class);
             verify(medicationTimeRepository).save(saved.capture());
             assertThat(saved.getValue().getCreatedAt()).isEqualTo(NOW);
@@ -250,6 +251,7 @@ class MedicationTimeServiceTest {
             assertThat(result.effectiveFrom()).isEqualTo(NOW.toLocalDate().plusDays(1));
             // 옛 시각은 오늘 04:00 에 끝나고, 오늘 회차는 기록이 있어 남는다 (MedicationSchedule#hasDose 의 지운 날 예외, UX D50)
             assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
+            assertThat(oldTime.isEndedWithRecord()).as("취소한 뒤 오늘 [되돌리기]를 받는다").isTrue();
         }
 
         @Test
@@ -312,6 +314,7 @@ class MedicationTimeServiceTest {
             // then
             assertThat(time.isDeleted()).isTrue();
             assertThat(time.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
+            assertThat(time.isEndedWithRecord()).isFalse();
             assertThat(time.isDeletedAt(NOW.toLocalDate().minusDays(1).atTime(9, 0))).as("어제 회차는 그대로").isFalse();
             verify(medicationTimeRepository, never()).deleteById(any());
             verify(medicationTimeRepository, never()).delete(any());
@@ -330,6 +333,7 @@ class MedicationTimeServiceTest {
 
             // 오늘 04:00 에 끝남 - 오늘 20:00 회차는 기록이 있어서만 남는다 (취소하면 사라짐, UX D50). 실제 회차는 E2E 에서
             assertThat(time.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
+            assertThat(time.isEndedWithRecord()).as("기록이 있던 시각 - 취소 뒤 오늘 [되돌리기] 가능").isTrue();
         }
 
         @Test

@@ -70,7 +70,7 @@ Hamalog/
 │   ├── .env.example                         # 운영 환경변수 템플릿 (실제 .env 는 서버에만)
 │   ├── nginx/default.conf                   # Nginx (실제 IP 복원·요청 제한·업로드 6MB)
 │   ├── mysql/conf.d/hamalog.cnf             # MySQL 8.4 설정 (2 GB 서버용)
-│   └── scripts/                             # deploy.sh (배포·롤백), backup.sh (매일 백업)
+│   └── scripts/                             # deploy.sh (배포·롤백), backup.sh (매일 백업), restore.sh (복원)
 ├── scripts/
 │   ├── server-bootstrap.sh                  # 운영 서버 초기 설정 (Ubuntu 24.04)
 │   ├── verify-mysql-migrations.sh           # 실제 MySQL 8 에서 Flyway·엔티티·E2E 검증
@@ -456,7 +456,7 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
                      └──────────────┘   └──────────────────────┘   │ redis :6379  │ redis-data
                                                                     │ 7.4 (AOF)    │
                                                                     └──────────────┘
-  매일 03:30 backup.sh → /opt/hamalog/backups (mysqldump + 업로드 이미지, 7일) · Lightsail 자동 스냅샷
+  매일 03:30 backup.sh → /opt/hamalog/backups (mysqldump + 업로드 이미지, 7일) · Lightsail 자동 스냅샷 · 복원은 restore.sh (DEPLOY.md 10장)
 ```
 
 - 공개 포트 없음 (SSH 22 만 Lightsail 방화벽·ufw 에서 허용)

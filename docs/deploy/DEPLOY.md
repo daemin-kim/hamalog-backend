@@ -32,6 +32,23 @@ Lightsail 서울 · Ubuntu 24.04 · 2 GB ─ /opt/hamalog (docker compose, 프�
   9시간 밀려 저장되므로 앱이 기동 때 DB 시각과 JVM 시각을 비교해 30분 이상 다르면 **기동을 멈춘다**
   (`DatabaseTimeZoneVerifier`). 로그에 "DB 시각 … JVM 시각 … 다릅니다" 가 보이면 URL 의 시간대를 고친다.
 
+### 서버 후보 (2026-12 메모 - 운영 서버는 아직 정하지 않음, 당분간 로컬)
+
+앱 이미지는 **amd64·arm64 멀티 아키텍처**로 올라가므로(`deploy-main.yml`) 아래 어느 서버든 이 문서의 절차·compose 설정(2 GB 기준)을
+그대로 쓴다. arm64 이미지는 2026-12-01 로컬(Apple Silicon)에서 이 compose 스택으로 기동·health UP 을 확인했다.
+멀티 아키텍처 빌드가 main 에 들어가기 **전** 커밋의 이미지(와 지금 GHCR 의 `latest`)는 amd64 뿐이라 arm64 서버에서는 받을 수 없다
+(`deploy.sh` 가 pull 에서 멈추고 아무것도 바꾸지 않는다) → arm64 서버의 첫 배포·롤백은 그 뒤 커밋으로만.
+- **AWS EC2 t4g.small** (Graviton arm64, 2 vCPU·2 GiB, 서울): 1장의 Lightsail 과 거의 같다 (Ubuntu 24.04 arm64 AMI, 보안 그룹은 SSH 22 만,
+  `server-bootstrap.sh` 가 ufw 로 SSH 만 허용). T 계열은 기본이 크레딧 **unlimited**(초과 사용 과금)라 시작할 때 고급 세부 정보의
+  크레딧 사양을 **표준**으로 바꾼다. 공인 IPv4 는 탄력적 IP 여부와 관계없이 시간당 요금이 붙는다. 탄력적 IP 가 없으면 중지·시작 때 IP 가
+  바뀌어 `DEPLOY_HOST` 를 고쳐야 한다 (호스트 키는 디스크에 있어 `DEPLOY_SSH_FINGERPRINT` 는 그대로). 예산 알림을 켜 둔다.
+- **OCI Always Free Ampere A1** (arm64, 최대 2 OCPU·12 GB 무료, 홈 리전 서울로 가입 - 가입 뒤 못 바꿈): A1 은 "Out of host capacity" 로
+  만들기가 자주 실패하고(서울은 가용 영역 1개 → 잠시 뒤 재시도), 7일 동안 CPU·네트워크·메모리 사용률(95 백분위)이 모두 20% 미만이면
+  유휴로 보고 회수될 수 있다 (유료 계정 전환 시 Always Free 한도 안은 계속 무료). OCI Ubuntu 이미지에는 SSH 22 만 여는 iptables 규칙이
+  들어 있고, Oracle 은 **UFW 를 쓰지 말라**고 한다(부트 볼륨 접속 규칙이 지워져 재부팅 실패 가능) → `server-bootstrap.sh` 가 이 규칙을 감지하면
+  ufw 를 설치·사용하지 않는다. 그 규칙을 다시 읽으면(`iptables-restore`, netfilter-persistent 재시작) Docker 규칙이 지워지므로
+  그 뒤엔 `sudo systemctl restart docker`. 12 GB 를 쓰는 메모리 설정은 아직 없다 (옮길 때 정한다).
+
 ---
 
 ## 1. Lightsail 인스턴스 만들기
@@ -78,6 +95,7 @@ exit   # docker 그룹 적용을 위해 한 번 나갔다가 다시 접속
 
 스크립트가 하는 일: 시간대 Asia/Seoul · 스왑 2 GB · Docker Engine + compose 플러그인 · `/opt/hamalog` 에 `deploy/` 복사 ·
 `.env` 생성(DB·Redis 비밀번호는 무작위로 채움) · 자동 보안 업데이트(필요 시 04:30 재부팅) · ufw(SSH 만) · 매일 03:30 백업 cron.
+(이미지에 iptables 규칙이 있는 OCI Ubuntu 에서는 ufw 대신 그 규칙을 그대로 둔다 - 0장 '서버 후보')
 
 끝나면 채워야 할 `.env` 항목을 출력한다. 다음 단계에서 채운다.
 
@@ -189,9 +207,9 @@ ECDSA → RSA → ED25519 순으로 고르고, Ubuntu 24.04 는 세 가지를 �
 
 ## 6. 첫 배포
 
-1. GitHub → **Actions → Deploy to Lightsail → Run workflow** (branch `main`, image_tag 비움)
+1. GitHub → **Actions → Deploy to server → Run workflow** (branch `main`, image_tag 비움)
    또는 main 에 push.
-2. `Test · Build · Push image` → `Deploy to Lightsail` 순서로 진행된다 (보통 5~8분).
+2. `Test · Build · Push image` → `Deploy to server` 순서로 진행된다 (보통 5~8분).
    첫 기동 때 Flyway 가 V1..최신 마이그레이션을 빈 DB 에 적용한다.
 3. 이미지 패키지 `ghcr.io/daemin-kim/hamalog-backend` 는 예전 배포 때 만든 것이 이미 있고 **Public** 이다
    (2026-11-30 확인: 로그인 없이 받아짐). 서버는 배포 잡의 토큰으로도 로그인하므로 비공개로 바꿔도 된다.
@@ -250,7 +268,7 @@ docker stats --no-stream                   # 컨테이너별 메모리
 > 0.4개 164초였다. 배포가 "healthy 가 되지 않았습니다" 로 실패하는데 앱 로그에 오류가 없으면 콘솔 → 인스턴스 → 지표 →
 > **CPU 버스트 용량**을 보고, 바닥이면 회복된 뒤 다시 배포한다 (헬스체크 유예 300초는 0.4 CPU 기동도 받도록 잡은 값).
 
-**수동 (권장)**: GitHub → Actions → Deploy to Lightsail → Run workflow → `image_tag` 에 되돌릴 커밋의 **전체 SHA**
+**수동 (권장)**: GitHub → Actions → Deploy to server → Run workflow → `image_tag` 에 되돌릴 커밋의 **전체 SHA**
 (40자, 커밋 화면에서 복사) → 빌드 없이 그 이미지로 배포된다. 이때 서버로 복사되는 `deploy/` 설정(compose·nginx)은
 Run workflow 에서 고른 브랜치(보통 main 최신)의 것이다. 되돌릴 이미지가 예전 compose 설정(환경변수 이름 등)을 요구하면
 그 커밋의 `deploy/` 도 함께 되돌려야 한다.

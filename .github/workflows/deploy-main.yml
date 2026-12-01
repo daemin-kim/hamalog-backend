@@ -1,13 +1,15 @@
-# main 에 push 하면: 테스트 → jar → Docker 이미지(GHCR) → Lightsail 서버에 SSH 배포 → 헬스체크, 실패 시 자동 롤백
+# main 에 push 하면: 테스트 → jar → Docker 이미지(GHCR, amd64·arm64) → 운영 서버에 SSH 배포 → 헬스체크, 실패 시 자동 롤백
 # 수동 실행(Run workflow): image_tag 를 비우면 현재 커밋을 빌드해 배포, 이전 커밋 SHA 를 넣으면 그 이미지로 롤백
+# 이미지는 amd64·arm64 두 아키텍처를 한 태그(멀티 아키텍처 매니페스트)로 올리므로, 서버가 Lightsail(amd64)이든
+# AWS t4g(Graviton)·OCI Ampere A1 같은 arm64 든 자기 아키텍처 이미지를 받는다 (서버 후보: docs/deploy/DEPLOY.md 0장).
 #
 # 필요한 저장소 Secrets (Settings → Secrets and variables → Actions):
-#   DEPLOY_HOST            Lightsail 고정 IP
+#   DEPLOY_HOST            서버 공인 IP (Lightsail 고정 IP, EC2 탄력적 IP 등)
 #   DEPLOY_USER            SSH 계정 (Ubuntu 이미지는 ubuntu)
 #   DEPLOY_SSH_KEY         배포 전용 SSH 개인 키 (공개 키는 서버 ~/.ssh/authorized_keys)
 #   DEPLOY_SSH_FINGERPRINT (선택) 서버 호스트 키 SHA256 지문 - 넣으면 중간자 공격 방지
 # 앱 비밀값은 GitHub 에 두지 않는다 (서버 /opt/hamalog/.env). 자세한 절차: docs/deploy/DEPLOY.md
-name: Deploy to Lightsail
+name: Deploy to server
 
 on:
   push:
@@ -71,14 +73,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # arm64 이미지는 QEMU 에뮬레이션으로 같은 잡에서 만든다. Dockerfile 이 하는 일은 apk add 한 번과
+      # 미리 만든 jar 복사뿐이라 에뮬레이션 비용이 수십 초다. 이렇게 하면 테스트·jar 빌드는 한 번, 두 아키텍처가 한 태그로
+      # 동시에 올라간다 (arm 러너 ubuntu-24.04-arm 으로 나누면 아키텍처별 잡 + 매니페스트 합치는 잡이 더 필요하다.
+      # Dockerfile 에 무거운 RUN 이 생겨 에뮬레이션이 느려지면 그때 바꾼다 - 공개 저장소는 arm 러너도 무료)
+      - name: Set up QEMU (arm64)
+        uses: docker/setup-qemu-action@v4.4.0
+        with:
+          platforms: arm64
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
 
-      - name: Build and push image (sha + latest)
+      - name: Build and push image (sha + latest, amd64 + arm64)
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
@@ -89,8 +100,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # 서버 아키텍처가 둘 중 어느 쪽이든 받을 수 있는지 (하나라도 빠지면 그 서버의 배포가 pull 에서 멈춘다)
+      - name: Check image platforms
+        run: |
+          platforms="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" | grep -E '^ +Platform:' | awk '{print $2}')"
+          echo "$platforms"
+          for p in linux/amd64 linux/arm64; do
+            grep -qE "^$p(/|\$)" <<<"$platforms" || { echo "::error::이미지에 $p 가 없습니다"; exit 1; }
+          done
+
   deploy:
-    name: Deploy to Lightsail
+    name: Deploy to server
     needs: build
     # 롤백(image_tag 지정)이면 build 를 건너뛰고 바로 배포
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}

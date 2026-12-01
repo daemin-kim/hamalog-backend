@@ -2,6 +2,8 @@ package com.Hamalog.security.jwt;
 
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.AccountDeletionScheduledException;
+import com.Hamalog.logging.LoggingConstants;
+import com.Hamalog.logging.MDCUtil;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.security.CustomUserDetails;
 import com.Hamalog.security.RequestPaths;
@@ -93,6 +95,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             MDC.remove("security.clientIp");
             MDC.remove("security.userAgent");
             MDC.remove("security.authenticatedUser");
+            MDC.remove(MDCUtil.USER_ID);
         }
     }
 
@@ -131,6 +134,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities()));
             String principal = memberId != null ? "memberId:" + memberId : SensitiveDataMasker.maskEmail(loginId);
             MDC.put("security.authenticatedUser", principal);
+            MDC.put(MDCUtil.USER_ID, principal);
+            request.setAttribute(LoggingConstants.AUTHENTICATED_PRINCIPAL_ATTRIBUTE, principal);
             log.debug("[SECURITY] Authentication successful - user={} method={} uri={}", principal, method, path);
             return CONTINUE;
         } catch (AuthenticationException | JwtException | IllegalArgumentException | IllegalStateException e) {

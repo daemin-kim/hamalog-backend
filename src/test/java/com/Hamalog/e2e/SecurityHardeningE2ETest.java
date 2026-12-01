@@ -6,12 +6,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.Hamalog.controller.medication.MedicationScheduleGroupController;
 import com.Hamalog.logging.LoggingConstants;
 import com.Hamalog.logging.RequestLoggingFilter;
+import com.Hamalog.logging.StructuredLogger;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -116,6 +118,32 @@ class SecurityHardeningE2ETest extends BaseE2ETest {
                     assertThat(event.getFormattedMessage()).doesNotContain("우울증약그룹"));
             assertThat(appender.list).anySatisfy(event ->
                     assertThat(event.getFormattedMessage()).contains("***(6자)"));
+        }
+
+        @Test
+        @DisplayName("요청 로그의 user_id 는 인증된 회원의 memberId (예전엔 보안 필터보다 앞이라 늘 anonymous), 로그인 ID(이메일)는 남기지 않는다")
+        void apiLogCarriesMemberIdNotLoginId() throws Exception {
+            loginAsTestMember();
+            Logger logger = (Logger) LoggerFactory.getLogger(StructuredLogger.class);
+            Level previous = logger.getLevel();
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            logger.setLevel(Level.INFO);
+            try {
+                mockMvc.perform(get("/member/profile").header("Authorization", bearerToken()))
+                        .andExpect(status().isOk());
+                mockMvc.perform(get("/member/profile")).andExpect(status().isUnauthorized());
+            } finally {
+                logger.detachAppender(appender);
+                logger.setLevel(previous);
+            }
+
+            assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .anySatisfy(line -> assertThat(line).contains("status=200")
+                            .contains("user_id=memberId:" + testMember.getMemberId()))
+                    .anySatisfy(line -> assertThat(line).contains("status=401").contains("user_id=anonymous"))
+                    .allSatisfy(line -> assertThat(line).doesNotContain(testMember.getLoginId()));
         }
     }
 }

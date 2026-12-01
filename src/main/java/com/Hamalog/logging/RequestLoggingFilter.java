@@ -41,6 +41,14 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         this.securityContextUtils = securityContextUtils;
     }
 
+    private static final String ANONYMOUS = "anonymous";
+
+    /** JWT 필터가 남긴 로그용 주체 ("memberId:15"), 인증하지 않은 요청이면 anonymous - 로그에 로그인 ID(이메일)를 남기지 않는다 */
+    private static String principalOf(HttpServletRequest request) {
+        Object principal = request.getAttribute(LoggingConstants.AUTHENTICATED_PRINCIPAL_ATTRIBUTE);
+        return principal instanceof String value ? value : ANONYMOUS;
+    }
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
@@ -68,7 +76,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         response.setHeader(LoggingConstants.CORRELATION_ID_HEADER, correlationId);
         response.setHeader(REQUEST_ID_HEADER, requestId);
 
-        String user = securityContextUtils.getCurrentUserId();
+        String user = ANONYMOUS; // 이 필터는 보안 필터보다 앞이라 아직 인증 전 - 체인을 마친 뒤 다시 읽는다 ({@link #principalOf})
         String ip = securityContextUtils.getClientIpAddress(request);
         String ua = securityContextUtils.sanitizeUserAgent(request.getHeader("User-Agent"));
         String requestType = securityContextUtils.determineRequestType(request.getRequestURI());
@@ -85,6 +93,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             log.debug("REQ [{}] {} {} | User: {} | IP: {}",
                     requestType, request.getMethod(), request.getRequestURI(), user, ip);
             filterChain.doFilter(request, statusAwareResponse);
+            user = principalOf(request);
 
             long took = System.currentTimeMillis() - start;
             int status = resolveStatus(statusAwareResponse, false);
@@ -93,6 +102,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             logStructuredApiOnce(request, buildEvent(request, requestType, user, ip, ua, took, status, requestParams));
         } catch (Exception ex) {
             requestFailed = true;
+            user = principalOf(request);
             long took = System.currentTimeMillis() - start;
             int status = resolveStatus(statusAwareResponse, true);
             request.setAttribute(LoggingConstants.RESPONSE_STATUS_ATTRIBUTE, status);

@@ -164,8 +164,8 @@ public class MedicationDoseCommandService {
         // 새 기록은 끝낸 날에만 받는다 (취소 뒤 되돌리기, R4-008). 다음 날부터는 기록 없는 끝낸 뒤 회차는 없다
         boolean recorded = medicationRecordRepository
                 .existsByMedicationTime_MedicationTimeIdAndScheduledDate(time.getMedicationTimeId(), date);
-        // 지운 시각은 그날 지운 뒤 회차에 기록이 남아 있을 때만 (그 기록의 수정·취소), 그 밖에는 없는 시각
-        if (time.isDeletedAt(plannedAt) && !schedule.hasDose(time, date, recorded)) {
+        // 지운 시각은 그날 지운 뒤 회차에 기록이 있을 때(수정·취소)와 지운 그날 안의 [되돌리기](D50)만, 그 밖에는 없는 시각
+        if (time.isDeletedAt(plannedAt) && !schedule.acceptsRecord(time, date, recorded, DosePolicy.logicalDateOf(now))) {
             throw new MedicationTimeNotFoundException();
         }
         if (!schedule.acceptsRecord(time, date, recorded, DosePolicy.logicalDateOf(now))) {

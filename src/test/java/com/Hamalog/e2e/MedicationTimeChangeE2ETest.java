@@ -12,7 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +29,9 @@ import tools.jackson.databind.JsonNode;
 class MedicationTimeChangeE2ETest extends RecordE2ESupport {
 
     private static final LocalDate YESTERDAY = TODAY.minusDays(1);
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -279,6 +284,127 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         JsonNode earliest = getJson("/medication-doses?date={d}", TODAY.minusDays(3));
         assertThat(timeIds(earliest)).as("지운 08:00 은 없고, 기록한 20:00 은 남음").containsExactly(evening);
         assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(newEvening);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("등록한 날: 소급 기록한 08:00 을 지우고 08:00 을 다시 넣어도 지난 날짜에 08:00 이 둘이 되지 않는다 - 새 08:00 은 오늘부터 (리뷰 2차)")
+    void reAddOnRegistrationDayDoesNotDuplicatePastDays() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createScheduleRegisteredNow(TODAY.minusDays(3), 7, "혈압약");
+        long first = postTime(scheduleId, "08:00").get("medicationTimeId").asLong();
+        recordDose(scheduleId, first, YESTERDAY, "TAKEN");
+
+        deleteTime(first);
+        JsonNode reAdded = postTime(scheduleId, "08:00");
+        long second = reAdded.get("medicationTimeId").asLong();
+
+        assertThat(reAdded.get("effectiveFrom").asString()).isEqualTo(TODAY.toString());
+        assertThat(timeIds(getJson("/medication-doses?date={d}", YESTERDAY))).containsExactly(first);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.minusDays(3)))).containsExactly(first);
+        JsonNode today = getJson("/medication-doses?date={d}", TODAY);
+        assertThat(timeIds(today)).containsExactly(second);
+        assertThat(dose(today, second).get("totalCount").asInt()).isEqualTo(7);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("등록한 날: 소급 기록한 08:00 을 지우고 기록 없는 20:00 을 08:00 으로 바꿔도 지난 날짜에 08:00 하나 (리뷰 2차)")
+    void editIntoRetiredTimeOnRegistrationDayDoesNotDuplicatePastDays() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createScheduleRegisteredNow(TODAY.minusDays(3), 7, "혈압약");
+        long morning = postTime(scheduleId, "08:00").get("medicationTimeId").asLong();
+        long evening = postTime(scheduleId, "20:00").get("medicationTimeId").asLong();
+        recordDose(scheduleId, morning, YESTERDAY, "TAKEN");
+
+        deleteTime(morning);
+        long moved = editTime(evening, "08:00").get("medicationTimeId").asLong();
+
+        assertThat(timeIds(getJson("/medication-doses?date={d}", YESTERDAY))).as("20:00 은 처음부터 없던 시각(D49)")
+                .containsExactly(morning);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(moved);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("D49 로 처음부터 없던 시각은 나중에 시작일을 앞당겨도 되살아나지 않고 기록도 받지 않는다 (리뷰 2차)")
+    void erasedTimeStaysGoneWhenStartMovesEarlier() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createScheduleRegisteredNow(TODAY, 7, "혈압약");
+        long morning = postTime(scheduleId, "08:00").get("medicationTimeId").asLong();
+        long nine = editTime(morning, "09:00").get("medicationTimeId").asLong();
+        long dropped = postTime(scheduleId, "13:00").get("medicationTimeId").asLong();
+        deleteTime(dropped);
+
+        mockMvc.perform(put("/medication-schedule/{id}", scheduleId)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("name", "혈압약",
+                                "startOfAd", TODAY.minusDays(3).toString(), "prescriptionDays", 7, "perDay", 1,
+                                "alarmType", "SOUND"))))
+                .andExpect(status().isOk());
+
+        JsonNode earliest = getJson("/medication-doses?date={d}", TODAY.minusDays(3));
+        assertThat(timeIds(earliest)).containsExactly(nine);
+        assertThat(dose(earliest, nine).get("totalCount").asInt()).isEqualTo(7);
+        for (long gone : List.of(morning, dropped)) {
+            mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, gone, TODAY.minusDays(3))
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"TAKEN\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("D50: 오늘 기록한 08:00 을 지운 뒤 기록을 취소하면 그 회차도 사라진다(놓침 아님), 그날 안에는 [되돌리기]로 다시 기록된다")
+    void cancelAfterDeletingRemovesDoseAndUndoWorksSameDay() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(2), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        long evening = addTime(scheduleId, "20:00");
+        recordDose(scheduleId, morning, TODAY, "TAKEN");
+        deleteTime(morning);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(morning, evening);
+
+        mockMvc.perform(delete("/medication-doses/{s}/{t}/{d}", scheduleId, morning, TODAY)
+                        .header("Authorization", bearerToken()))
+                .andExpect(status().isNoContent());
+
+        JsonNode cancelled = getJson("/medication-doses?date={d}", TODAY);
+        assertThat(timeIds(cancelled)).as("지운 08:00 의 오늘 회차는 사라짐").containsExactly(evening);
+        assertThat(cancelled.at("/summary/missed").asInt()).isZero();
+
+        recordDose(scheduleId, morning, TODAY, "TAKEN"); // [되돌리기] - 같은 PUT
+        assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(morning, evening);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("D50: 지운 날이 지나면 그날 회차의 기록 취소 뒤 다시 기록은 받지 않는다 (목록에도 없음)")
+    void undoIsOnlyForTheDayTheTimeEnded() throws Exception {
+        loginAsTestMember();
+        long scheduleId = createSchedule(TODAY.minusDays(3), 7, "혈압약");
+        long morning = addTime(scheduleId, "08:00");
+        recordDose(scheduleId, morning, YESTERDAY, "TAKEN");
+        deleteTime(morning);
+        // 어제 지운 것으로 옮긴다 (어제 04:00 에 끝남, 어제 회차는 기록이 있어 남음)
+        jdbcTemplate.update("UPDATE medication_time SET deleted_at = ? WHERE medication_time_id = ?",
+                YESTERDAY.atTime(4, 0), morning);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", YESTERDAY))).containsExactly(morning);
+
+        mockMvc.perform(delete("/medication-doses/{s}/{t}/{d}", scheduleId, morning, YESTERDAY)
+                        .header("Authorization", bearerToken()))
+                .andExpect(status().isNoContent());
+        assertThat(timeIds(getJson("/medication-doses?date={d}", YESTERDAY))).isEmpty();
+        mockMvc.perform(put("/medication-doses/{s}/{t}/{d}", scheduleId, morning, YESTERDAY)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"TAKEN\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TIME_NOT_FOUND"));
     }
 
     private JsonNode postTime(long scheduleId, String takeTime) throws Exception {

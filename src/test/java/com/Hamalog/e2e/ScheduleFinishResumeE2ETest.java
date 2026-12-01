@@ -166,6 +166,35 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
         assertThat(summary.get("todayTaken").asInt()).isEqualTo(1);
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("다시 복용 뒤 보이는 끝낸 날 기록은 예전 기록 API 로도 고칠 수 있다 - 회차 API 와 같은 규칙 (리뷰 2차: 404 TIME_NOT_FOUND 였다)")
+    void legacyRecordApiCanEditVisibleRecordAfterResume() throws Exception {
+        loginAsTestMember();
+        LocalDate finishDay = TODAY.minusDays(1);
+        long scheduleId = createSchedule(TODAY.minusDays(3), 14, "혈압약");
+        long evening = addTime(scheduleId, "20:00");
+        recordTakenAt(scheduleId, evening, finishDay, finishDay.atTime(9, 0)); // 끝내기 전 미리 기록
+        setActive(scheduleId, false);
+        finishedAt(scheduleId, finishDay.atTime(10, 0));
+        setActive(scheduleId, true);
+        assertThat(timeIds(getJson("/medication-doses?date={d}", finishDay))).containsExactly(evening);
+
+        JsonNode records = objectMapper.readTree(mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .get("/medication-record/list/{id}", scheduleId)
+                                .header("Authorization", bearerToken()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        long recordId = records.findValues("medicationRecordId").getFirst().asLong();
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/medication-record/{id}", recordId)
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isTakeMedication\":false,\"realTakeTime\":null}"))
+                .andExpect(status().isOk());
+    }
+
     private JsonNode setActive(long scheduleId, boolean active) throws Exception {
         String body = mockMvc.perform(patch("/medication-schedule/{id}/active", scheduleId)
                         .header("Authorization", bearerToken())

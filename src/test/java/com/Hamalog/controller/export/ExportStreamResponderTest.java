@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.catalina.connector.ClientAbortException;
 import org.junit.jupiter.api.AfterEach;
@@ -183,10 +184,36 @@ class ExportStreamResponderTest {
     @Test
     @DisplayName("시간 초과: 보내기 전이면 Spring 기본 처리(503), 보낸 뒤면 연결을 끊는 예외를 결과로")
     void timeout() throws Exception {
-        ExportStreamResponder.CloseOnCompletion interceptor = new ExportStreamResponder.CloseOnCompletion(export, response);
+        ExportStreamResponder.CloseOnCompletion interceptor =
+                new ExportStreamResponder.CloseOnCompletion(export, response, new AtomicBoolean());
 
         assertThat(interceptor.handleTimeout(null, null)).isSameAs(CallableProcessingInterceptor.RESULT_NONE);
         response.setCommitted(true);
         assertThat(interceptor.handleTimeout(null, null)).isInstanceOf(ExportStreamAbortedException.class);
+    }
+
+    @Test
+    @DisplayName("요청이 끝나도 스트리밍을 시작했으면 자리는 스트리밍 스레드가 끝날 때 돌려준다 (시간 초과 직후 한도 초과 방지, 리뷰)")
+    void afterCompletionReleasesOnlyIfStreamingNeverStarted() {
+        AtomicBoolean streaming = new AtomicBoolean();
+        ExportStreamResponder.CloseOnCompletion interceptor =
+                new ExportStreamResponder.CloseOnCompletion(export, response, streaming);
+
+        streaming.set(true);
+        interceptor.afterCompletion(null, null);
+        org.mockito.Mockito.verify(export, org.mockito.Mockito.never()).close();
+
+        streaming.set(false);
+        interceptor.afterCompletion(null, null);
+        org.mockito.Mockito.verify(export).close();
+    }
+
+    @Test
+    @DisplayName("시간 초과로 끊긴 스트리밍(interrupt)은 장애가 아니다 - DB 대기 중이면 감싸여 와도 알아본다")
+    void interruptedIsRecognized() {
+        assertThat(ExportStreamResponder.isInterrupted(
+                new RuntimeException(new java.sql.SQLException("wait", new InterruptedException())))).isTrue();
+        assertThat(ExportStreamResponder.isInterrupted(new java.io.InterruptedIOException())).isTrue();
+        assertThat(ExportStreamResponder.isInterrupted(new IllegalStateException("db"))).isFalse();
     }
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.domain.medication.MedicationRecord;
@@ -451,6 +452,8 @@ class MedicationRecordServiceTest {
             // 2026-11-28 10:00 에 삭제 → 11-28 08:00 회차는 유효, 11-29 08:00 회차는 없음
             LocalDateTime deletedAt = LocalDateTime.of(2026, 11, 28, 10, 0);
             when(mockTime.isDeletedAt(any())).thenAnswer(inv -> !((LocalDateTime) inv.getArgument(0)).isBefore(deletedAt));
+            // 지운 뒤 회차는 회차 규칙(acceptsRecord: 기록이 있거나 지운 그날 안의 되돌리기만)이 받지 않는다
+            when(mockSchedule.acceptsRecord(any(), eq(LocalDate.of(2026, 11, 29)), anyBoolean(), any())).thenReturn(false);
             var afterDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 29));
             var beforeDeletion = new MedicationRecordCreateRequest(1L, 1L, false, null, LocalDate.of(2026, 11, 28));
 

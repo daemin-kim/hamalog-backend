@@ -184,7 +184,7 @@ public class ExportJsonWriter {
                 page -> moodDiaryRepository.findByMember_MemberIdOrderByDiaryDateAsc(memberId, page),
                 ExportJsonWriter::diaryRows);
         long symptoms = writeSlices(gen, "sideEffectRecords",
-                page -> sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAsc(memberId, page),
+                page -> sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAscSideEffectRecordIdAsc(memberId, page),
                 this::sideEffectRows);
         writeField(gen, "customSideEffects", transactions.read(() -> customSideEffects(memberId)));
         long sleeps = writeSlices(gen, "sleepRecords",

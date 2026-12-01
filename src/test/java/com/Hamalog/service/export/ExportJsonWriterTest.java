@@ -120,7 +120,7 @@ class ExportJsonWriterTest {
         when(recordRepository.findForExportByMemberId(eq(MEMBER_ID), any())).thenReturn(new SliceImpl<>(List.of()));
         when(moodDiaryRepository.findByMember_MemberIdOrderByDiaryDateAsc(eq(MEMBER_ID), any()))
                 .thenReturn(new SliceImpl<>(List.of()));
-        when(sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAsc(eq(MEMBER_ID), any()))
+        when(sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAscSideEffectRecordIdAsc(eq(MEMBER_ID), any()))
                 .thenReturn(new SliceImpl<>(List.of()));
         when(sleepRecordRepository.findByMember_MemberIdOrderByRecordDateAsc(eq(MEMBER_ID), any()))
                 .thenReturn(new SliceImpl<>(List.of()));
@@ -206,7 +206,7 @@ class ExportJsonWriterTest {
                 ReflectionTestUtils.setField(symptom, "sideEffectRecordId", (long) i + 1);
                 symptoms.add(symptom);
             }
-            when(sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAsc(eq(MEMBER_ID), any()))
+            when(sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAscSideEffectRecordIdAsc(eq(MEMBER_ID), any()))
                     .thenReturn(new SliceImpl<>(symptoms));
             when(sideEffectSideEffectRecordRepository.findByRecordIdsWithSideEffect(any())).thenReturn(List.of());
             SleepRecord sleep = mockSleep();

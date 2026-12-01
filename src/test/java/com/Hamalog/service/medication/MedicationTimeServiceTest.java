@@ -248,8 +248,8 @@ class MedicationTimeServiceTest {
                     MEMBER_ID, 1L, new MedicationTimeUpdateRequest(LocalTime.of(8, 0)));
 
             assertThat(result.effectiveFrom()).isEqualTo(NOW.toLocalDate().plusDays(1));
-            assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().plusDays(1).atTime(4, 0));
-            assertThat(oldTime.isDeletedAt(NOW.toLocalDate().atTime(9, 0))).as("오늘 09:00 회차는 남음").isFalse();
+            // 옛 시각은 오늘 04:00 에 끝나고, 오늘 회차는 기록이 있어 남는다 (MedicationSchedule#hasDose 의 지운 날 예외, UX D50)
+            assertThat(oldTime.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
         }
 
         @Test
@@ -318,7 +318,7 @@ class MedicationTimeServiceTest {
         }
 
         @Test
-        @DisplayName("오늘 이미 기록한 회차(예: 안 먹음)는 삭제해도 남는다 - 복용률이 바뀌지 않음 (QA-019)")
+        @DisplayName("오늘 이미 기록한 회차(예: 안 먹음)는 삭제해도 기록으로 남는다 - 시각은 오늘 04:00 에 끝남 (QA-019, D50)")
         void recordedTodayDoseSurvivesDelete() {
             MedicationTime time = new MedicationTime(mockSchedule, LocalTime.of(20, 0));
             org.springframework.test.util.ReflectionTestUtils.setField(time, "medicationTimeId", 1L);
@@ -328,8 +328,8 @@ class MedicationTimeServiceTest {
 
             medicationTimeService.deleteMedicationTime(MEMBER_ID, 1L);
 
-            assertThat(time.isDeletedAt(NOW.toLocalDate().atTime(20, 0))).as("오늘 20:00 회차는 남음").isFalse();
-            assertThat(time.isDeletedAt(NOW.toLocalDate().plusDays(1).atTime(20, 0))).as("내일부터 없음").isTrue();
+            // 오늘 04:00 에 끝남 - 오늘 20:00 회차는 기록이 있어서만 남는다 (취소하면 사라짐, UX D50). 실제 회차는 E2E 에서
+            assertThat(time.getDeletedAt()).isEqualTo(NOW.toLocalDate().atTime(4, 0));
         }
 
         @Test

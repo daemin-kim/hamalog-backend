@@ -339,7 +339,7 @@ class LegacyExportReference {
         Pageable page = PageRequest.of(0, PAGE_SIZE);
         Slice<SideEffectRecord> slice;
         do {
-            slice = sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAsc(memberId, page);
+            slice = sideEffectRecordRepository.findByMember_MemberIdOrderByCreatedAtAscSideEffectRecordIdAsc(memberId, page);
             List<Long> ids = slice.getContent().stream().map(SideEffectRecord::getSideEffectRecordId).toList();
             Map<Long, List<SideEffectSideEffectRecord>> itemsByRecord = ids.isEmpty() ? Map.of()
                     : sideEffectSideEffectRecordRepository.findByRecordIdsWithSideEffect(ids).stream()

@@ -185,7 +185,10 @@ public class MedicationSchedule {
     public boolean acceptsRecord(MedicationTime time, LocalDate logicalDate, boolean recorded, LocalDate today) {
         boolean finishedToday = !Boolean.TRUE.equals(this.isActive) && this.finishedAt != null
                 && DosePolicy.logicalDateOf(this.finishedAt).equals(today);
-        return hasDose(time, logicalDate, recorded || finishedToday);
+        // 오늘 지우거나 바꾼 시각의 오늘 회차도 오늘 안에는 받는다 - 기록 취소 뒤 [되돌리기] (UX D50). 다음 날부터는 받지 않는다
+        boolean timeEndedToday = time.getDeletedAt() != null && !time.isErased()
+                && DosePolicy.logicalDateOf(time.getDeletedAt()).equals(today);
+        return hasDose(time, logicalDate, recorded || finishedToday || timeEndedToday);
     }
 
     /**

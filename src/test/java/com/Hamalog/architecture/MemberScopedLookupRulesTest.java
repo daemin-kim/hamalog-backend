@@ -1,6 +1,7 @@
 package com.Hamalog.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -16,7 +17,6 @@ import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.domain.JavaMethodReference;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -44,6 +44,11 @@ import org.junit.jupiter.api.Test;
  * {@code findByIdAndMemberIdWithSchedule}). 이미 회원 범위로 찾은 스케줄 아래의 시각은 그 스케줄 범위로 찾는다
  * ({@code findByMedicationTimeIdAndMedicationSchedule_MedicationScheduleId}).
  * 예전 {@code @RequireResourceOwnership} 애스펙트처럼 "ID 로 읽고 나서 따로 확인" 하지 않으므로 쿼리는 한 번이고, 확인을 빠뜨릴 수도 없다.
+ *
+ * <p><b>한계</b> (리뷰 2차): 이 규칙은 "기본 키 하나로 찾기" 만 막는다. 자식 리소스를 부모 ID 로 찾는 메서드
+ * ({@code findAllByMedicationSchedule_MedicationScheduleId} 등)는 그 부모를 회원 범위로 먼저 찾았는지 알 수 없어 통과한다 -
+ * 서비스에서 부모를 먼저 회원 범위로 찾고, 실제 보장은 {@code CrossMemberAccessE2ETest} 가 한다. 저장소 패키지 안(기본 메서드·Impl)도
+ * 검사하지 않는다. 대신 저장소 밖에서 {@code EntityManager}·{@code JdbcTemplate} 를 직접 쓰는 것은 막는다 (아래 규칙).
  *
  * <p>새 회원 소유 엔티티의 저장소는 {@link #MEMBER_OWNED_REPOSITORIES} 에 더한다. 증상 카탈로그({@code SideEffectRepository})는
  * 시스템 증상(공용)과 my 증상(회원)이 섞여 있어 넣지 않는다 — 한 번 읽고 {@code SideEffect.isAccessibleBy} 로 거른다.
@@ -111,6 +116,7 @@ class MemberScopedLookupRulesTest {
                 "MedicationRecordRepository.findAllById",
                 "SleepRecordRepository.existsById",
                 "MedicationTimeRepository.deleteById",
+                "CrudRepository.findById", // generic.findById - 기본 타입 변수로 부른 호출
                 "CrudRepository.findById"); // diaries::findById - 메서드 참조는 선언한 인터페이스로 남는다
         assertThat(sample.get(ScopedLookups.class).getAccessesFromSelf().stream()
                 .filter(MemberScopedLookupRulesTest::isUnscopedByIdAccess))
@@ -119,6 +125,19 @@ class MemberScopedLookupRulesTest {
         assertThatThrownBy(() -> memberScopedLookupRule().check(
                 new ClassFileImporter().importClasses(UnscopedLookups.class)))
                 .isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    @DisplayName("저장소 밖에서는 EntityManager·JdbcTemplate 로 직접 읽고 쓰지 않는다 (회원 범위 규칙을 우회할 수 있다)")
+    void noRawPersistenceOutsideRepositories() {
+        noClasses()
+                .that().resideOutsideOfPackage("com.Hamalog.repository..")
+                .should().dependOnClassesThat().haveFullyQualifiedName("jakarta.persistence.EntityManager")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.JdbcTemplate")
+                .orShould().dependOnClassesThat()
+                .haveFullyQualifiedName("org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate")
+                .because("회원 소유 데이터는 저장소의 회원 범위 메서드로만 읽는다 (MemberScopedLookupRulesTest 한계 참고)")
+                .check(importedClasses);
     }
 
     @Test
@@ -154,8 +173,9 @@ class MemberScopedLookupRulesTest {
         }
         String owner = target.getOwner().getName();
         String name = target.getName();
-        if (access instanceof JavaMethodReference && owner.startsWith(SPRING_DATA_PACKAGE_PREFIX)) {
-            return UNSCOPED_BY_ID_METHODS.contains(name); // 어느 저장소인지 알 수 없다 - 막는다
+        if (owner.startsWith(SPRING_DATA_PACKAGE_PREFIX)) {
+            // 메서드 참조, 또는 CrudRepository·JpaRepository 타입 변수로 부른 호출 - 어느 저장소인지 알 수 없다, 막는다 (리뷰 2차)
+            return UNSCOPED_BY_ID_METHODS.contains(name);
         }
         boolean memberOwned = MEMBER_OWNED_REPOSITORIES.stream().anyMatch(repository -> repository.getName().equals(owner));
         return memberOwned && isUnscopedByIdMethodName(name);
@@ -177,6 +197,8 @@ class MemberScopedLookupRulesTest {
             records.findAllById(List.of(1L));
             sleeps.existsById(1L);
             times.deleteById(1L);
+            org.springframework.data.repository.CrudRepository<?, Long> generic = sleeps;
+            generic.findById(2L); // 기본 타입 변수로 부른 호출도 어느 저장소인지 알 수 없다
             return Stream.of(1L).map(diaries::findById).toList();
         }
     }

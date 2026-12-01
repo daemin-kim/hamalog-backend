@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -66,11 +67,15 @@ class ExportStreamResponder {
             if (asyncWebRequest != null) {
                 asyncWebRequest.setTimeout(STREAM_TIMEOUT.toMillis());
             }
+            AtomicBoolean streaming = new AtomicBoolean();
             asyncManager.registerCallableInterceptor(ExportStreamResponder.class.getName(),
-                    new CloseOnCompletion(export, response));
+                    new CloseOnCompletion(export, response, streaming));
             Map<String, String> mdc = MDC.getCopyOfContextMap();
             AlertRequest alertRequest = AlertRequest.from(request);
-            StreamingResponseBody body = out -> stream(export, response, out, mdc, alertRequest);
+            StreamingResponseBody body = out -> {
+                streaming.set(true);
+                stream(export, response, out, mdc, alertRequest);
+            };
 
             response.setStatus(HttpServletResponse.SC_OK);
             headers.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
@@ -95,6 +100,11 @@ class ExportStreamResponder {
             if (isClientGone(e)) {
                 throw e;
             }
+            if (isInterrupted(e)) {
+                // 시간 초과로 Spring 이 작업을 끊었다 - 연결은 handleTimeout 이 이미 끊는다. 장애 알림 대상이 아니다
+                log.warn("[EXPORT_STREAM_INTERRUPTED] 내보내기 스트리밍이 중단됨 (시간 초과) path={}", alertRequest.describe());
+                throw e;
+            }
             log.error("[EXPORT_STREAM_FAILED] 응답을 보내기 시작한 뒤 내보내기 실패 - 연결을 끊는다 path={}",
                     alertRequest.describe(), e);
             alerts.ifAvailable(alert -> alert.sendServerErrorAlert(e, alertRequest, ErrorSeverity.CRITICAL));
@@ -107,6 +117,19 @@ class ExportStreamResponder {
                 MDC.clear();
             }
         }
+    }
+
+    /** 스트리밍 스레드가 끊겼는지 (시간 초과 때 Spring 이 interrupt - DB 커넥션 대기 중이면 SQLException 등으로 감싸여 온다) */
+    static boolean isInterrupted(Throwable ex) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable cause = ex; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof java.io.InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 클라이언트가 연결을 끊어 더 쓸 수 없는지 (앱 종료·화면 이동·시간 초과) */
@@ -130,7 +153,8 @@ class ExportStreamResponder {
      * 비동기 요청이 어떻게 끝나든(정상·시간 초과·연결 오류·작업 거절) 실행 자리를 돌려준다. 시간 초과 때 이미 보내기 시작했으면
      * Spring 기본 처리(503 AsyncRequestTimeoutException - 커밋된 응답에 에러 JSON 을 덧붙이고 정상 종료) 대신 연결을 끊는다.
      */
-    record CloseOnCompletion(ExportStream export, HttpServletResponse response) implements CallableProcessingInterceptor {
+    record CloseOnCompletion(ExportStream export, HttpServletResponse response, AtomicBoolean streaming)
+            implements CallableProcessingInterceptor {
 
         @Override
         public <T> Object handleTimeout(NativeWebRequest request, Callable<T> task) {
@@ -141,9 +165,16 @@ class ExportStreamResponder {
             return new ExportStreamAbortedException("내보내기 시간 초과");
         }
 
+        /**
+         * 스트리밍을 시작하지 못했으면(시간 초과·작업 거절·연결 오류) 여기서 자리를 돌려준다. 이미 시작했으면 스트리밍 스레드가
+         * 끝날 때 {@link #stream} 의 finally 가 돌려준다 - 시간 초과 직후 여기서 돌려주면 스레드가 아직 DB 를 읽는 동안
+         * 회원당 1개·서버 3개 한도를 넘을 수 있었다 (리뷰). 스레드가 끝내 멈추지 않으면 리스(5분)가 안전망이다.
+         */
         @Override
         public <T> void afterCompletion(NativeWebRequest request, Callable<T> task) {
-            export.close();
+            if (!streaming.get()) {
+                export.close();
+            }
         }
     }
 }

@@ -12,6 +12,9 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MedicationTime {
+
+    /** 처음부터 없던 시각의 삭제 시각 ({@link #erase()}) - 시작일 허용 범위(오늘 ±1년)보다 훨씬 이르다 */
+    public static final LocalDateTime ERASED_AT = LocalDateTime.of(2000, 1, 1, 4, 0);
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "medication_time_id")
@@ -92,6 +95,21 @@ public class MedicationTime {
 
     public boolean isDeleted() {
         return this.deletedAt != null;
+    }
+
+    /**
+     * 처음부터 없던 시각으로 지운다 (UX D49: 등록한 날 기록 없는 시각을 지우거나 바꿈) - 삭제 시각을 어떤 시작일보다도 이른
+     * {@link #ERASED_AT} 으로 둬서 나중에 시작일을 앞당겨도 회차가 생기지 않는다 (리뷰: 시작일·오늘 04:00 이면 앞당긴 날에 되살아났다)
+     */
+    public void erase() {
+        if (this.deletedAt == null) {
+            this.deletedAt = ERASED_AT;
+        }
+    }
+
+    /** {@link #erase()} 로 지운, 회차가 하나도 없던 시각인지 */
+    public boolean isErased() {
+        return ERASED_AT.equals(this.deletedAt);
     }
 
     /**

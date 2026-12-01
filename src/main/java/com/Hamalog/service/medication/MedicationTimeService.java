@@ -171,7 +171,7 @@ public class MedicationTimeService {
      * 복용 시각 끝내기 (삭제·수정 공통). 회차가 사라지기 시작하는 시점을 deleted_at 에 남긴다.
      * <ul>
      *   <li>변경한 논리일(04:00 기준) 전 회차는 그대로 (기록이 없으면 놓침 그대로)</li>
-     *   <li>변경한 날 회차는 기록이 있으면 남기고(deleted_at = 다음 논리일 04:00), 없으면 없앤다(deleted_at = 그날 04:00)</li>
+     *   <li>변경한 날 회차는 기록이 있을 때만 남는다 (deleted_at = 그날 04:00, 기록을 취소하면 사라짐 - UX D50)</li>
      * </ul>
      * 예전에는 삭제한 순간을 deleted_at 에 넣어, 그날 이미 '안 먹음' 등으로 기록한 회차도 예정 시각이 지나지 않았으면 사라지고
      * 이미 지난 기록 없는 회차는 남아 같은 날 회차가 겹쳤다 (QA-019: 복용률 75% → 100%).
@@ -181,8 +181,10 @@ public class MedicationTimeService {
     private boolean retire(MedicationTime time, LocalDate today) {
         boolean recordedToday = medicationRecordRepository
                 .existsByMedicationTime_MedicationTimeIdAndScheduledDate(time.getMedicationTimeId(), today);
-        LocalDate firstDayWithout = recordedToday ? today.plusDays(1) : today;
-        time.delete(firstDayWithout.atTime(DosePolicy.DAY_START));
+        // 언제나 오늘 04:00 - 오늘 회차는 기록이 있을 때만 남는다 (MedicationSchedule#hasDose). 기록을 취소하면 회차도 사라지고
+        // (놓침으로 남지 않음), 그날 안에는 다시 기록을 받는다 ([되돌리기], acceptsRecord) - UX D50.
+        // 예전에는 기록이 있으면 내일 04:00 이라 그 뒤 기록을 취소하면 지운 시각의 오늘 회차가 MISSED 로 남았다 (리뷰)
+        time.delete(today.atTime(DosePolicy.DAY_START));
         return recordedToday;
     }
 
@@ -192,15 +194,14 @@ public class MedicationTimeService {
      * 바꾸면 지난 날짜에는 옛 08:00 이 등록 전 회차로 남고(소급 기록도 08:00 으로), 지운 시각도 지난 날짜에 보였다 (리뷰).
      * 기록이 하나라도 있으면 {@link #retire} 규칙 그대로 (기록 보존).
      *
-     * @return 지웠는지 (deleted_at = 시작일과 오늘 중 이른 날 04:00 → 회차가 하나도 없음)
+     * @return 지웠는지 (deleted_at = {@link MedicationTime#ERASED_AT} → 시작일을 앞당겨도 회차가 하나도 없음)
      */
     private boolean eraseOnRegistrationDay(MedicationSchedule schedule, MedicationTime time, LocalDate today) {
         if (!isRegistrationDay(schedule, today)
                 || medicationRecordRepository.existsByMedicationTime_MedicationTimeId(time.getMedicationTimeId())) {
             return false;
         }
-        LocalDate first = schedule.getStartOfAd().isBefore(today) ? schedule.getStartOfAd() : today;
-        time.delete(first.atTime(DosePolicy.DAY_START));
+        time.erase();
         return true;
     }
 
@@ -222,23 +223,34 @@ public class MedicationTimeService {
     }
 
     /**
-     * 오늘 지우거나 바꾼 같은 시각을 다시 넣을 때의 가장 이른 적용일 (없으면 null).
-     * 그 시각이 오늘 회차를 남겼으면(기록이 있어 deleted_at = 내일 04:00) 내일부터, 아직 적용 전이던 시각이면 그 적용일부터 -
-     * 08:00 을 기록한 날 08:00 을 지웠다 다시 넣어도 오늘 08:00 회차가 둘이 되지 않는다.
+     * 지우거나 바꾼 같은 시각을 다시 넣을 때의 가장 이른 적용일 (없으면 null) - 같은 시각의 회차가 하루에 둘이 되지 않게.
+     * <ul>
+     *   <li>지운 시각이 회차를 가질 수 있는 마지막 날(지운 날은 그 전 예정이거나 기록이 있을 때) 다음 날부터.
+     *       오늘 기록한 08:00 을 지우고 다시 넣으면 내일부터. 등록한 날(적용일 null)에도 지난 날짜에 회차를 남긴 같은 시각이 있으면
+     *       그 뒤부터 (리뷰: 소급 기록한 08:00 을 지우고 08:00 을 다시 넣으면 지난 날짜에 08:00 이 둘이었다)</li>
+     *   <li>아직 적용 전이던 시각이면 그 적용일부터 (오늘 이미 다른 시각으로 먹은 약)</li>
+     *   <li>처음부터 없던 시각(D49 erase)은 회차가 없어 겹치지 않는다</li>
+     * </ul>
      */
-    private static LocalDate reAddedEffectiveFrom(MedicationSchedule schedule, LocalTime takeTime, LocalDate today) {
-        LocalDateTime todayStart = today.atTime(DosePolicy.DAY_START);
+    private LocalDate reAddedEffectiveFrom(MedicationSchedule schedule, LocalTime takeTime, LocalDate today) {
         LocalDate effectiveFrom = null;
         for (MedicationTime retired : schedule.getMedicationTimes()) {
-            if (!retired.isDeleted() || !retired.getTakeTime().equals(takeTime)
-                    || retired.getDeletedAt().isBefore(todayStart)) {
-                continue; // 어제까지 끝난 시각은 오늘 이후와 겹치지 않는다
-            }
-            if (!retired.isDeletedAt(DosePolicy.plannedAt(today, takeTime)) && retired.isEffectiveOn(today)) {
-                effectiveFrom = later(effectiveFrom, today.plusDays(1)); // 오늘 회차를 남긴 시각
+            if (!retired.isDeleted() || !retired.getTakeTime().equals(takeTime)) {
+                continue;
             }
             if (retired.getEffectiveFrom() != null && retired.getEffectiveFrom().isAfter(today)) {
                 effectiveFrom = later(effectiveFrom, retired.getEffectiveFrom()); // 아직 적용 전이던 시각
+            }
+            if (retired.isErased()) {
+                continue;
+            }
+            LocalDate lastDay = DosePolicy.logicalDateOf(retired.getDeletedAt());
+            boolean doseOnLastDay = !retired.isDeletedAt(DosePolicy.plannedAt(lastDay, takeTime))
+                    || medicationRecordRepository.existsByMedicationTime_MedicationTimeIdAndScheduledDate(
+                            retired.getMedicationTimeId(), lastDay);
+            LocalDate lastDoseDay = doseOnLastDay ? lastDay : lastDay.minusDays(1);
+            if (retired.getEffectiveFrom() == null || !retired.getEffectiveFrom().isAfter(lastDoseDay)) {
+                effectiveFrom = later(effectiveFrom, lastDoseDay.plusDays(1)); // 회차를 남긴 시각
             }
         }
         return effectiveFrom;

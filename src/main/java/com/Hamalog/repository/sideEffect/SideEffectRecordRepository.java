@@ -32,8 +32,8 @@ public interface SideEffectRecordRepository extends JpaRepository<SideEffectReco
     @EntityGraph(attributePaths = {"member"})
     Page<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtDesc(Long memberId, Pageable pageable);
 
-    // 내 데이터 내보내기: 회원의 증상 기록을 오래된 순으로 나눠 읽기
-    org.springframework.data.domain.Slice<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtAsc(
+    // 내 데이터 내보내기: 회원의 증상 기록을 오래된 순으로 나눠 읽기 (조각마다 트랜잭션이 따로라 같은 시각은 ID 순으로 고정)
+    org.springframework.data.domain.Slice<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtAscSideEffectRecordIdAsc(
             Long memberId, Pageable pageable);
 
     // 부작용 기록 단건 조회 (회원 검증용)

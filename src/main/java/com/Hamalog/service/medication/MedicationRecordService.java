@@ -261,7 +261,10 @@ public class MedicationRecordService {
                     schedule.getMedicationScheduleId(), scheduledDate, today);
             throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);
         }
-        if (time.isDeleted() && time.isDeletedAt(DosePolicy.plannedAt(scheduledDate, time.getTakeTime()))) {
+        // 회차 API(loadTarget)와 같은 규칙: 지운 시각은 기록이 남은 회차의 수정과 지운 그날 안의 [되돌리기](D50)만
+        // (리뷰: 다시 복용 뒤 보이는 기록을 이 API 로는 고칠 수 없었다 - 404 TIME_NOT_FOUND)
+        if (time.isDeleted() && time.isDeletedAt(DosePolicy.plannedAt(scheduledDate, time.getTakeTime()))
+                && !schedule.acceptsRecord(time, scheduledDate, recorded, today)) {
             throw new MedicationTimeNotFoundException();
         }
         if (!schedule.acceptsRecord(time, scheduledDate, recorded, today)) {

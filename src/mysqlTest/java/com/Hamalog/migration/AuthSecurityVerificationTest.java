@@ -19,11 +19,16 @@ import com.Hamalog.security.jwt.RevokedSessionRegistry;
 import com.Hamalog.service.auth.AuthenticationService;
 import com.Hamalog.service.auth.MemberRegistrationService;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -37,6 +42,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -62,6 +68,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  *
  * <p>Redis 쓰기 실패(운영 Redis 는 {@code noeviction} — 메모리가 차면 쓰기가 OOM 오류, 읽기는 됨): 로그아웃·세션 종료·
  * 토큰 차단·로그인 잠금이 막히는 쪽(fail-closed)으로 동작하는지 실제 Redis 의 maxmemory 를 줄여 확인한다.
+ *
+ * <p>Redis 데이터 유실(FLUSHDB — 서버 재구성·영속성 없는 재시작과 같은 결과): 로그아웃한 access token 이 표식 확인 뒤 DB 로 다시 막히는지
+ * 실제 Redis 를 비우고 확인한다 (2026-12-01 복구 훈련에서 재현한 구멍).
  */
 @DisplayName("MySQL·Redis: 로그인 ID 콜레이션·잠금·예약 도메인, Redis 쓰기 실패 시 막히는 쪽")
 class AuthSecurityVerificationTest {
@@ -71,6 +80,8 @@ class AuthSecurityVerificationTest {
     private static final String PASSWORD = "Victim1234!";
     /** 다른 검증 DB 의 회원 ID 와 겹치지 않게 (같은 Redis 를 쓰므로 잠금 키 login_lock:m:<id> 가 섞이지 않게) */
     private static final long FIRST_MEMBER_ID = 9_000_000L;
+    /** RevokedSessionRegistry 가 Redis 데이터 유실을 알아보는 표식 */
+    private static final String MARKER_KEY = "session_revoked:__marker__";
 
     private static String host;
     private static String port;
@@ -286,6 +297,70 @@ class AuthSecurityVerificationTest {
                     .isInstanceOf(DetailedCustomException.class);
         } finally {
             setRedisMaxMemory(redis, "0");
+        }
+    }
+
+    @Test
+    @DisplayName("Redis 가 비면(FLUSHDB) 표식으로 알아채 DB 로 확인 - 차단 목록·종료 기록이 사라져도 로그아웃한 access token 은 401, 살아 있는 세션은 200 (돌고 있는 다른 인스턴스·비운 뒤 새로 뜬 앱)")
+    void emptiedRedisKeepsLoggedOutTokensRejected() throws Exception {
+        AuthenticationService auth = app.getBean(AuthenticationService.class);
+        JwtTokenProvider jwt = app.getBean(JwtTokenProvider.class);
+        @SuppressWarnings("unchecked")
+        RedisTemplate<String, Object> redis = app.getBean("redisTemplate", RedisTemplate.class);
+        LoginHistoryRepository loginHistory = app.getBean(LoginHistoryRepository.class);
+        long accessTokenMs = app.getEnvironment().getRequiredProperty("jwt.expiry", Long.class);
+        LoginResponse live = auth.authenticateAndGenerateToken(saveMember("flush-live").getLoginId(), PASSWORD);
+        LoginResponse out = auth.authenticateAndGenerateToken(saveMember("flush-out").getLoginId(), PASSWORD);
+        String liveSid = jwt.getSessionIdFromToken(live.token());
+        String outSid = jwt.getSessionIdFromToken(out.token());
+        auth.logoutUser(out.token());
+        assertThat(redis.hasKey("jwt_blacklist:" + out.token())).isTrue();
+        assertThat(redis.hasKey("session_revoked:" + outSid)).isTrue();
+
+        // 이 로그아웃을 메모리에 갖고 있지 않은 다른 인스턴스, 표식이 있는 평소 상태 (Redis 만 본다)
+        redis.opsForValue().setIfAbsent(MARKER_KEY, "verify");
+        RevokedSessionRegistry other = new RevokedSessionRegistry(redis, loginHistory, accessTokenMs);
+        other.afterSingletonsInstantiated();
+        assertThat(other.isVerifyingWithDb()).isFalse();
+        assertThat(other.isRevoked(outSid)).as("Redis 의 종료 기록").isTrue();
+
+        flushRedis(redis);
+        assertThat(other.isRevoked(outSid)).as("표식 확인 전: 종료 기록이 사라져 살아 있다고 본다 (복구 훈련에서 재현한 구멍)").isFalse();
+        other.checkRedisMarker();
+        assertThat(other.isVerifyingWithDb()).isTrue();
+        assertThat(other.isRevoked(outSid)).as("DB 의 세션 종료로 막힌다").isTrue();
+        assertThat(other.isRevoked(liveSid)).isFalse();
+        assertThat(redis.hasKey(MARKER_KEY)).as("표식을 다시 만든다").isTrue();
+        assertThat(redis.getExpire(MARKER_KEY)).as("표식은 TTL 없음").isEqualTo(-1L);
+
+        // 서버 재구성: Redis 가 빈 채로 앱이 새로 뜬다 (메모리 기록도 없음) - 차단 목록에도 없지만 DB 로 401
+        flushRedis(redis);
+        try (ConfigurableApplicationContext restarted = startApp()) {
+            assertThat(restarted.getBean(RevokedSessionRegistry.class).isVerifyingWithDb()).isTrue();
+            int httpPort = ((WebServerApplicationContext) restarted).getWebServer().getPort();
+            assertThat(get(httpPort, "/auth/sessions", out.token()).statusCode()).as("로그아웃한 access token").isEqualTo(401);
+            HttpResponse<String> liveResponse = get(httpPort, "/auth/sessions", live.token());
+            assertThat(liveResponse.statusCode()).as("살아 있는 세션 → %s", liveResponse.body()).isEqualTo(200);
+        }
+    }
+
+    private static void flushRedis(RedisTemplate<String, Object> redis) {
+        redis.execute((RedisCallback<Void>) connection -> {
+            connection.serverCommands().flushDb();
+            return null;
+        });
+    }
+
+    private static HttpResponse<String> get(int httpPort, String path, String token) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + path))
+                .timeout(Duration.ofSeconds(20))
+                .header("User-Agent", "hamalog-migration-verify/1.0")
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .GET()
+                .build();
+        try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
+            return http.send(request, HttpResponse.BodyHandlers.ofString());
         }
     }
 

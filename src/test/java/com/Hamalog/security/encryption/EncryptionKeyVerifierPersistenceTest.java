@@ -180,6 +180,25 @@ class EncryptionKeyVerifierPersistenceTest {
                 .as("빈 값이 '풀린 것' 으로 세어지면 통과해 버린다").isInstanceOf(EncryptionKeyMismatchException.class);
     }
 
+    @Test
+    @DisplayName("L5: 키를 넣지 않은 실행(임시 키)은 지문이 기록된 DB 로는 멈춘다, 지문이 없으면 아무것도 쓰지 않고 뜬다")
+    void temporaryKeyRefusedWhenFingerprintStored() {
+        EncryptionKeyVerifier withoutKey = new EncryptionKeyVerifier(
+                new DataEncryptionUtil("", new org.springframework.mock.env.MockEnvironment()), appSettingRepository,
+                sampleRepository, false, () -> NOW);
+        assertThatCode(withoutKey::verify).doesNotThrowAnyException();
+        assertThat(appSettingRepository.count()).isZero();
+
+        verifier(EncryptionKeyVerifierTest.KEY_1, false).verify();
+
+        assertThatThrownBy(withoutKey::verify)
+                .isInstanceOfSatisfying(EncryptionKeyMismatchException.class, e -> {
+                    assertThat(e.getReason()).isEqualTo(EncryptionKeyMismatchException.Reason.KEY_NOT_CONFIGURED);
+                    assertThat(e.getStoredFingerprint()).isEqualTo(EncryptionKeyVerifierTest.FINGERPRINT_1);
+                });
+        assertThat(storedFingerprint()).isEqualTo(EncryptionKeyVerifierTest.FINGERPRINT_1);
+    }
+
     private Member saveMemberWithoutEncryptedFields() {
         return memberRepository.save(Member.builder().loginId("keyverify-" + UUID.randomUUID() + "@hamalog.test")
                 .password("x").nickName("회원").createdAt(NOW).build());

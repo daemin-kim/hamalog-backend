@@ -43,6 +43,19 @@ class EncryptionKeyMismatchFailureAnalyzerTest {
     }
 
     @Test
+    @DisplayName("키를 설정하지 않았는데 DB 에 지문이 있으면: 기록된 지문, 그 키를 넣는 방법, 버려도 되는 개발 DB 의 정리 방법")
+    void keyNotConfigured() {
+        EncryptionKeyMismatchException cause = EncryptionKeyMismatchException.keyNotConfigured("16a000cf1e45ea99");
+
+        FailureAnalysis analysis = analyzer.analyze(cause);
+
+        assertThat(analysis.getDescription()).startsWith("[ENCRYPTION_KEY_MISMATCH] ")
+                .contains("DB 에 기록된 키 지문: 16a000cf1e45ea99", "설정되지 않음").doesNotContain("null");
+        assertThat(analysis.getAction()).contains("hamalog.encryption.key", "encryption.key-fingerprint", "sha256sum | cut -c1-16")
+                .doesNotContain("HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true");
+    }
+
+    @Test
     @DisplayName("다른 원인의 기동 실패는 설명하지 않는다")
     void otherFailuresAreNotAnalyzed() {
         assertThat(analyzer.analyze(new IllegalStateException("other"))).isNull();

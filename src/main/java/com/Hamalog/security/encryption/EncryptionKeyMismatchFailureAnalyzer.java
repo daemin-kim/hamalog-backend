@@ -39,6 +39,11 @@ public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyze
                       그런데 지금 HAMALOG_ENCRYPTION_KEY(지문 %s)로 기존 암호화 데이터(회원 휴대폰·생년월일·Apple 토큰, 마음일기,
                       증상 메모 - 컬럼마다 최근 %d개)가 하나도 풀리지 않습니다 (GCM 태그 불일치).
                     """.formatted(cause.getCurrentFingerprint(), EncryptionKeyVerifier.SAMPLES_PER_COLUMN);
+            case KEY_NOT_CONFIGURED -> """
+                      DB 에 기록된 키 지문: %s (app_setting 의 %s)
+                      지금 키             : 설정되지 않음 (HAMALOG_ENCRYPTION_KEY·hamalog.encryption.key 가 비어 기동마다 바뀌는 임시 키
+                                            이거나 암호화가 꺼짐)
+                    """.formatted(cause.getStoredFingerprint(), EncryptionKeyVerifier.FINGERPRINT_SETTING);
         };
         return """
                 [%s] 암호화 키(HAMALOG_ENCRYPTION_KEY)가 이 DB 의 개인정보를 암호화한 키와 다릅니다. 기동을 멈춥니다.
@@ -52,6 +57,16 @@ public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyze
     }
 
     private static String action(EncryptionKeyMismatchException cause) {
+        if (cause.getReason() == EncryptionKeyMismatchException.Reason.KEY_NOT_CONFIGURED) {
+            return """
+                    1. 지문이 위의 'DB 에 기록된 키 지문' 과 같은 키를 HAMALOG_ENCRYPTION_KEY(로컬 실행은 hamalog.encryption.key)로 넣고 다시 띄운다.
+                       서버: /opt/hamalog/.env 에 넣고 cd /opt/hamalog && docker compose up -d app
+                       .env 의 키 지문 보기: %s
+                    2. 버려도 되는 개발 DB 면 app_setting 의 %s 행을 지운다 (그 DB 의 암호화 데이터는 읽을 수 없다).
+                    임시 키로는 accept-key-change 로도 넘어가지 않는다 (기동마다 키가 바뀌어 기록할 지문이 없다).
+                    자세히: docs/deploy/DEPLOY.md 10장 '암호화 키'""".formatted(FINGERPRINT_COMMAND,
+                    EncryptionKeyVerifier.FINGERPRINT_SETTING);
+        }
         String rightKey = cause.getReason() == EncryptionKeyMismatchException.Reason.FINGERPRINT_DIFFERS
                 ? "지문이 위의 'DB 에 기록된 키 지문' 과 같은 키"
                 : "복원한 백업을 만들 때 쓰던 키";

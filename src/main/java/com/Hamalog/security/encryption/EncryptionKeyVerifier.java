@@ -36,7 +36,8 @@ import org.springframework.stereotype.Component;
  *       회원 암호문이 없거나 그 하나가 섞인 행이면 판단이 틀렸다.</li>
  *   <li>키를 일부러 바꿨으면 {@code hamalog.encryption.accept-key-change=true}(환경변수 {@code HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE})로
  *       한 번 띄워 지금 지문으로 덮어쓴다 (WARN). 예전 키로 암호화된 데이터는 다시 읽을 수 없다. 확인 뒤 설정을 지운다.</li>
- *   <li>키를 설정하지 않아 기동마다 임시 키를 쓰는 개발 실행은 확인하지 않는다.</li>
+ *   <li>키를 설정하지 않아 기동마다 임시 키를 쓰는 개발 실행은 DB 에 지문이 없을 때만 뜬다 (WARN). 지문이 있으면 그 DB 의 데이터는
+ *       실제 키가 있어야 읽히므로 멈춘다 ({@link EncryptionKeyMismatchException.Reason#KEY_NOT_CONFIGURED}).</li>
  * </ul>
  * 같은 DB 를 쓰는 인스턴스 둘이 처음 기록을 동시에 하면 한쪽이 PK 충돌 → 다시 읽어 비교한다.
  * 키 값·평문은 로그에 남기지 않는다 (지문만).
@@ -82,16 +83,23 @@ public class EncryptionKeyVerifier implements SmartInitializingSingleton {
     }
 
     /**
-     * @throws EncryptionKeyMismatchException 지금 키가 DB 의 데이터를 만든 키와 다를 때 (accept-key-change 가 꺼져 있으면)
+     * @throws EncryptionKeyMismatchException 지금 키가 DB 의 데이터를 만든 키와 다를 때 (accept-key-change 가 꺼져 있으면),
+     *                                        키를 설정하지 않았는데 DB 에 키 지문이 있을 때
      */
     void verify() {
         Optional<String> current = encryptionUtil.keyFingerprint();
+        Optional<AppSetting> stored = appSettingRepository.findBySettingKey(FINGERPRINT_SETTING);
         if (current.isEmpty()) {
-            log.warn("[ENCRYPTION_KEY] 설정된 암호화 키가 없어 키 지문 확인을 건너뜁니다 (기동마다 바뀌는 임시 키이거나 암호화가 꺼짐)");
+            if (stored.isPresent()) {
+                // 키를 넣지 않은 개발·로컬 실행이 실제 키로 만든 DB 에 붙었다 - 임시 키로 쓰면 그 DB 에 읽을 수 없는 기록이 섞인다
+                // (accept-key-change 로도 넘기지 않는다: 기동마다 바뀌는 임시 키는 기록할 지문이 없다)
+                throw EncryptionKeyMismatchException.keyNotConfigured(stored.get().getSettingValue());
+            }
+            log.warn("[ENCRYPTION_KEY] 설정된 암호화 키가 없어 키 지문 확인을 건너뜁니다 (기동마다 바뀌는 임시 키이거나 암호화가 꺼짐, "
+                    + "DB 에 키 지문 없음)");
             return;
         }
         String fingerprint = current.get();
-        Optional<AppSetting> stored = appSettingRepository.findBySettingKey(FINGERPRINT_SETTING);
         if (stored.isPresent()) {
             compare(stored.get(), fingerprint);
         } else {

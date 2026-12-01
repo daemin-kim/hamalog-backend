@@ -200,12 +200,35 @@ class EncryptionKeyVerifierTest {
     }
 
     @Test
-    @DisplayName("키를 설정하지 않은 개발 실행은 확인하지 않는다")
+    @DisplayName("키를 설정하지 않은 개발 실행은 DB 에 지문이 없으면 확인 없이 뜬다 (아무것도 쓰지 않음)")
     void skipsWithoutConfiguredKey() {
+        noFingerprint();
+
         new EncryptionKeyVerifier(new DataEncryptionUtil("", new MockEnvironment()), appSettings, samples, false, () -> NOW)
                 .afterSingletonsInstantiated();
 
-        verifyNoInteractions(appSettings, samples);
+        verify(appSettings, never()).saveAndFlush(any());
+        verify(appSettings, never()).save(any());
+        verifyNoInteractions(samples);
+    }
+
+    @Test
+    @DisplayName("키를 설정하지 않았는데(임시 키) DB 에 지문이 있으면 멈춘다 - accept-key-change 로도 넘기지 않는다 (L5)")
+    void refusesTemporaryKeyWhenFingerprintStored() {
+        stored(FINGERPRINT_1);
+
+        for (boolean acceptKeyChange : new boolean[] {false, true}) {
+            assertThatThrownBy(() -> new EncryptionKeyVerifier(new DataEncryptionUtil("", new MockEnvironment()), appSettings,
+                    samples, acceptKeyChange, () -> NOW).verify())
+                    .isInstanceOfSatisfying(EncryptionKeyMismatchException.class, e -> {
+                        assertThat(e.getReason()).isEqualTo(EncryptionKeyMismatchException.Reason.KEY_NOT_CONFIGURED);
+                        assertThat(e.getStoredFingerprint()).isEqualTo(FINGERPRINT_1);
+                        assertThat(e.getCurrentFingerprint()).isNull();
+                        assertThat(e.getExitCode()).isEqualTo(78);
+                    });
+        }
+        verify(appSettings, never()).save(any());
+        verifyNoInteractions(samples);
     }
 
     @Test

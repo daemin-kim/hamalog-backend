@@ -113,6 +113,7 @@ public class EncryptionKeyVerifier implements SmartInitializingSingleton {
     private void recordFirst(String fingerprint) {
         boolean unreadable = existingDataUnreadable(fingerprint);
         try {
+            // 새 AppSetting 은 Persistable.isNew() 라 INSERT - 다른 인스턴스가 그 사이에 넣었으면 덮어쓰지 않고 PK 충돌
             appSettingRepository.saveAndFlush(new AppSetting(FINGERPRINT_SETTING, fingerprint, now.get()));
         } catch (DataIntegrityViolationException e) {
             // 같은 DB 의 다른 인스턴스가 먼저 기록했다 → 그 값과 비교

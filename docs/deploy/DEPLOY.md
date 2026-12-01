@@ -260,7 +260,8 @@ docker stats --no-stream                   # 컨테이너별 메모리
 
 **자동**: 배포 직후 헬스체크(컨테이너 상태 + nginx 경유 `/actuator/health`)가 7분 안에 통과하지 않거나,
 컨테이너 헬스체크가 unhealthy 가 되거나, 새 컨테이너가 기동 중 두 번 재시작하면(설정 누락·DB 접속 실패처럼 뜨다가 죽는 경우)
-`deploy.sh` 가 직전 이미지 태그로 되돌리고 워크플로를 실패로 표시한다. 로컬 리허설(2026-11-30) 기준: 뜨다가 죽는 이미지는
+`deploy.sh` 가 직전 이미지 태그로 되돌리고 워크플로를 실패로 표시한다. 단 앱이 암호화 키 불일치로 멈췄으면(종료 코드 78) 첫 종료에서
+바로 실패로 끝나고 되돌리지 않는다 (10장 '암호화 키'). 로컬 리허설(2026-11-30) 기준: 뜨다가 죽는 이미지는
 약 25초 만에 감지해 45초 안에 복구. 떠 있지만 헬스체크가 계속 실패하는 이미지는 헬스체크 유예 + 4회 실패(약 50초) 뒤 감지
 (유예 180초였던 리허설에서 231초, 지금 유예 300초면 약 6분). 그동안 앱 요청은 503 JSON (`SERVICE_UNAVAILABLE`, `Retry-After: 10`).
 
@@ -445,8 +446,19 @@ Redis 에는 캐시가 없고 수명이 짧은 보안 상태만 있다: `jwt_bla
    같은 계산이다 (키 자체가 아님). 처음 기동할 때 기록되고 mysqldump 에 같이 들어가므로 복원하면 백업 때의 지문으로 돌아간다.
    지문 행이 없는 DB(V37 전 덤프를 복원 등)는 회원 암호문(휴대폰·생년월일·Apple 토큰) 하나를 지금 키로 풀어 보고, 안 풀리면 같은 식으로 멈춘다.
 
-다른 키로 띄우면 app 이 계속 재시작한다. `deploy.sh` 는 실패로 끝나고 **이전 이미지로 롤백하지 않는다** (같은 `.env` 로는 똑같이 멈추거나,
-확인이 없던 예전 이미지는 틀린 키로 떠서 데이터를 섞으므로). restore.sh 는 `app 이 healthy 가 아닙니다 (restarting)` 앞에 키 안내를 출력한다.
+다른 키로 띄우면 앱은 **종료 코드 78**(EX_CONFIG)로 끝나고, compose 의 `restart: unless-stopped` 때문에 계속 재시작한다.
+`deploy.sh` 는 첫 종료에서 바로 실패로 끝나고 **이전 이미지로 롤백하지 않는다** (같은 `.env` 로는 똑같이 멈추거나,
+확인이 없던 예전 이미지는 틀린 키로 떠서 데이터를 섞으므로). restore.sh 는 `app 이 healthy 가 아닙니다 (exited 78)` 앞에 키 안내를 출력한다.
+
+> 스크립트가 알아보는 방법 (`deploy/scripts/lib/app-exit.sh`, 2026-12): 새 app 컨테이너를 띄운 직후부터 `docker wait` 로 첫 종료 코드를
+> 받아 둔다 - 재시작 정책이 0.1초 만에 다시 띄우면 `docker inspect` 의 `.State.ExitCode` 는 0 으로 돌아가 늦게 보면 알 수 없다.
+> 그걸 못 받았으면 멈춰 있는 컨테이너의 `.State.ExitCode`, 그래도 모르면 로그를 변수로 받아 **줄 맨 앞**의 `[ENCRYPTION_KEY_MISMATCH]` 만 본다.
+> 예전에는 `docker compose logs app | grep -q ENCRYPTION_KEY_MISMATCH` 였는데 `set -o pipefail` 에서 grep 이 먼저 끝나면 compose 가
+> SIGPIPE(141)로 죽어 거짓이 되어(실제 docker 로 10번 중 9번) 키 불일치인데 롤백했고, 줄 중간도 봐서 인증 없는
+> `GET /ENCRYPTION_KEY_MISMATCH` 의 404 로그로 그 글자를 심을 수 있었다. 손으로 확인:
+> `docker inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$(docker compose ps -q app)"` - `restarting 78` 은 잠깐만 보이고
+> 곧 `running 0` (다음 기동 중)이 된다. 다음 종료를 기다려 보려면 `docker wait "$(docker compose ps -q app)"` → `78`.
+
 `docker compose logs app`:
 
 ```
@@ -613,7 +625,7 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 | 배포 잡이 `.env 에 채우지 않은 값` 으로 실패 | 서버 `.env` 에서 `<...>` 줄 채우기 |
 | `required variable ... is missing` (compose) | `.env` 에 그 변수가 비어 있음 |
 | app 이 계속 재시작 | `docker compose logs app` - `Could not resolve placeholder` = 필수 환경변수 누락, `Schema-validation` = DB 와 엔티티 불일치, `Found non-empty schema(s) ... but no schema history table` = 11장, `ENCRYPTION_KEY_MISMATCH` = 아래 줄 |
-| 배포·복원 뒤 app 이 계속 재시작, 로그에 `APPLICATION FAILED TO START` · `[ENCRYPTION_KEY_MISMATCH]` | `HAMALOG_ENCRYPTION_KEY` 가 DB 의 데이터를 만든 키와 다름 (복원·`.env` 수정·서버 재구성 뒤). 로그의 두 지문과 Action → 10장 '암호화 키'. 배포는 롤백하지 않는다 |
+| 배포·복원 뒤 app 이 계속 재시작(종료 코드 78), 로그에 `APPLICATION FAILED TO START` · 줄 맨 앞 `[ENCRYPTION_KEY_MISMATCH]` | `HAMALOG_ENCRYPTION_KEY` 가 DB 의 데이터를 만든 키와 다름 (복원·`.env` 수정·서버 재구성 뒤). 로그의 두 지문과 Action → 10장 '암호화 키'. deploy.sh 는 종료 코드 78 을 보고 롤백하지 않는다 (`[deploy] … (종료 코드 78). 롤백하지 않습니다.`) |
 | `Access denied for user 'hamalog'` | `.env` 의 `MYSQL_PASSWORD` 를 DB 를 만든 뒤에 바꿈. MySQL 은 처음 볼륨을 만들 때만 비밀번호를 설정한다 → 원래 값으로 되돌리거나 root 로 `ALTER USER` |
 | 가입이 `TERMS_VERSION_MISMATCH` | `.env` 의 `TERMS_VERSION` 과 앱의 약관 상수가 다름 |
 | 카카오/Apple 로그인만 실패 | `KAKAO_APP_ID` / `APPLE_CLIENT_ID` 가 비었거나 틀림 |

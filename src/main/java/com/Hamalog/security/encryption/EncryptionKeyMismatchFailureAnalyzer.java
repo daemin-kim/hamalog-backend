@@ -9,7 +9,10 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
  */
 public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyzer<EncryptionKeyMismatchException> {
 
-    /** 설명 첫 줄의 표시. deploy.sh·restore.sh 가 로그에서 이 글자로 키 불일치 기동 실패를 알아본다 (바꾸면 스크립트도 같이) */
+    /**
+     * 설명 첫 줄 맨 앞의 표시. deploy.sh·restore.sh 는 종료 코드({@link EncryptionKeyMismatchException#EXIT_CODE})로 키 불일치를 알아보고,
+     * 종료 코드를 모를 때만 로그에서 이 글자로 <b>시작하는 줄</b>을 찾는다 (deploy/scripts/lib/app-exit.sh, 바꾸면 스크립트도 같이)
+     */
     static final String LOG_MARKER = "ENCRYPTION_KEY_MISMATCH";
 
     static final String FINGERPRINT_COMMAND =

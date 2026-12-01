@@ -37,6 +37,9 @@ DUMP="$(abspath "$DUMP")"
 [[ -n "$UPLOADS" ]] && UPLOADS="$(abspath "$UPLOADS")"
 
 cd "$(dirname "$0")/.."   # /opt/hamalog
+# shellcheck source-path=SCRIPTDIR source=lib/app-exit.sh
+source scripts/lib/app-exit.sh   # app_stopped_for_key_mismatch (암호화 키 불일치 = 종료 코드 78)
+trap stop_app_exit_watch EXIT
 [[ -f .env ]] || die ".env 가 없습니다 (서버를 새로 만들었다면 보관해 둔 .env 를 먼저 넣는다)"
 HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-420}"
 BACKUP_DIR="${BACKUP_DIR:-$PWD/backups}"
@@ -48,6 +51,7 @@ env_value() { sed -n -E "s/^$1=//p" .env | tail -1 | sed -E 's/^"(.*)"$/\1/; s/^
 gzip -t "$DUMP" || die "덤프가 깨졌습니다 (gzip -t 실패)"
 gunzip -c "$DUMP" | tail -n 1 | grep -q '^-- Dump completed' || die "덤프가 끝까지 기록되지 않았습니다 (-- Dump completed 없음)"
 HEADER="$({ gunzip -c "$DUMP" || true; } | head -n 1)"
+# shellcheck disable=SC2016  # 백틱은 SQL 식별자 (셸 확장 아님)
 DUMP_DB="$({ gunzip -c "$DUMP" || true; } | { grep -m1 -E '^CREATE DATABASE' || true; } | sed -E 's/^[^`]*`([^`]+)`.*/\1/')"
 ENV_DB="$(env_value MYSQL_DATABASE)"; ENV_DB="${ENV_DB:-hamalog}"
 [[ -n "$DUMP_DB" ]] || die "덤프에 CREATE DATABASE 가 없습니다 (backup.sh 의 --databases 덤프가 아님)"
@@ -108,6 +112,7 @@ docker compose stop app
 log "DROP DATABASE + 덤프 적재"
 # 덤프에는 DROP DATABASE 가 없어서, 지우지 않으면 덤프에 없는 테이블(백업 뒤 마이그레이션이 만든 것)이 남는다.
 # 그러면 flyway_schema_history 만 예전으로 돌아가 다음 배포의 같은 마이그레이션이 '이미 있는 테이블'로 실패한다
+# shellcheck disable=SC2016  # 백틱은 SQL 식별자
 { printf 'DROP DATABASE IF EXISTS `%s`;\n' "$DUMP_DB"; gunzip -c "$DUMP"; } \
   | docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot'
 COUNTS="$(docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -B "$MYSQL_DATABASE"' \
@@ -117,19 +122,22 @@ log "적재 완료: $COUNTS"
 # ---------- 6. app (up -d: .env 를 고쳤다면 반영해서 다시 만든다. start/restart 는 .env 를 다시 읽지 않음) ----------
 log "app 기동·healthy 대기 (Flyway 검증, 덤프가 옛 버전이면 남은 마이그레이션 적용)"
 docker compose up -d app
+start_app_exit_watch   # 새 app 컨테이너의 첫 종료 코드 (재시작 정책이 곧 다시 띄워도 남는다)
 deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
 status=""
 while (( SECONDS < deadline )); do
   cid="$(docker compose ps -q app)"
   read -r status restarts <<<"$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}} {{.RestartCount}}' "$cid" 2>/dev/null || echo "missing 0")"
   [[ "$status" == healthy || "$status" == unhealthy ]] && break
+  # 암호화 키 불일치(종료 코드 78)는 다시 떠도 똑같이 멈춘다 → 첫 종료에서 바로
+  [[ "$(watched_app_exit_code)" == "$KEY_MISMATCH_EXIT_CODE" ]] && { status="exited $KEY_MISMATCH_EXIT_CODE"; break; }
   (( ${restarts:-0} >= 2 )) && { status="restarting"; break; }
   sleep 3
 done
 if [[ "$status" != healthy ]]; then
   docker compose logs --no-color --tail=80 app || true
-  if docker compose logs --no-color --tail=400 app 2>/dev/null | grep -q 'ENCRYPTION_KEY_MISMATCH'; then
-    log "앱이 암호화 키 확인에서 멈췄습니다: 지금 .env 의 HAMALOG_ENCRYPTION_KEY 로는 복원한 데이터를 읽을 수 없습니다."
+  if app_stopped_for_key_mismatch; then
+    log "앱이 암호화 키 확인에서 멈췄습니다 (종료 코드 ${KEY_MISMATCH_EXIT_CODE}): 지금 .env 의 HAMALOG_ENCRYPTION_KEY 로는 복원한 데이터를 읽을 수 없습니다."
     log "백업 때의 키를 .env 에 넣고 docker compose up -d app (덤프는 이미 들어가 있어 다시 복원할 필요 없음, DEPLOY.md 10장 '암호화 키')"
   fi
   die "app 이 healthy 가 아닙니다 ($status). 위 로그 확인. 복원 전 DB: ${PRE:-없음}"

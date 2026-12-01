@@ -1,10 +1,19 @@
 package com.Hamalog.security.encryption;
 
+import org.springframework.boot.ExitCodeGenerator;
+
 /**
  * 지금 암호화 키가 DB 의 암호화 데이터를 만든 키와 달라 기동을 멈출 때 ({@link EncryptionKeyVerifier}).
  * 운영자에게 보이는 설명·조치는 {@link EncryptionKeyMismatchFailureAnalyzer} 가 만든다. 메시지에는 지문만 넣고 키는 넣지 않는다.
+ *
+ * <p>JVM 은 종료 코드 {@value #EXIT_CODE}(EX_CONFIG, 설정 오류)로 끝난다 - 기동 실패의 원인 사슬에 {@link ExitCodeGenerator} 가 있으면
+ * SpringApplication 이 그 값으로 {@code System.exit} 한다 (컨텍스트가 닫힌 뒤라 ExitCodeExceptionMapper 빈은 쓰이지 않는다).
+ * deploy.sh·restore.sh 가 이 종료 코드로 키 불일치를 알아보고 롤백하지 않는다 (deploy/scripts/lib/app-exit.sh).
  */
-public class EncryptionKeyMismatchException extends IllegalStateException {
+public class EncryptionKeyMismatchException extends IllegalStateException implements ExitCodeGenerator {
+
+    /** 키 불일치로 기동을 멈춘 JVM 의 종료 코드 (sysexits.h EX_CONFIG). deploy/scripts/lib/app-exit.sh 와 같은 값 */
+    public static final int EXIT_CODE = 78;
 
     /** 다르다고 판단한 근거 */
     public enum Reason {
@@ -49,5 +58,10 @@ public class EncryptionKeyMismatchException extends IllegalStateException {
 
     public String getCurrentFingerprint() {
         return currentFingerprint;
+    }
+
+    @Override
+    public int getExitCode() {
+        return EXIT_CODE;
     }
 }

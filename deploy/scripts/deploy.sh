@@ -11,6 +11,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."   # /opt/hamalog
+# shellcheck source-path=SCRIPTDIR source=lib/app-exit.sh
+source scripts/lib/app-exit.sh   # app_stopped_for_key_mismatch (암호화 키 불일치 = 종료 코드 78)
 NEW_TAG="${1:?사용법: deploy.sh <이미지 태그>}"
 # 태그는 .env(sed)·정규식에 그대로 들어가므로 Docker 태그 문법만 받는다 (수동 실행 image_tag 입력 오타·특수문자 방지)
 [[ "$NEW_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "[deploy] 잘못된 이미지 태그: $NEW_TAG" >&2; exit 2; }
@@ -49,6 +51,11 @@ wait_until_healthy() {
   local status restarts down=0 deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   while (( SECONDS < deadline )); do
     read -r status restarts <<<"$(app_health)"
+    # 암호화 키 불일치(종료 코드 78)는 다시 떠도 똑같이 멈추므로 첫 종료에서 바로 실패로 본다
+    if [[ "$(watched_app_exit_code)" == "$KEY_MISMATCH_EXIT_CODE" ]]; then
+      log "app 이 종료 코드 ${KEY_MISMATCH_EXIT_CODE} 로 기동을 멈췄습니다 (암호화 키 불일치)"
+      return 1
+    fi
     # 기동 중 죽어서 재시작을 반복하면 바로 실패로 본다. Spring 은 죽기 전 수십 초 running(starting) 이라
     # 상태만 보면 놓치므로 재시작 횟수(새 컨테이너 기준)도 본다
     if (( ${restarts:-0} >= 2 )); then
@@ -79,9 +86,17 @@ wait_until_healthy() {
 PREV_TAG="$(current_tag)"
 log "배포: ${PREV_TAG:-없음} → ${NEW_TAG}"
 
+# shellcheck disable=SC2317  # trap 으로 부른다
+cleanup() {
+  stop_app_exit_watch
+  if [[ -n "${GHCR_TOKEN:-}" ]]; then
+    docker logout ghcr.io >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
 if [[ -n "${GHCR_TOKEN:-}" ]]; then
   echo "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER:-github-actions}" --password-stdin >/dev/null
-  trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 fi
 
 docker compose config -q   # compose 파일·.env 문법 확인
@@ -92,6 +107,7 @@ set_tag "$NEW_TAG"
 
 # 처음이면 전체(mysql·redis·nginx·cloudflared)가 뜨고, 이후엔 바뀐 서비스(보통 app)만 다시 만든다
 docker compose up -d --remove-orphans
+start_app_exit_watch   # 새 app 컨테이너의 첫 종료 코드 (재시작 정책이 곧 다시 띄워도 남는다)
 
 if wait_until_healthy; then
   log "성공: ${IMAGE_REPO}:${NEW_TAG} healthy"
@@ -107,13 +123,14 @@ fi
 log "실패: 새 이미지가 healthy 가 아닙니다. 최근 로그:"
 docker compose logs --no-color --tail=120 app || true
 
-# 암호화 키가 DB 의 데이터를 만든 키와 달라 앱이 기동을 멈췄으면(EncryptionKeyVerifier) 롤백하지 않는다:
+# 암호화 키가 DB 의 데이터를 만든 키와 달라 앱이 기동을 멈췄으면(EncryptionKeyVerifier, 종료 코드 78) 롤백하지 않는다:
 # 키 확인이 있는 이전 이미지는 같은 .env 로 똑같이 멈추고, 그 전 이미지는 틀린 키로 떠서 데이터를 섞는다
-if docker compose logs --no-color --tail=400 app 2>/dev/null | grep -q 'ENCRYPTION_KEY_MISMATCH'; then
-  log "암호화 키(HAMALOG_ENCRYPTION_KEY)가 DB 의 데이터를 만든 키와 달라 앱이 기동을 멈췄습니다. 롤백하지 않습니다."
+if app_stopped_for_key_mismatch; then
+  log "암호화 키(HAMALOG_ENCRYPTION_KEY)가 DB 의 데이터를 만든 키와 달라 앱이 기동을 멈췄습니다 (종료 코드 ${KEY_MISMATCH_EXIT_CODE}). 롤백하지 않습니다."
   log "위 로그의 Action 대로 .env 의 키를 고치고 docker compose up -d app (DEPLOY.md 10장 '암호화 키')"
   exit 1
 fi
+stop_app_exit_watch   # 롤백으로 app 컨테이너가 바뀐다
 
 if [[ -n "$PREV_TAG" && "$PREV_TAG" != "$NEW_TAG" && "$PREV_TAG" != "latest" ]]; then
   log "롤백: ${PREV_TAG}"

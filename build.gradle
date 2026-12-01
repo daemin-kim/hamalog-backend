@@ -85,6 +85,11 @@ dependencies {
 }
 
 
+// 테스트 JVM 힙 - 기본 512MB 는 앱 전체를 띄우는 컨텍스트가 여럿 캐시되면서 한계 근처였다 (전체 실행 OOM 1회, 2026-12-01)
+tasks.withType(Test).configureEach {
+	maxHeapSize = '1g'
+}
+
 tasks.named('test') {
 	useJUnitPlatform()
 	// CI에서 -x 플래그로 건너뛸 수 있도록 finalizedBy 조건부 설정

@@ -191,6 +191,9 @@ openssl rand -base64 32
 1. **인덱스 불가**: 암호화된 필드는 DB 인덱스 사용 불가
 2. **검색 불가**: LIKE 검색 등 불가능
 3. **키 로테이션**: 키 변경 시 전체 데이터 재암호화 필요
+4. **다른 키로 기동 금지** (2026-12 추가): 다른 키로 뜨면 health 는 UP 인데 로그인 401·API 503 이 되고 새 기록이 다른 키로 섞인다
+   (복구 훈련). 그래서 DB `app_setting` 에 키 지문(SHA-256 앞 16자)을 기록하고 기동 때 비교해 다르면 기동을 멈춘다
+   (`EncryptionKeyVerifier`). 의도한 교체만 `hamalog.encryption.accept-key-change=true` 로 한 번 넘긴다 (docs/deploy/DEPLOY.md 10장)
 
 ## 결과
 

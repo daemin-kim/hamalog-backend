@@ -121,7 +121,7 @@ nano /opt/hamalog/.env
 |------|-----|
 | `CLOUDFLARE_TUNNEL_TOKEN` | 3단계의 토큰 |
 | `JWT_SECRET` | 위에서 만든 값 1 |
-| `HAMALOG_ENCRYPTION_KEY` | 위에서 만든 값 2 - **잃어버리면 저장된 개인정보(휴대폰·생년월일·마음일기 내용 등)를 영영 못 읽는다**. 백업도 이 키로만 복원된다 (10장) |
+| `HAMALOG_ENCRYPTION_KEY` | 위에서 만든 값 2 - **잃어버리면 저장된 개인정보(휴대폰·생년월일·마음일기 내용 등)를 영영 못 읽는다**. 백업도 이 키로만 복원된다. 앱은 처음 기동 때 DB 에 이 키의 지문을 기록하고, 그 뒤로는 다른 키로 뜨지 않는다 (10장 '암호화 키') |
 | `KAKAO_APP_ID` | Kakao Developers → 내 애플리케이션 → 앱 키의 **앱 ID**(숫자) |
 | `APPLE_CLIENT_ID` | iOS 앱 번들 ID `shop.hamalog.app` (앱 app.json ios.bundleIdentifier 와 같아야 함) |
 | `TERMS_VERSION` | `v2` (앱의 약관 상수와 같아야 함) |
@@ -310,9 +310,11 @@ ls -lt backups | head                      # 되돌릴 시점 고르기 (mysql-�
 스크립트가 하는 일:
 
 1. 파일 검사(gzip·`-- Dump completed`·tar·DB 이름), 덤프의 키 지문과 지금 `.env` 의 `HAMALOG_ENCRYPTION_KEY` 지문 비교 - **다르면 멈춘다**
+   (`ALLOW_KEY_MISMATCH=1` 로 넘겨도 앱이 기동 때 같은 비교를 해서 뜨지 않는다 - 아래 '암호화 키')
 2. `docker compose up -d --wait mysql` - MySQL 볼륨을 새로 만든 직후라도 초기화가 끝날 때까지 기다린다
 3. 지금 DB 를 `backups/pre-restore-<시각>.sql.gz` 로 한 번 더 남긴다 (백업을 잘못 골랐으면 이 파일로 다시 restore.sh)
-4. app 중지 → `DROP DATABASE` → 덤프 적재 → `docker compose up -d app` → healthy 대기 (Flyway 검증·Hibernate 검증 통과 확인)
+4. app 중지 → `DROP DATABASE` → 덤프 적재 → `docker compose up -d app` → healthy 대기 (Flyway 검증·Hibernate 검증·암호화 키 지문 확인 통과).
+   키 때문에 뜨지 않으면 그 안내를 같이 출력한다
 5. 사진 풀기 (백업에 있는 파일은 덮어쓰고, 백업 뒤에 올라온 파일은 남는다 - 쓰이지 않는 파일일 뿐)
 
 그동안 앱 요청은 nginx 의 503 JSON(`SERVICE_UNAVAILABLE`). 훈련 기준(맥, 데이터 작음) 스크립트 전체 20~54초
@@ -354,11 +356,12 @@ docker compose exec -T app tar xzf - -C /data/hamalog/images < backups/uploads-2
 docker compose ps                                                              # app (healthy)
 docker compose exec -T nginx wget -q -O - http://127.0.0.1/actuator/health     # "status":"UP"
 docker compose logs app | grep -E 'Successfully validated|up to date'          # Flyway 검증 통과
+docker compose logs app | grep 'ENCRYPTION_KEY'                                # "DB 에 기록된 키 지문과 같음 (…)" 또는 "처음 기록합니다"
 docker compose logs app | grep -c -E 'Decryption failed|AEADBadTagException'   # 0 이어야 한다 (아래 '암호화 키')
 ```
 
 그리고 앱에서 본인 계정으로 로그인 → 마음일기 하나 열기(복호화 확인) → 사진 있는 약 열기.
-health 는 키가 틀려도 UP 이므로 **로그인·일기 확인을 빼먹지 않는다**.
+키가 틀리면 이제 앱이 뜨지 않지만(아래 '암호화 키'), 지문 기록 전 데이터 등 확인할 수 없는 경우가 있으므로 **로그인·일기 확인을 빼먹지 않는다**.
 
 ### 복원하면 백업 시점으로 돌아가는 것
 
@@ -388,23 +391,94 @@ SQL
 
 Redis 에는 캐시가 없고 수명이 짧은 보안 상태만 있다: `jwt_blacklist:*`(로그아웃한 access token, ≤30분) ·
 `session_revoked:*`(끝낸 세션, 31분) · `login_fail:*`/`login_lock:*`(로그인 실패·잠금, 15분) · `account_restore:*`(복구 토큰, 5분) ·
-`rate_limit:*` · `csrf:*`. 회원 데이터·refresh token·세션 목록은 전부 MySQL 에 있다.
+`rate_limit:*` · `csrf:*`, 그리고 TTL 없는 표식 `session_revoked:__marker__`(아래). 회원 데이터·refresh token·세션 목록은 전부 MySQL 에 있다.
 
 - DB 만 복원할 때(Redis 볼륨이 살아 있음)는 그대로 둔다. 지울 필요 없다.
-- Redis 가 비면(서버 재구성, `redis-data` 볼륨 삭제) 요청 제한·로그인 잠금이 풀리고 복구 링크가 무효가 된다 - 괜찮다.
-- **단, 비기 전 30분 안에 로그아웃한 기기의 access token 이 남은 수명 동안 다시 통한다.** 앱은 Redis 에 종료 기록이 없으면
-  "살아 있는 세션" 으로 본다 (Redis 가 **오류**일 때·최근 쓰기 실패 뒤에만 DB 로 확인). 훈련에서 로그아웃한 세션 3개가 모두 다시 200.
-  refresh token 은 DB 에서 막혀 있어 30분(`JWT_EXPIRY`)이 지나면 저절로 끝난다.
-  → 서버가 내려가 있던 시간이 30분보다 짧았다면 `.env` 의 `JWT_SECRET` 을 새 값(`openssl rand -base64 32`)으로 바꾸고
-  `docker compose up -d app`. 모든 access token 이 401 이 되고 앱이 refresh token 으로 새로 받는다 (사용자는 모름).
-  로그아웃했던 기기는 refresh 가 막혀 있어 끝난다 (훈련에서 확인).
+- Redis 가 비면(서버 재구성, `redis-data` 볼륨 삭제, FLUSHDB) 요청 제한·로그인 잠금이 풀리고 복구 링크가 무효가 된다 - 괜찮다.
+- 로그아웃·세션 종료 기록(`jwt_blacklist:*`·`session_revoked:*`)도 사라진다. 앱은 Redis 에 종료 기록이 없으면 "살아 있는 세션" 으로 보므로
+  예전에는 비기 전 30분 안에 로그아웃한 기기의 access token 이 남은 수명 동안 다시 통했다 (훈련에서 로그아웃한 세션 3개가 모두 다시 200).
+  **2026-12 부터 앱이 알아채고 막는다**: `RevokedSessionRegistry` 가 TTL 없는 표식 `session_revoked:__marker__` 를 두고 기동할 때(요청을
+  받기 전)와 15초마다 확인해, 없어졌으면 31분(`JWT_EXPIRY` 30분 + 60초) 동안 Redis 에 없는 세션도 DB(`login_history.is_active`)로 확인하고
+  표식을 다시 만든다. 로그아웃·탈퇴는 항상 DB 의 세션도 끝내므로 차단 목록이 사라져도 401 이다 (실제 Redis 로 확인:
+  `AuthSecurityVerificationTest`). 로그에 한 번:
+
+  ```
+  [WARN ] [] c.H.s.j.RevokedSessionRegistry - [SESSION] Redis 에 표식(session_revoked:__marker__)이 없습니다 - Redis 데이터가 비었습니다
+  (서버 재구성·영속성 없는 재시작·FLUSHDB, 또는 이 버전의 첫 기동). 종료된 세션 기록을 잃었을 수 있어 1860초 동안 Redis 에 없는 세션도 DB 로 확인합니다
+  ```
+
+  할 일은 없다 (그동안 인증 요청마다 DB 조회가 한 번 는다). 이 기능이 들어간 버전을 처음 배포할 때도 표식이 없어 한 번 나온다.
+  남는 틈:
+  - 앱이 떠 있는 동안 Redis 가 비면 다음 확인까지 **최대 15초**는 다른 인스턴스·재시작 전에 끝낸 세션이 통할 수 있다
+    (같은 앱 프로세스가 끝낸 세션은 메모리로 막는다).
+  - DB 도 백업 시점으로 돌렸으면(서버 재구성 + 복원) 백업 뒤에 끝낸 세션은 DB 에서도 살아 있어 막지 못한다 (위 '복원하면 백업 시점으로' 표).
+    그 access token 은 남은 수명(최대 30분) 동안 통하고 refresh token 은 DB 에서 다시 살아난다 → 위의 '모든 기기 로그아웃' SQL.
+    바로 끊으려면(선택) `.env` 의 `JWT_SECRET` 을 새 값(`openssl rand -base64 32`)으로 바꾸고 `docker compose up -d app`.
+    모든 access token 이 401 이 되고 앱이 refresh token 으로 새로 받는다 (사용자는 모름). 로그아웃했던 기기는 refresh 가 막혀 있어 끝난다
+    (훈련에서 확인). 서버가 30분보다 오래 내려가 있었으면 그 access token 은 이미 만료돼 필요 없다.
 
 ### 암호화 키 (`HAMALOG_ENCRYPTION_KEY`)
 
-복원한 데이터는 **백업 때의 키로만** 읽힌다. restore.sh 는 덤프의 키 지문으로 다른 키를 막는다.
-다른 키로 띄우면 (훈련에서 확인한 증상, 지문 검사를 끄고 일부러 재현):
+복원한 데이터는 **백업 때의 키로만** 읽힌다. 두 겹으로 막는다:
 
-- 앱은 정상 기동하고 health 도 UP 이다. 배포도 성공으로 끝난다 (기동 때 키를 검사하지 않음)
+1. restore.sh 가 덤프 첫 줄의 키 지문과 `.env` 키의 지문을 비교해, 다르면 복원 전에 멈춘다.
+2. **앱이 기동할 때**(요청을 받기 전) DB 의 `app_setting` 에 기록된 키 지문(`encryption.key-fingerprint`)과 지금 키의 지문을 비교해
+   **다르면 뜨지 않는다** (2026-12 부터, `EncryptionKeyVerifier`, V37). 지문 = 키 문자열의 SHA-256 앞 16자로 덤프 머리줄의 `key-sha256=` 과
+   같은 계산이다 (키 자체가 아님). 처음 기동할 때 기록되고 mysqldump 에 같이 들어가므로 복원하면 백업 때의 지문으로 돌아간다.
+   지문 행이 없는 DB(V37 전 덤프를 복원 등)는 회원 암호문(휴대폰·생년월일·Apple 토큰) 하나를 지금 키로 풀어 보고, 안 풀리면 같은 식으로 멈춘다.
+
+다른 키로 띄우면 app 이 계속 재시작한다. `deploy.sh` 는 실패로 끝나고 **이전 이미지로 롤백하지 않는다** (같은 `.env` 로는 똑같이 멈추거나,
+확인이 없던 예전 이미지는 틀린 키로 떠서 데이터를 섞으므로). restore.sh 는 `app 이 healthy 가 아닙니다 (restarting)` 앞에 키 안내를 출력한다.
+`docker compose logs app`:
+
+```
+***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+[ENCRYPTION_KEY_MISMATCH] 암호화 키(HAMALOG_ENCRYPTION_KEY)가 이 DB 의 개인정보를 암호화한 키와 다릅니다. 기동을 멈춥니다.
+
+  DB 에 기록된 키 지문: 16a000cf1e45ea99 (app_setting 의 encryption.key-fingerprint)
+  지금 키의 지문      : 4ced2ce6f43e5cdd (HAMALOG_ENCRYPTION_KEY)
+  지문 = 키 문자열의 SHA-256 앞 16자 (키 자체가 아님). 백업 덤프 첫 줄의 key-sha256= 과 같은 계산이다.
+
+이대로 뜨면 health 는 UP 이지만 이메일 로그인이 401, 로그인된 사용자는 모든 API 가 503, 마음일기·데이터 내보내기가 500 이 되고,
+그동안 저장되는 기록은 다른 키로 암호화돼 섞인다 (2026-12-01 복구 훈련에서 확인).
+
+Action:
+
+1. 보관해 둔 .env 의 HAMALOG_ENCRYPTION_KEY(지문이 위의 'DB 에 기록된 키 지문' 과 같은 키)를 /opt/hamalog/.env 에 넣고
+   cd /opt/hamalog && docker compose up -d app        (restart 로는 .env 가 반영되지 않는다)
+   .env 의 키 지문 보기: grep '^HAMALOG_ENCRYPTION_KEY=' .env | cut -d= -f2- | tr -d '\n' | sha256sum | cut -c1-16
+2. 키를 일부러 바꾼 것이면 (...): .env 에 HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true 를 넣고 docker compose up -d app → ...
+자세히: docs/deploy/DEPLOY.md 10장 '암호화 키'
+```
+
+(지문 행이 없는 DB 에서 회원 암호문이 안 풀린 경우는 Description 이 "키 지문이 아직 기록되지 않은 DB 입니다 … (GCM 태그 불일치)" 다.)
+
+고치기:
+
+- 보관한 `.env` 중 지문이 'DB 에 기록된 키 지문' 과 같은 키를 넣고 `docker compose up -d app` (`restart` 로는 반영되지 않는다).
+  덤프는 이미 들어가 있으므로 restore.sh 를 다시 할 필요는 없다. DB 에 기록된 지문을 직접 보려면:
+
+  ```bash
+  docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N "$MYSQL_DATABASE"' \
+    <<<"SELECT setting_value, updated_at FROM app_setting WHERE setting_key = 'encryption.key-fingerprint'"
+  ```
+
+- **키를 일부러 바꿀 때**(키 유출 등): 예전 키로 암호화된 휴대폰·생년월일·마음일기·증상 메모·Apple 토큰은 **영영 읽을 수 없게 된다**
+  (재암호화 기능은 없다). `.env` 에 `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true` 를 넣고 `docker compose up -d app` → 로그에
+  `[ENCRYPTION_KEY] hamalog.encryption.accept-key-change=true - DB 의 키 지문을 … → … 로 바꿉니다` WARN 을 확인 → **그 줄을 지우고**
+  다시 `docker compose up -d app`. 켜 둔 채면 기동마다 지우라는 WARN 이 나오고, 다음에 키가 잘못 바뀌어도 막지 못한다.
+- 정상 기동 로그: `[ENCRYPTION_KEY] 암호화 키 확인 - DB 에 기록된 키 지문과 같음 (…)` (처음이면 `… 처음 기록합니다: …`).
+  키 값·평문은 로그에 남지 않는다 (지문만).
+
+확인할 수 없는 경우 (그때의 키를 그대로 기록한다): 지문 행이 없는 DB(이 버전의 첫 기동, V37 전 덤프 복원)에 회원 암호문이 하나도 없을 때
+(카카오 가입만 있는 등). 그래서 아래 증상을 알아 둔다 - 2026-12-01 훈련에서 지문 검사를 끄고 다른 키로 띄웠을 때:
+
+- 앱은 정상 기동하고 health 도 UP 이다. 배포도 성공으로 끝난다
 - 이메일 로그인: 맞는 비밀번호여도 **401 `UNAUTHORIZED` "인증에 실패했습니다."** (휴대폰·생년월일을 못 읽어서).
   비밀번호 틀림과 구분되지 않고, 10번이면 **429 `LOGIN_TEMPORARILY_LOCKED`** 로 15분 잠긴다.
   로그에는 `[AUTHENTICATION_ERROR] 인증에 실패했습니다.` WARN 한 줄뿐 원인이 보이지 않는다
@@ -412,11 +486,10 @@ Redis 에는 캐시가 없고 수명이 짧은 보안 상태만 있다: `jwt_bla
   로그에 `JpaSystemException: Error attempting to apply AttributeConverter` … `Decryption failed` … `AEADBadTagException: Tag mismatch`
 - 휴대폰·생년월일이 없는 회원(카카오·Apple 가입 등): 로그인·약·복용 기록은 되지만 **마음일기·데이터 내보내기가 500 `INTERNAL_ERROR`**
 - **그 상태에서 저장된 기록(예: 마음일기)은 틀린 키로 암호화된다.** 올바른 키로 돌린 뒤엔 그 행 때문에 그 회원의 일기 목록 전체가 500
-  → 알아차리면 바로 `docker compose stop app`
-- 키 값·평문은 로그에 남지 않는다 (확인)
+  → 알아차리면 바로 `docker compose stop app`, 올바른 키를 넣고, 틀린 키로 저장된 기록이 있으면 같은 백업으로 restore.sh 를 다시 한다
+  (그 사이 기록은 어차피 읽을 수 없다)
 
-고치기: 보관한 `.env` 의 키를 넣고 `docker compose up -d app` (`restart` 로는 반영되지 않는다). 틀린 키로 저장된 기록이 있으면
-같은 백업으로 restore.sh 를 다시 한다 (그 사이 기록은 어차피 읽을 수 없다). 잠긴 계정은 15분 뒤 풀리고, 바로 풀려면:
+잠긴 계정은 15분 뒤 풀리고, 바로 풀려면:
 
 ```bash
 docker compose exec -T redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "login_*" | xargs -r redis-cli del'
@@ -427,13 +500,15 @@ docker compose exec -T redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redi
 - **스냅샷이 있으면**: Lightsail 스냅샷에서 새 인스턴스를 만들고 고정 IP 를 옮기면 끝.
   스냅샷 시각보다 새 백업이 Mac 에 있으면 아래 3~4 로 그 시점까지 올린다.
 - **스냅샷이 없으면** (훈련에서 검증한 순서):
-  1. 1~3장을 다시 하고 `.env` 는 **보관해 둔 것을 그대로** 넣는다 (특히 `HAMALOG_ENCRYPTION_KEY`. DB·Redis 비밀번호는 새 볼륨이라 새 값이어도 된다)
+  1. 1~3장을 다시 하고 `.env` 는 **보관해 둔 것을 그대로** 넣는다 (특히 `HAMALOG_ENCRYPTION_KEY`. DB·Redis 비밀번호는 새 볼륨이라 새 값이어도 된다).
+     키를 잘못 넣으면 빈 DB 라 첫 배포는 그 키로 뜨지만, restore.sh 가 덤프의 키 지문으로 막고, 넘겨도 덤프에 든 지문 때문에 앱이 뜨지 않는다
   2. 첫 배포 (6장). 빈 DB 에 Flyway 가 스키마를 만든다 - 그대로 둔다
   3. 백업을 서버로: `scp -i ~/.ssh/hamalog_deploy ~/Backups/hamalog/{mysql,uploads}-20261201-0330.* ubuntu@<서버IP>:/opt/hamalog/backups/`
   4. `./scripts/restore.sh --yes backups/mysql-… backups/uploads-…` → '복원 뒤 확인'
 
   새로 마이그레이션된 스키마 위에 덤프를 넣어도 깨끗하게 덮어써진다 (DB 를 지우고 넣는다). 앱 재시작은 스크립트가 한다.
-  Redis 는 비어 있다 → 위 Redis 절 (내려가 있던 시간이 30분 미만이면 `JWT_SECRET` 교체).
+  Redis 는 비어 있다 → 앱이 알아채고 31분 동안 세션을 DB 로 확인한다 (위 Redis 절, 할 일 없음). DB 를 백업 시점으로 돌렸으므로
+  내려가 있던 시간이 30분 미만이면 `JWT_SECRET` 교체를 같이 한다 (선택).
   훈련 기준: 빈 서버 첫 배포 46초 + 복원 24초.
 
 ---
@@ -519,13 +594,16 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 |------|------|
 | 배포 잡이 `.env 에 채우지 않은 값` 으로 실패 | 서버 `.env` 에서 `<...>` 줄 채우기 |
 | `required variable ... is missing` (compose) | `.env` 에 그 변수가 비어 있음 |
-| app 이 계속 재시작 | `docker compose logs app` - `Could not resolve placeholder` = 필수 환경변수 누락, `Schema-validation` = DB 와 엔티티 불일치, `Found non-empty schema(s) ... but no schema history table` = 11장 |
+| app 이 계속 재시작 | `docker compose logs app` - `Could not resolve placeholder` = 필수 환경변수 누락, `Schema-validation` = DB 와 엔티티 불일치, `Found non-empty schema(s) ... but no schema history table` = 11장, `ENCRYPTION_KEY_MISMATCH` = 아래 줄 |
+| 배포·복원 뒤 app 이 계속 재시작, 로그에 `APPLICATION FAILED TO START` · `[ENCRYPTION_KEY_MISMATCH]` | `HAMALOG_ENCRYPTION_KEY` 가 DB 의 데이터를 만든 키와 다름 (복원·`.env` 수정·서버 재구성 뒤). 로그의 두 지문과 Action → 10장 '암호화 키'. 배포는 롤백하지 않는다 |
 | `Access denied for user 'hamalog'` | `.env` 의 `MYSQL_PASSWORD` 를 DB 를 만든 뒤에 바꿈. MySQL 은 처음 볼륨을 만들 때만 비밀번호를 설정한다 → 원래 값으로 되돌리거나 root 로 `ALTER USER` |
 | 가입이 `TERMS_VERSION_MISMATCH` | `.env` 의 `TERMS_VERSION` 과 앱의 약관 상수가 다름 |
 | 카카오/Apple 로그인만 실패 | `KAKAO_APP_ID` / `APPLE_CLIENT_ID` 가 비었거나 틀림 |
 | 모든 요청이 429 | 같은 IP 에서 요청이 많음 (`RATE_LIMIT_*` 조정 후 `docker compose up -d app`) |
-| 맞는 비밀번호인데 이메일 로그인이 모두 401 "인증에 실패했습니다", 로그인돼 있던 사용자는 모든 API 503 | `HAMALOG_ENCRYPTION_KEY` 가 데이터를 만든 키와 다름 (복원·`.env` 수정 뒤). 로그에 `Decryption failed`·`Tag mismatch` → 10장 '암호화 키' |
+| 맞는 비밀번호인데 이메일 로그인이 모두 401 "인증에 실패했습니다", 로그인돼 있던 사용자는 모든 API 503 | `HAMALOG_ENCRYPTION_KEY` 가 데이터를 만든 키와 다름. 보통은 앱이 기동을 멈추지만(위 줄), `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true` 로 띄웠거나 확인할 수 없던 경우. 로그에 `Decryption failed`·`Tag mismatch` → 10장 '암호화 키' |
 | 마음일기·데이터 내보내기만 500, 로그에 `Decryption failed` | 위와 같은 원인이거나, 틀린 키로 저장된 행이 섞임 (10장) |
 | SSH 배포 실패 `ssh: handshake failed` | `DEPLOY_SSH_KEY` 내용·`DEPLOY_USER`·Lightsail 방화벽 22 확인. `host key fingerprint mismatch` 면 지문을 ecdsa 키로 다시 계산 (5-2) |
 | app 로그에 `Read-only file system` | 앱이 볼륨·`/tmp` 밖에 쓰려 함 (하드닝, 13장). 그 경로를 볼륨/tmpfs 로 추가하거나 앱 설정을 고친다 |
 | 로그인·로그아웃이 500, app 로그에 `OOM command not allowed` | Redis 메모리가 꽉 참 (`noeviction`, 12장). `info memory` 확인 후 키가 왜 늘었는지 본다 |
+| app 로그에 `[SESSION] Redis 에 표식(session_revoked:__marker__)이 없습니다` | Redis 가 비었음 (재구성·볼륨 삭제·FLUSHDB, 또는 이 버전 첫 기동). 앱이 31분 동안 세션을 DB 로 확인한다 - 할 일 없음 (10장 Redis) |
+| app 로그에 `[ENCRYPTION_KEY] hamalog.encryption.accept-key-change=true 가 켜져 있습니다` | 키 교체 뒤 `.env` 의 `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE` 를 지우지 않음 → 지우고 `docker compose up -d app` |

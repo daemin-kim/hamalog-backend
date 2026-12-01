@@ -1,7 +1,9 @@
 package com.Hamalog.security.encryption;
 
+import com.Hamalog.security.TokenDigests;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Optional;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -20,10 +22,15 @@ public class DataEncryptionUtil {
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_LENGTH = 16;
 
+    /** 키 지문 길이 (hex 글자 수). deploy/scripts/backup.sh 의 cut -c1-16 과 같다 */
+    static final int FINGERPRINT_LENGTH = 16;
+
     private final SecretKeySpec secretKey;
     private final Environment environment;
     private final boolean encryptionDisabled;
     private final SecureRandom secureRandom;
+    /** 설정된 키의 지문. 키가 없어 임시 키를 만들었거나 암호화가 꺼졌으면 null */
+    private final String keyFingerprint;
 
     public DataEncryptionUtil(
             @Value("${hamalog.encryption.key:${HAMALOG_ENCRYPTION_KEY:}}") String fallbackEncryptionKey,
@@ -34,16 +41,35 @@ public class DataEncryptionUtil {
         KeyInitializationResult result = initializeSecretKey(fallbackEncryptionKey, this.secureRandom);
         this.secretKey = result.secretKey;
         this.encryptionDisabled = result.encryptionDisabled;
+        this.keyFingerprint = result.keyFingerprint;
     }
     
     private static class KeyInitializationResult {
         final SecretKeySpec secretKey;
         final boolean encryptionDisabled;
+        final String keyFingerprint;
         
-        KeyInitializationResult(SecretKeySpec secretKey, boolean encryptionDisabled) {
+        KeyInitializationResult(SecretKeySpec secretKey, boolean encryptionDisabled, String keyFingerprint) {
             this.secretKey = secretKey;
             this.encryptionDisabled = encryptionDisabled;
+            this.keyFingerprint = keyFingerprint;
         }
+    }
+
+    /**
+     * 지금 쓰는 암호화 키의 지문: 설정된 키 문자열(Base64 그대로)의 SHA-256 소문자 hex 앞 16자. 키 자체가 아니다.
+     * 서버에서 {@code printf %s "$HAMALOG_ENCRYPTION_KEY" | sha256sum | cut -c1-16} 과 같은 값이며,
+     * 백업 덤프 첫 줄의 {@code key-sha256=} 과 restore.sh 가 같은 계산을 한다 ({@link EncryptionKeyVerifier} 가 DB 에 기록·비교).
+     *
+     * @return 키를 설정하지 않아 기동마다 임시 키를 만들었거나(개발) 암호화가 꺼졌으면 empty
+     */
+    public Optional<String> keyFingerprint() {
+        return Optional.ofNullable(keyFingerprint);
+    }
+
+    /** {@link #keyFingerprint()} 의 계산 (키 문자열 → 16자) */
+    public static String fingerprintOf(String encryptionKey) {
+        return TokenDigests.sha256Hex(encryptionKey).substring(0, FINGERPRINT_LENGTH);
     }
 
     private KeyInitializationResult initializeSecretKey(String fallbackEncryptionKey, SecureRandom secureRandom) {
@@ -92,7 +118,7 @@ public class DataEncryptionUtil {
                 
                 // Return a special marker key that will cause encryption operations to fail gracefully
                 byte[] disabledKey = new byte[32]; // All zeros - invalid but allows startup
-                return new KeyInitializationResult(new SecretKeySpec(disabledKey, ALGORITHM), true);
+                return new KeyInitializationResult(new SecretKeySpec(disabledKey, ALGORITHM), true, null);
             }
             
             // Generate secure random key for development
@@ -100,7 +126,7 @@ public class DataEncryptionUtil {
             
             byte[] randomKey = new byte[32]; // 256 bits
             secureRandom.nextBytes(randomKey);
-            return new KeyInitializationResult(new SecretKeySpec(randomKey, ALGORITHM), false);
+            return new KeyInitializationResult(new SecretKeySpec(randomKey, ALGORITHM), false, null);
         }
         
         // 저장소에 공개된 개발·테스트 키나 자리표시자는 local·test 프로필에서만 쓸 수 있다
@@ -114,7 +140,8 @@ public class DataEncryptionUtil {
             }
             
             log.debug("데이터 암호화 키 초기화 완료");
-            return new KeyInitializationResult(new SecretKeySpec(decodedKey, ALGORITHM), false);
+            return new KeyInitializationResult(new SecretKeySpec(decodedKey, ALGORITHM), false,
+                    fingerprintOf(encryptionKey));
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("데이터 암호화 키는 유효한 Base64 형식이어야 합니다. 올바른 Base64 형식의 256비트 키를 사용하세요.", e);
         } catch (Exception e) {

@@ -29,4 +29,14 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     @Query("SELECT m FROM Member m WHERE m.memberId = :memberId")
     Optional<Member> findByIdForUpdate(@Param("memberId") Long memberId);
     List<Member> findAllByDeletionScheduledTrueAndDeletionDueAtBefore(LocalDateTime threshold);
+
+    /**
+     * 아무 회원 한 명의 암호화 컬럼(휴대폰·생년월일·Apple 토큰) 암호문 하나 - 복호화하지 않은 DB 값 그대로 (없으면 빈 목록).
+     * 키 지문이 아직 기록되지 않은 DB(이 확인 전의 백업 복원 등)에서 지금 키로 풀리는지 볼 때만 쓴다
+     * ({@link com.Hamalog.security.encryption.EncryptionKeyVerifier}). 값은 로그에 남기지 않는다.
+     */
+    @Query(value = "SELECT COALESCE(NULLIF(phone_number, ''), NULLIF(birthday, ''), NULLIF(apple_refresh_token, '')) "
+            + "FROM member WHERE COALESCE(NULLIF(phone_number, ''), NULLIF(birthday, ''), NULLIF(apple_refresh_token, '')) "
+            + "IS NOT NULL LIMIT 1", nativeQuery = true)
+    List<String> findAnyEncryptedValue();
 }

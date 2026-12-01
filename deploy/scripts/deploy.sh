@@ -107,6 +107,14 @@ fi
 log "실패: 새 이미지가 healthy 가 아닙니다. 최근 로그:"
 docker compose logs --no-color --tail=120 app || true
 
+# 암호화 키가 DB 의 데이터를 만든 키와 달라 앱이 기동을 멈췄으면(EncryptionKeyVerifier) 롤백하지 않는다:
+# 키 확인이 있는 이전 이미지는 같은 .env 로 똑같이 멈추고, 그 전 이미지는 틀린 키로 떠서 데이터를 섞는다
+if docker compose logs --no-color --tail=400 app 2>/dev/null | grep -q 'ENCRYPTION_KEY_MISMATCH'; then
+  log "암호화 키(HAMALOG_ENCRYPTION_KEY)가 DB 의 데이터를 만든 키와 달라 앱이 기동을 멈췄습니다. 롤백하지 않습니다."
+  log "위 로그의 Action 대로 .env 의 키를 고치고 docker compose up -d app (DEPLOY.md 10장 '암호화 키')"
+  exit 1
+fi
+
 if [[ -n "$PREV_TAG" && "$PREV_TAG" != "$NEW_TAG" && "$PREV_TAG" != "latest" ]]; then
   log "롤백: ${PREV_TAG}"
   set_tag "$PREV_TAG"

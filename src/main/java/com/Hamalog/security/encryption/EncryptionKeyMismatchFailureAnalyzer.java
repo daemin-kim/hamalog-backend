@@ -1,0 +1,59 @@
+package com.Hamalog.security.encryption;
+
+import org.springframework.boot.diagnostics.AbstractFailureAnalyzer;
+import org.springframework.boot.diagnostics.FailureAnalysis;
+
+/**
+ * 암호화 키가 달라 기동을 멈췄을 때 운영자가 {@code docker compose logs app} 에서 보는 "APPLICATION FAILED TO START" 설명·조치.
+ * META-INF/spring.factories 에 등록한다. 지문만 보여 주고 키는 보여 주지 않는다.
+ */
+public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyzer<EncryptionKeyMismatchException> {
+
+    /** 설명 첫 줄의 표시. deploy.sh·restore.sh 가 로그에서 이 글자로 키 불일치 기동 실패를 알아본다 (바꾸면 스크립트도 같이) */
+    static final String LOG_MARKER = "ENCRYPTION_KEY_MISMATCH";
+
+    static final String FINGERPRINT_COMMAND =
+            "grep '^HAMALOG_ENCRYPTION_KEY=' .env | cut -d= -f2- | tr -d '\\n' | sha256sum | cut -c1-16";
+
+    @Override
+    protected FailureAnalysis analyze(Throwable rootFailure, EncryptionKeyMismatchException cause) {
+        return new FailureAnalysis(description(cause), action(cause), cause);
+    }
+
+    private static String description(EncryptionKeyMismatchException cause) {
+        String fingerprints = switch (cause.getReason()) {
+            case FINGERPRINT_DIFFERS -> """
+                      DB 에 기록된 키 지문: %s (app_setting 의 %s)
+                      지금 키의 지문      : %s (HAMALOG_ENCRYPTION_KEY)
+                    """.formatted(cause.getStoredFingerprint(), EncryptionKeyVerifier.FINGERPRINT_SETTING,
+                    cause.getCurrentFingerprint());
+            case EXISTING_DATA_UNREADABLE -> """
+                      키 지문이 아직 기록되지 않은 DB 입니다 (지문 기록 전에 만든 백업을 복원했거나, 이 확인이 들어간 뒤 첫 기동).
+                      그런데 지금 HAMALOG_ENCRYPTION_KEY(지문 %s)로 기존 회원의 암호화 데이터가 풀리지 않습니다 (GCM 태그 불일치).
+                    """.formatted(cause.getCurrentFingerprint());
+        };
+        return """
+                [%s] 암호화 키(HAMALOG_ENCRYPTION_KEY)가 이 DB 의 개인정보를 암호화한 키와 다릅니다. 기동을 멈춥니다.
+
+                %s
+                  지문 = 키 문자열의 SHA-256 앞 16자 (키 자체가 아님). 백업 덤프 첫 줄의 key-sha256= 과 같은 계산이다.
+
+                이대로 뜨면 health 는 UP 이지만 이메일 로그인이 401, 로그인된 사용자는 모든 API 가 503, 마음일기·데이터 내보내기가 500 이 되고,
+                그동안 저장되는 기록은 다른 키로 암호화돼 섞인다 (2026-12-01 복구 훈련에서 확인).""".formatted(LOG_MARKER,
+                fingerprints.stripTrailing());
+    }
+
+    private static String action(EncryptionKeyMismatchException cause) {
+        String rightKey = cause.getReason() == EncryptionKeyMismatchException.Reason.FINGERPRINT_DIFFERS
+                ? "지문이 위의 'DB 에 기록된 키 지문' 과 같은 키"
+                : "복원한 백업을 만들 때 쓰던 키";
+        return """
+                1. 보관해 둔 .env 의 HAMALOG_ENCRYPTION_KEY(%s)를 /opt/hamalog/.env 에 넣고
+                   cd /opt/hamalog && docker compose up -d app        (restart 로는 .env 가 반영되지 않는다)
+                   .env 의 키 지문 보기: %s
+                2. 키를 일부러 바꾼 것이면 (예전 키로 암호화된 휴대폰·생년월일·마음일기·증상 메모·Apple 토큰은 영영 읽을 수 없게 된다):
+                   .env 에 HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true 를 넣고 docker compose up -d app → 기동을 확인한 뒤
+                   그 줄을 지우고 다시 docker compose up -d app (켜 두면 다음 사고를 막지 못한다)
+                자세히: docs/deploy/DEPLOY.md 10장 '암호화 키'""".formatted(rightKey, FINGERPRINT_COMMAND);
+    }
+}

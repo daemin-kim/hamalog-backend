@@ -84,6 +84,8 @@ services:
       JWT_EXPIRY: ${JWT_EXPIRY:-1800000}
       JWT_REFRESH_TOKEN_EXPIRY: ${JWT_REFRESH_TOKEN_EXPIRY:-604800000}
       HAMALOG_ENCRYPTION_KEY: ${HAMALOG_ENCRYPTION_KEY:?HAMALOG_ENCRYPTION_KEY 를 .env 에 넣으세요}
+      # 키를 일부러 바꿀 때만 한 번 true (DB 에 기록된 키 지문을 덮어씀, 예전 키의 암호화 데이터는 못 읽음). 기동 확인 뒤 .env 에서 지운다 (DEPLOY.md 10장)
+      HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE: ${HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE:-false}
       # 앱 로그인 (비어 있으면 그 로그인만 거절된다)
       KAKAO_APP_ID: ${KAKAO_APP_ID:-}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}

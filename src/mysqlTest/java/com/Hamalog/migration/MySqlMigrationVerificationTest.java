@@ -7,7 +7,10 @@ import com.Hamalog.common.time.ShiftableClock;
 import com.Hamalog.controller.dev.DevClockController;
 import com.Hamalog.domain.hama.AvatarSlot;
 import com.Hamalog.domain.hama.MissionCode;
+import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
+import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.encryption.EncryptionKeyMismatchException;
 import com.Hamalog.service.auth.MemberDataPurgeService;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -76,6 +79,11 @@ class MySqlMigrationVerificationTest {
     private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__.+\\.sql");
     private static final Pattern DEPLOY_JDBC_URL = Pattern.compile("SPRING_DATASOURCE_URL: jdbc:mysql://[^?\\s]+\\?(\\S+)");
     private static final String RAW_DATETIME = "%Y-%m-%d %H:%i:%s";
+    /** startApp 의 HAMALOG_ENCRYPTION_KEY 지문 - 셸에서 printf %s "$KEY" | sha256sum | cut -c1-16 (backup.sh 와 같은 계산) */
+    private static final String VERIFY_KEY_FINGERPRINT = "c063c1934920a04f";
+    /** Base64("verify-other-encryption-key-32by") - 검증 전용 다른 키 */
+    private static final String OTHER_ENCRYPTION_KEY = "dmVyaWZ5LW90aGVyLWVuY3J5cHRpb24ta2V5LTMyYnk=";
+    private static final String OTHER_KEY_FINGERPRINT = "1828352d15b4adf1";
     /** 1x1 PNG (약 사진 업로드용) */
     private static final byte[] PNG_1X1 = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
@@ -398,6 +406,60 @@ class MySqlMigrationVerificationTest {
         assertThat(jdbc.queryForObject("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
                 + "AND TABLE_NAME = 'coin_ledger' AND COLUMN_NAME = 'idempotency_key'", String.class, db))
                 .as("컬럼 설명 유지").contains("MISSION:");
+    }
+
+    @Test
+    @Order(8)
+    @DisplayName("V37 암호화 키 지문: 첫 기동이 기록(백업 덤프 머리줄과 같은 계산), 다른 키면 기동 실패, 지문 없는 예전 DB 는 회원 암호문으로 막음, accept-key-change 로만 바꿈")
+    void encryptionKeyFingerprintStopsStartupWithAnotherKey() throws Exception {
+        String db = database + "_key";
+        recreateDatabase(db);
+        String fingerprintSql = "SELECT setting_value FROM app_setting WHERE setting_key = 'encryption.key-fingerprint'";
+        try (ConfigurableApplicationContext ctx = startApp("prod", jdbcUrl(db), "root", rootPassword, Map.of())) {
+            JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
+            assertThat(jdbc.queryForObject(fingerprintSql, String.class))
+                    .as("backup.sh 와 같은 지문").isEqualTo(VERIFY_KEY_FINGERPRINT);
+            ctx.getBean(MemberRepository.class).save(Member.builder().loginId("key-" + System.nanoTime() + "@hamalog.test")
+                    .password("x").name("키").nickName("키").phoneNumber("01012345678").createdAt(LocalDateTime.now()).build());
+        }
+        JdbcTemplate root = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        assertThat(root.queryForObject("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'app_setting' AND COLUMN_NAME = 'updated_at'", String.class, db)).isEqualTo("datetime(6)");
+
+        Map<String, Object> otherKey = Map.of("HAMALOG_ENCRYPTION_KEY", OTHER_ENCRYPTION_KEY);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
+                .satisfies(e -> {
+                    EncryptionKeyMismatchException mismatch = keyMismatch(e);
+                    assertThat(mismatch.getReason()).isEqualTo(EncryptionKeyMismatchException.Reason.FINGERPRINT_DIFFERS);
+                    assertThat(mismatch.getStoredFingerprint()).isEqualTo(VERIFY_KEY_FINGERPRINT);
+                    assertThat(mismatch.getCurrentFingerprint()).isEqualTo(OTHER_KEY_FINGERPRINT);
+                });
+
+        // 지문을 기록하기 전(V37 전)에 만든 덤프를 다른 키로 복원한 상태: 행이 없다 → 회원 휴대폰 암호문이 안 풀려 멈춘다
+        root.update("DELETE FROM app_setting");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
+                .satisfies(e -> assertThat(keyMismatch(e).getReason())
+                        .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));
+        assertThat(root.queryForList(fingerprintSql, String.class)).as("기록하지 않았다").isEmpty();
+
+        Map<String, Object> acceptChange = Map.of(
+                "HAMALOG_ENCRYPTION_KEY", OTHER_ENCRYPTION_KEY, "HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE", "true");
+        try (ConfigurableApplicationContext ignored = startApp("prod", jdbcUrl(db), "root", rootPassword, acceptChange)) {
+            assertThat(root.queryForObject(fingerprintSql, String.class)).isEqualTo(OTHER_KEY_FINGERPRINT);
+        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, Map.of()))
+                .as("이제는 예전 키가 다른 키").satisfies(e -> assertThat(keyMismatch(e).getStoredFingerprint())
+                        .isEqualTo(OTHER_KEY_FINGERPRINT));
+    }
+
+    private static EncryptionKeyMismatchException keyMismatch(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            if (t instanceof EncryptionKeyMismatchException e) {
+                return e;
+            }
+        }
+        throw new AssertionError("기동 실패 원인이 EncryptionKeyMismatchException 이 아니다", failure);
     }
 
     private static String indexColumns(JdbcTemplate jdbc, String db, String table, String index) {

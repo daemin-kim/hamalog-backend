@@ -9,7 +9,8 @@
 # 그동안 앱 요청은 nginx 의 503 JSON (SERVICE_UNAVAILABLE). 자세한 설명·복원 뒤 확인: docs/deploy/DEPLOY.md 10장
 #
 # HEALTH_TIMEOUT_SECONDS (기본 420): app 이 healthy 가 될 때까지 기다리는 시간
-# ALLOW_KEY_MISMATCH=1: 백업 때와 .env 의 HAMALOG_ENCRYPTION_KEY 지문이 달라도 진행 (그 데이터의 개인정보는 읽을 수 없게 된다)
+# ALLOW_KEY_MISMATCH=1: 백업 때와 .env 의 HAMALOG_ENCRYPTION_KEY 지문이 달라도 진행 (그 데이터의 개인정보는 읽을 수 없게 된다).
+#   앱은 DB(app_setting)의 키 지문과 다른 키로는 뜨지 않으므로 .env 에 HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true 도 넣어야 한다
 set -euo pipefail
 
 log() { printf '[restore %s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
@@ -60,11 +61,14 @@ ENV_FP="$(env_value HAMALOG_ENCRYPTION_KEY | sha256 | cut -c1-16)"
 DUMP_FP="$(sed -n -E 's/.*key-sha256=([0-9a-f]{16}).*/\1/p' <<<"$HEADER")"
 if [[ -z "$DUMP_FP" ]]; then
   log "주의: 키 지문이 없는 덤프입니다 (2026-12 이전 backup.sh). 백업 때와 같은 HAMALOG_ENCRYPTION_KEY 인지 직접 확인하세요."
+  log "      (앱은 기동할 때 회원 암호문 하나를 지금 키로 풀어 보고, 안 풀리면 기동을 멈춘다)"
 elif [[ "$DUMP_FP" != "$ENV_FP" ]]; then
   log "백업 때 키 지문 $DUMP_FP ≠ 지금 .env 키 지문 $ENV_FP"
-  log "이대로 복원하면 앱은 뜨지만 이메일 로그인이 '인증에 실패했습니다'(401), 로그인된 사용자는 모든 API 503 이 되고"
-  log "그 상태로 들어온 기록은 다른 키로 암호화돼 섞입니다. 보관해 둔 .env 의 HAMALOG_ENCRYPTION_KEY 를 넣고 다시 실행하세요."
+  log "이 백업의 개인정보(휴대폰·생년월일·마음일기 등)는 지금 키로 읽을 수 없습니다. 이대로 복원하면 앱이 기동을 멈춥니다"
+  log "(덤프에 든 키 지문과 달라서 - docker compose logs app 에 APPLICATION FAILED TO START / ENCRYPTION_KEY_MISMATCH)."
+  log "보관해 둔 .env 의 HAMALOG_ENCRYPTION_KEY 를 넣고 다시 실행하세요."
   [[ "${ALLOW_KEY_MISMATCH:-0}" == "1" ]] || die "암호화 키가 백업 때와 다릅니다 (알고도 진행하려면 ALLOW_KEY_MISMATCH=1)"
+  log "ALLOW_KEY_MISMATCH=1 - 진행합니다. 앱은 .env 에 HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true 를 넣어야 뜹니다 (그 백업의 암호화 데이터는 버림)"
 fi
 
 log "복원할 DB 덤프 : $DUMP ($(du -h "$DUMP" | cut -f1), DB $DUMP_DB, 키 지문 ${DUMP_FP:-없음})"
@@ -124,6 +128,10 @@ while (( SECONDS < deadline )); do
 done
 if [[ "$status" != healthy ]]; then
   docker compose logs --no-color --tail=80 app || true
+  if docker compose logs --no-color --tail=400 app 2>/dev/null | grep -q 'ENCRYPTION_KEY_MISMATCH'; then
+    log "앱이 암호화 키 확인에서 멈췄습니다: 지금 .env 의 HAMALOG_ENCRYPTION_KEY 로는 복원한 데이터를 읽을 수 없습니다."
+    log "백업 때의 키를 .env 에 넣고 docker compose up -d app (덤프는 이미 들어가 있어 다시 복원할 필요 없음, DEPLOY.md 10장 '암호화 키')"
+  fi
   die "app 이 healthy 가 아닙니다 ($status). 위 로그 확인. 복원 전 DB: ${PRE:-없음}"
 fi
 log "app healthy"

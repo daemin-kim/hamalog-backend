@@ -36,8 +36,9 @@ public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyze
                     cause.getCurrentFingerprint());
             case EXISTING_DATA_UNREADABLE -> """
                       키 지문이 아직 기록되지 않은 DB 입니다 (지문 기록 전에 만든 백업을 복원했거나, 이 확인이 들어간 뒤 첫 기동).
-                      그런데 지금 HAMALOG_ENCRYPTION_KEY(지문 %s)로 기존 회원의 암호화 데이터가 풀리지 않습니다 (GCM 태그 불일치).
-                    """.formatted(cause.getCurrentFingerprint());
+                      그런데 지금 HAMALOG_ENCRYPTION_KEY(지문 %s)로 기존 암호화 데이터(회원 휴대폰·생년월일·Apple 토큰, 마음일기,
+                      증상 메모 - 컬럼마다 최근 %d개)가 하나도 풀리지 않습니다 (GCM 태그 불일치).
+                    """.formatted(cause.getCurrentFingerprint(), EncryptionKeyVerifier.SAMPLES_PER_COLUMN);
         };
         return """
                 [%s] 암호화 키(HAMALOG_ENCRYPTION_KEY)가 이 DB 의 개인정보를 암호화한 키와 다릅니다. 기동을 멈춥니다.

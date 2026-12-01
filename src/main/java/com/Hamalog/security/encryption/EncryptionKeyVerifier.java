@@ -1,11 +1,15 @@
 package com.Hamalog.security.encryption;
 
 import com.Hamalog.domain.setting.AppSetting;
-import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.setting.AppSettingRepository;
+import com.Hamalog.repository.setting.EncryptedValueSampleRepository;
+import com.Hamalog.repository.setting.EncryptedValueSampleRepository.EncryptedColumn;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import javax.crypto.AEADBadTagException;
 import lombok.extern.slf4j.Slf4j;
@@ -25,8 +29,11 @@ import org.springframework.stereotype.Component;
  *   <li>DB({@code app_setting})에 키 지문({@link DataEncryptionUtil#keyFingerprint()}, 백업 덤프 첫 줄의 {@code key-sha256} 과 같은 계산)을
  *       기록해 두고 기동마다 비교한다. 같으면 통과, 다르면 {@link EncryptionKeyMismatchException} 으로 기동 실패
  *       (설명·조치는 {@link EncryptionKeyMismatchFailureAnalyzer}).</li>
- *   <li>기록이 없으면(빈 DB, 이 확인이 생기기 전의 DB·백업) 지금 지문을 기록한다. 단 회원 암호문이 이미 있으면 하나를 지금 키로 풀어 보고,
- *       풀리지 않으면(GCM 태그 불일치) 기록하지 않고 멈춘다 — 지문이 없는 예전 백업을 다른 키로 복원한 경우.</li>
+ *   <li>기록이 없으면(빈 DB, 이 확인이 생기기 전의 DB·백업) 지금 지문을 기록한다. 단 암호화 컬럼(회원 휴대폰·생년월일·Apple 토큰,
+ *       마음일기 본문, 증상 메모)마다 최근 값 {@value #SAMPLES_PER_COLUMN}개를 지금 키로 풀어 보고, 암호문이 있는데 <b>하나도</b>
+ *       풀리지 않으면(GCM 태그 불일치) 기록하지 않고 멈춘다 — 지문이 없는 예전 백업을 다른 키로 복원한 경우. 하나라도 풀리면 이 키로 보고
+ *       기록한다 (풀리지 않는 것이 섞여 있으면 WARN - 예전에 틀린 키로 저장된 행). 예전에는 회원 테이블의 아무 암호문 하나만 봐서
+ *       회원 암호문이 없거나 그 하나가 섞인 행이면 판단이 틀렸다.</li>
  *   <li>키를 일부러 바꿨으면 {@code hamalog.encryption.accept-key-change=true}(환경변수 {@code HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE})로
  *       한 번 띄워 지금 지문으로 덮어쓴다 (WARN). 예전 키로 암호화된 데이터는 다시 읽을 수 없다. 확인 뒤 설정을 지운다.</li>
  *   <li>키를 설정하지 않아 기동마다 임시 키를 쓰는 개발 실행은 확인하지 않는다.</li>
@@ -41,9 +48,12 @@ public class EncryptionKeyVerifier implements SmartInitializingSingleton {
     /** app_setting.setting_key */
     public static final String FINGERPRINT_SETTING = "encryption.key-fingerprint";
 
+    /** 지문이 기록되지 않은 DB 에서 암호화 컬럼마다 풀어 보는 최근 값 수 */
+    static final int SAMPLES_PER_COLUMN = 5;
+
     private final DataEncryptionUtil encryptionUtil;
     private final AppSettingRepository appSettingRepository;
-    private final MemberRepository memberRepository;
+    private final EncryptedValueSampleRepository sampleRepository;
     private final boolean acceptKeyChange;
     private final Supplier<LocalDateTime> now;
 
@@ -51,16 +61,17 @@ public class EncryptionKeyVerifier implements SmartInitializingSingleton {
     public EncryptionKeyVerifier(
             DataEncryptionUtil encryptionUtil,
             AppSettingRepository appSettingRepository,
-            MemberRepository memberRepository,
+            EncryptedValueSampleRepository sampleRepository,
             @Value("${hamalog.encryption.accept-key-change:false}") boolean acceptKeyChange) {
-        this(encryptionUtil, appSettingRepository, memberRepository, acceptKeyChange, LocalDateTime::now);
+        this(encryptionUtil, appSettingRepository, sampleRepository, acceptKeyChange, LocalDateTime::now);
     }
 
     EncryptionKeyVerifier(DataEncryptionUtil encryptionUtil, AppSettingRepository appSettingRepository,
-                          MemberRepository memberRepository, boolean acceptKeyChange, Supplier<LocalDateTime> now) {
+                          EncryptedValueSampleRepository sampleRepository, boolean acceptKeyChange,
+                          Supplier<LocalDateTime> now) {
         this.encryptionUtil = encryptionUtil;
         this.appSettingRepository = appSettingRepository;
-        this.memberRepository = memberRepository;
+        this.sampleRepository = sampleRepository;
         this.acceptKeyChange = acceptKeyChange;
         this.now = now;
     }
@@ -132,30 +143,54 @@ public class EncryptionKeyVerifier implements SmartInitializingSingleton {
     }
 
     /**
-     * 지문 기록 전의 DB: 회원 암호문 하나를 지금 키로 풀어 본다. GCM 태그가 맞지 않으면(다른 키) accept-key-change 가 꺼져 있을 때 멈춘다.
+     * 지문 기록 전의 DB: 암호화 컬럼마다 최근 값 {@value #SAMPLES_PER_COLUMN}개를 지금 키로 풀어 본다.
+     * 암호문(GCM 태그가 있는 값)이 있는데 하나도 풀리지 않으면(다른 키) accept-key-change 가 꺼져 있을 때 멈춘다.
+     * 하나라도 풀리면 이 키가 맞다고 보고, 풀리지 않는 것이 섞여 있으면 WARN 한다. 값은 로그에 남기지 않는다 (컬럼 이름·개수만).
      *
-     * @return 풀리지 않는데 accept-key-change 로 넘어가는 경우 true
+     * @return 하나도 풀리지 않는데 accept-key-change 로 넘어가는 경우 true
      */
     private boolean existingDataUnreadable(String fingerprint) {
-        List<String> samples = memberRepository.findAnyEncryptedValue();
-        if (samples.isEmpty()) {
+        Map<EncryptedColumn, List<String>> samples = sampleRepository.findRecentValues(SAMPLES_PER_COLUMN);
+        int readable = 0;
+        int unreadable = 0;
+        int notCiphertext = 0;
+        Set<String> unreadableColumns = new LinkedHashSet<>();
+        RuntimeException firstMismatch = null;
+        for (Map.Entry<EncryptedColumn, List<String>> column : samples.entrySet()) {
+            for (String value : column.getValue()) {
+                try {
+                    encryptionUtil.decrypt(value);
+                    readable++;
+                } catch (RuntimeException e) {
+                    if (!isTagMismatch(e)) {
+                        // 암호문 형식이 아닌 값(암호화 도입 전 평문 등) - 키가 맞는지 판단할 수 없다
+                        notCiphertext++;
+                        continue;
+                    }
+                    unreadable++;
+                    unreadableColumns.add(column.getKey().label());
+                    if (firstMismatch == null) {
+                        firstMismatch = e;
+                    }
+                }
+            }
+        }
+        if (notCiphertext > 0) {
+            log.warn("[ENCRYPTION_KEY] 기존 암호화 컬럼 값 {}개를 암호문으로 읽지 못해 키 확인에서 뺍니다 (암호화 전 평문 등)", notCiphertext);
+        }
+        if (unreadable == 0) {
             return false;
         }
-        try {
-            encryptionUtil.decrypt(samples.get(0));
+        if (readable > 0) {
+            log.warn("[ENCRYPTION_KEY] 기존 암호문 {}개 중 {}개({})가 지금 키(지문 {})로 풀리지 않습니다. 풀리는 암호문이 있어 이 키를 "
+                            + "맞는 키로 보고 지문을 기록합니다 - 풀리지 않는 행은 다른 키로 저장된 것이니 확인하세요 (docs/deploy/DEPLOY.md 10장)",
+                    readable + unreadable, unreadable, String.join(", ", unreadableColumns), fingerprint);
             return false;
-        } catch (RuntimeException e) {
-            if (!isTagMismatch(e)) {
-                // 암호문 형식이 아닌 값(암호화 도입 전 평문 등) - 키가 맞는지 판단할 수 없다. 값은 남기지 않는다
-                log.warn("[ENCRYPTION_KEY] 기존 회원 암호화 컬럼 값을 암호문으로 읽지 못해 키 확인을 건너뜁니다 ({})",
-                        rootCause(e).getClass().getSimpleName());
-                return false;
-            }
-            if (!acceptKeyChange) {
-                throw EncryptionKeyMismatchException.existingDataUnreadable(fingerprint, e);
-            }
-            return true;
         }
+        if (!acceptKeyChange) {
+            throw EncryptionKeyMismatchException.existingDataUnreadable(fingerprint, firstMismatch);
+        }
+        return true;
     }
 
     private static boolean isTagMismatch(Throwable e) {
@@ -165,13 +200,5 @@ public class EncryptionKeyVerifier implements SmartInitializingSingleton {
             }
         }
         return false;
-    }
-
-    private static Throwable rootCause(Throwable e) {
-        Throwable t = e;
-        while (t.getCause() != null && t.getCause() != t) {
-            t = t.getCause();
-        }
-        return t;
     }
 }

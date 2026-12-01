@@ -19,7 +19,7 @@ public class EncryptionKeyMismatchException extends IllegalStateException implem
     public enum Reason {
         /** DB 에 기록된 키 지문과 지금 키의 지문이 다르다 */
         FINGERPRINT_DIFFERS,
-        /** 지문이 기록되지 않은 DB 인데 지금 키로 기존 회원의 암호문이 풀리지 않는다 (지문 기록 전의 백업 복원 등) */
+        /** 지문이 기록되지 않은 DB 인데 지금 키로 기존 암호문(암호화 컬럼마다 최근 몇 개)이 하나도 풀리지 않는다 (지문 기록 전의 백업 복원 등) */
         EXISTING_DATA_UNREADABLE
     }
 
@@ -43,7 +43,7 @@ public class EncryptionKeyMismatchException extends IllegalStateException implem
 
     static EncryptionKeyMismatchException existingDataUnreadable(String currentFingerprint, Throwable cause) {
         return new EncryptionKeyMismatchException(Reason.EXISTING_DATA_UNREADABLE, null, currentFingerprint,
-                "지금 HAMALOG_ENCRYPTION_KEY(지문 " + currentFingerprint + ")로 DB 의 기존 회원 암호화 데이터를 풀 수 없습니다 "
+                "지금 HAMALOG_ENCRYPTION_KEY(지문 " + currentFingerprint + ")로 DB 의 기존 암호화 데이터를 하나도 풀 수 없습니다 "
                         + "(키 지문이 기록되기 전의 DB)", cause);
     }
 

@@ -410,7 +410,7 @@ class MySqlMigrationVerificationTest {
 
     @Test
     @Order(8)
-    @DisplayName("V37 암호화 키 지문: 첫 기동이 기록(백업 덤프 머리줄과 같은 계산), 다른 키면 기동 실패, 지문 없는 예전 DB 는 회원 암호문으로 막음, accept-key-change 로만 바꿈")
+    @DisplayName("V37 암호화 키 지문: 첫 기동이 기록(백업 덤프 머리줄과 같은 계산), 다른 키면 기동 실패, 지문 없는 예전 DB 는 회원·마음일기 암호문으로 막음, accept-key-change 로만 바꿈")
     void encryptionKeyFingerprintStopsStartupWithAnotherKey() throws Exception {
         String db = database + "_key";
         recreateDatabase(db);
@@ -419,8 +419,14 @@ class MySqlMigrationVerificationTest {
             JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
             assertThat(jdbc.queryForObject(fingerprintSql, String.class))
                     .as("backup.sh 와 같은 지문").isEqualTo(VERIFY_KEY_FINGERPRINT);
-            ctx.getBean(MemberRepository.class).save(Member.builder().loginId("key-" + System.nanoTime() + "@hamalog.test")
-                    .password("x").name("키").nickName("키").phoneNumber("01012345678").createdAt(LocalDateTime.now()).build());
+            Member member = ctx.getBean(MemberRepository.class).save(Member.builder()
+                    .loginId("key-" + System.nanoTime() + "@hamalog.test").password("x").name("키").nickName("키")
+                    .phoneNumber("01012345678").createdAt(LocalDateTime.now()).build());
+            // 마음일기 본문은 TEXT - 지문이 없을 때 표본으로 읽는다 (EncryptedValueSampleRepository, MySQL TEXT·H2 CLOB 같은 SQL)
+            ctx.getBean(com.Hamalog.repository.diary.MoodDiaryRepository.class).save(com.Hamalog.domain.diary.MoodDiary.builder()
+                    .member(member).diaryDate(java.time.LocalDate.of(2026, 11, 30))
+                    .moodType(com.Hamalog.domain.diary.MoodType.HAPPY).diaryType(com.Hamalog.domain.diary.DiaryType.FREE_FORM)
+                    .freeContent("키 확인용 일기").build());
         }
         JdbcTemplate root = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
                 jdbcUrl(db), "root", rootPassword));
@@ -438,6 +444,12 @@ class MySqlMigrationVerificationTest {
 
         // 지문을 기록하기 전(V37 전)에 만든 덤프를 다른 키로 복원한 상태: 행이 없다 → 회원 휴대폰 암호문이 안 풀려 멈춘다
         root.update("DELETE FROM app_setting");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
+                .satisfies(e -> assertThat(keyMismatch(e).getReason())
+                        .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));
+        assertThat(root.queryForList(fingerprintSql, String.class)).as("기록하지 않았다").isEmpty();
+        // 회원 암호문이 없어도(카카오·Apple 가입만) 마음일기 본문(TEXT)으로 막는다 - 예전에는 회원 테이블만 봐서 다른 키로 떴다 (리뷰 M2)
+        root.update("UPDATE member SET phone_number = NULL, birthday = NULL, apple_refresh_token = NULL");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
                 .satisfies(e -> assertThat(keyMismatch(e).getReason())
                         .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));

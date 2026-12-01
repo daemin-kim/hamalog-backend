@@ -67,7 +67,7 @@ ENV_FP="$(env_value HAMALOG_ENCRYPTION_KEY | sha256 | cut -c1-16)"
 DUMP_FP="$(sed -n -E 's/.*key-sha256=([0-9a-f]{16}).*/\1/p' <<<"$HEADER")"
 if [[ -z "$DUMP_FP" ]]; then
   log "주의: 키 지문이 없는 덤프입니다 (2026-12 이전 backup.sh). 백업 때와 같은 HAMALOG_ENCRYPTION_KEY 인지 직접 확인하세요."
-  log "      (앱은 기동할 때 회원 암호문 하나를 지금 키로 풀어 보고, 안 풀리면 기동을 멈춘다)"
+  log "      (앱은 기동할 때 암호화 컬럼마다 최근 암호문 몇 개를 지금 키로 풀어 보고, 하나도 안 풀리면 기동을 멈춘다)"
 elif [[ "$DUMP_FP" != "$ENV_FP" ]]; then
   log "백업 때 키 지문 $DUMP_FP ≠ 지금 .env 키 지문 $ENV_FP"
   log "이 백업의 개인정보(휴대폰·생년월일·마음일기 등)는 지금 키로 읽을 수 없습니다. 이대로 복원하면 앱이 기동을 멈춥니다"

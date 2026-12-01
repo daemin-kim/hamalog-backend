@@ -45,7 +45,9 @@ HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-420}"
 BACKUP_DIR="${BACKUP_DIR:-$PWD/backups}"
 START=$SECONDS
 
-env_value() { sed -n -E "s/^$1=//p" .env | tail -1 | sed -E 's/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' | tr -d '\r\n'; }
+# .env 의 값 (마지막 줄): CR(윈도 줄바꿈)을 먼저 지우고 감싼 따옴표 한 쌍을 벗긴다 - compose 가 컨테이너에 넘기는 값과 같게.
+# 키 지문 계산은 backup.sh·앱의 기동 실패 안내(EncryptionKeyMismatchFailureAnalyzer)와 같아야 한다
+env_value() { sed -n -E "s/^$1=//p" .env | tail -1 | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' | tr -d '\n'; }
 
 # ---------- 1. 파일 검사 ----------
 gzip -t "$DUMP" || die "덤프가 깨졌습니다 (gzip -t 실패)"

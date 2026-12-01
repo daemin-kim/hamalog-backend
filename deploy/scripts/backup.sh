@@ -28,8 +28,9 @@ key_fingerprint() {
     fp="$(docker compose exec -T app sh -c 'printf %s "$HAMALOG_ENCRYPTION_KEY" | sha256sum' 2>/dev/null | cut -c1-16)" || fp=""
   fi
   if [[ -z "${fp:-}" && -f .env ]]; then
-    fp="$(sed -n -E 's/^HAMALOG_ENCRYPTION_KEY=//p' .env | tail -1 | sed -E 's/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' \
-          | tr -d '\r\n' | sha256 | cut -c1-16)"
+    # restore.sh 의 env_value·앱의 기동 실패 안내와 같은 계산: CR 을 먼저 지우고 감싼 따옴표 한 쌍을 벗긴 값
+    fp="$(sed -n -E 's/^HAMALOG_ENCRYPTION_KEY=//p' .env | tail -1 | tr -d '\r' \
+          | sed -E 's/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' | tr -d '\n' | sha256 | cut -c1-16)"
   fi
   printf '%s' "${fp:-unknown}"
 }

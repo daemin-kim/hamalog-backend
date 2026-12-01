@@ -15,8 +15,12 @@ public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyze
      */
     static final String LOG_MARKER = "ENCRYPTION_KEY_MISMATCH";
 
-    static final String FINGERPRINT_COMMAND =
-            "grep '^HAMALOG_ENCRYPTION_KEY=' .env | cut -d= -f2- | tr -d '\\n' | sha256sum | cut -c1-16";
+    /**
+     * 서버 .env 의 키 지문을 보는 명령. backup.sh·restore.sh 와 같은 계산이다: 마지막 줄의 값에서 CR 을 지우고 감싼 따옴표 한 쌍
+     * (" 또는 ')을 벗긴 문자열의 SHA-256 앞 16자 (compose 가 앱에 넘기는 값과 같게). 예전 명령은 따옴표·CR 을 그대로 넣어 지문이 달랐다
+     */
+    static final String FINGERPRINT_COMMAND = "sed -n 's/^HAMALOG_ENCRYPTION_KEY=//p' .env | tail -1 | tr -d '\\r' "
+            + "| sed -E \"s/^\\\"(.*)\\\"\\$/\\1/; s/^'(.*)'\\$/\\1/\" | tr -d '\\n' | sha256sum | cut -c1-16";
 
     @Override
     protected FailureAnalysis analyze(Throwable rootFailure, EncryptionKeyMismatchException cause) {

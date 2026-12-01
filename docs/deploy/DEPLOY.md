@@ -357,8 +357,8 @@ ls -lt backups | head                      # 되돌릴 시점 고르기 (mysql-�
 ```bash
 cd /opt/hamalog
 B=backups/mysql-20261201-0330.sql.gz
-gunzip -c "$B" | head -1      # key-sha256=... 이 아래 값과 같아야 한다
-grep '^HAMALOG_ENCRYPTION_KEY=' .env | cut -d= -f2- | tr -d '\n' | sha256sum | cut -c1-16
+gunzip -c "$B" | head -1      # key-sha256=... 이 아래 값과 같아야 한다 (backup.sh·restore.sh 와 같은 계산: CR·감싼 따옴표를 벗긴 값)
+sed -n 's/^HAMALOG_ENCRYPTION_KEY=//p' .env | tail -1 | tr -d '\r' | sed -E "s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/" | tr -d '\n' | sha256sum | cut -c1-16
 docker compose up -d --wait mysql
 docker compose stop app
 { echo 'DROP DATABASE IF EXISTS `hamalog`;'; gunzip -c "$B"; } \
@@ -481,7 +481,7 @@ Action:
 
 1. 보관해 둔 .env 의 HAMALOG_ENCRYPTION_KEY(지문이 위의 'DB 에 기록된 키 지문' 과 같은 키)를 /opt/hamalog/.env 에 넣고
    cd /opt/hamalog && docker compose up -d app        (restart 로는 .env 가 반영되지 않는다)
-   .env 의 키 지문 보기: grep '^HAMALOG_ENCRYPTION_KEY=' .env | cut -d= -f2- | tr -d '\n' | sha256sum | cut -c1-16
+   .env 의 키 지문 보기: sed -n 's/^HAMALOG_ENCRYPTION_KEY=//p' .env | tail -1 | tr -d '\r' | sed -E "s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/" | tr -d '\n' | sha256sum | cut -c1-16
 2. 키를 일부러 바꾼 것이면 (...): .env 에 HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true 를 넣고 docker compose up -d app → ...
 자세히: docs/deploy/DEPLOY.md 10장 '암호화 키'
 ```

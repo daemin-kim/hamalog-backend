@@ -91,7 +91,7 @@ class JwtTokenProviderTest {
             Method initMethod = JwtTokenProvider.class.getDeclaredMethod("init");
             initMethod.setAccessible(true);
             initMethod.invoke(providerWithInvalidSecret);
-        }).getCause().isInstanceOf(IllegalStateException.class);
+        }).cause().isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -115,7 +115,7 @@ class JwtTokenProviderTest {
             Method initMethod = JwtTokenProvider.class.getDeclaredMethod("init");
             initMethod.setAccessible(true);
             initMethod.invoke(providerWithShortSecret);
-        }).getCause().isInstanceOf(IllegalStateException.class)
+        }).cause().isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("최소 256비트(32바이트)여야 합니다");
     }
 
@@ -139,7 +139,7 @@ class JwtTokenProviderTest {
             Method initMethod = JwtTokenProvider.class.getDeclaredMethod("init");
             initMethod.setAccessible(true);
             initMethod.invoke(providerWithEmptySecret);
-        }).getCause().isInstanceOf(IllegalStateException.class)
+        }).cause().isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("JWT 비밀키가 설정되지 않았습니다");
     }
 

@@ -2,12 +2,12 @@ package com.Hamalog.service.alert;
 
 import com.Hamalog.config.AlertProperties;
 import com.Hamalog.handler.ErrorSeverity;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -120,9 +120,7 @@ public class DiscordAlertService {
 
             // 첫 번째 요청인 경우 TTL 설정
             if (count == 1L) {
-                redisTemplate.expire(redisKey,
-                        alertProperties.rateLimit().windowSeconds(),
-                        TimeUnit.SECONDS);
+                redisTemplate.expire(redisKey, Duration.ofSeconds(alertProperties.rateLimit().windowSeconds()));
             }
 
             return count <= alertProperties.rateLimit().maxAlertsPerHour();

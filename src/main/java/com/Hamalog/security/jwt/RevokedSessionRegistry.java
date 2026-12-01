@@ -1,6 +1,7 @@
 package com.Hamalog.security.jwt;
 
 import com.Hamalog.repository.security.LoginHistoryRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -110,7 +111,7 @@ public class RevokedSessionRegistry implements SmartInitializingSingleton {
             localRevokedUntil.put(sid, until);
             if (redisTemplate != null) {
                 try {
-                    redisTemplate.opsForValue().set(KEY_PREFIX + sid, "1", ttlSeconds, TimeUnit.SECONDS);
+                    redisTemplate.opsForValue().set(KEY_PREFIX + sid, "1", Duration.ofSeconds(ttlSeconds));
                 } catch (Exception e) {
                     // 이 인스턴스는 메모리로 막고, Redis 에 없는 sid 는 당분간 DB 로도 본다 (noeviction OOM 등)
                     onWriteFailure(e);
@@ -169,7 +170,7 @@ public class RevokedSessionRegistry implements SmartInitializingSingleton {
             return;
         }
         try {
-            redisTemplate.opsForValue().set(KEY_PREFIX + "__write_probe__", "1", 5, TimeUnit.SECONDS);
+            redisTemplate.opsForValue().set(KEY_PREFIX + "__write_probe__", "1", Duration.ofSeconds(5));
         } catch (Exception e) {
             onWriteFailure(e);
         }

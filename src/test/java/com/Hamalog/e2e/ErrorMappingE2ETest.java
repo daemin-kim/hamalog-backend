@@ -63,7 +63,7 @@ class ErrorMappingE2ETest extends RecordE2ESupport {
             byte[] big = Arrays.copyOf(PNG, 5 * 1024 * 1024 + 1);
 
             mockMvc.perform(imagePut(scheduleId, new MockMultipartFile("image", "pill.png", "image/png", big)))
-                    .andExpect(status().isPayloadTooLarge())
+                    .andExpect(status().isContentTooLarge())
                     .andExpect(jsonPath("$.code").value("FILE_SIZE_EXCEEDED"));
         }
 

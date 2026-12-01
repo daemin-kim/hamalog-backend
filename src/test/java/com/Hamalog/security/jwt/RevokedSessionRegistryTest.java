@@ -7,8 +7,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.Hamalog.repository.security.LoginHistoryRepository;
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,7 +45,7 @@ class RevokedSessionRegistryTest {
 
         registry.revokeAfterCommit(List.of("sid-1"));
 
-        verify(valueOperations).set("session_revoked:sid-1", "1", 1_860L, TimeUnit.SECONDS);
+        verify(valueOperations).set("session_revoked:sid-1", "1", Duration.ofSeconds(1_860));
         assertThat(registry.isRevoked("sid-1")).isTrue();
         // 메모리에서 바로 걸러 Redis 를 묻지 않는다
         verify(redisTemplate, never()).hasKey(anyString());
@@ -80,7 +80,7 @@ class RevokedSessionRegistryTest {
     void writeFailureStillBlocksLocally() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         doThrow(new RedisConnectionFailureException("down"))
-                .when(valueOperations).set(anyString(), eq("1"), anyLong(), eq(TimeUnit.SECONDS));
+                .when(valueOperations).set(anyString(), eq("1"), any(Duration.class));
         RevokedSessionRegistry registry = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
 
         registry.revokeAfterCommit(List.of("sid-1"));
@@ -94,7 +94,7 @@ class RevokedSessionRegistryTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         doThrow(new org.springframework.data.redis.RedisSystemException("OOM command not allowed when used memory > 'maxmemory'",
                 new RuntimeException("OOM")))
-                .when(valueOperations).set(anyString(), eq("1"), anyLong(), eq(TimeUnit.SECONDS));
+                .when(valueOperations).set(anyString(), eq("1"), any(Duration.class));
         when(redisTemplate.hasKey(anyString())).thenReturn(false);
         when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-ended-elsewhere")).thenReturn(false);
         when(loginHistoryRepository.existsBySessionIdAndIsActiveTrue("sid-live")).thenReturn(true);
@@ -116,10 +116,10 @@ class RevokedSessionRegistryTest {
         RevokedSessionRegistry healthy = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
         healthy.probeRedisWrite();
         assertThat(healthy.isVerifyingWithDb()).isFalse();
-        verify(valueOperations).set("session_revoked:__write_probe__", "1", 5L, TimeUnit.SECONDS);
+        verify(valueOperations).set("session_revoked:__write_probe__", "1", Duration.ofSeconds(5));
 
         doThrow(new org.springframework.data.redis.RedisSystemException("OOM", new RuntimeException("OOM")))
-                .when(valueOperations).set(anyString(), eq("1"), anyLong(), eq(TimeUnit.SECONDS));
+                .when(valueOperations).set(anyString(), eq("1"), any(Duration.class));
         RevokedSessionRegistry full = new RevokedSessionRegistry(redisTemplate, loginHistoryRepository, 1_800_000L);
         full.probeRedisWrite();
         assertThat(full.isVerifyingWithDb()).isTrue();
@@ -157,7 +157,7 @@ class RevokedSessionRegistryTest {
         assertThat(registry.isRevoked("sid-ended-elsewhere")).isTrue();
         assertThat(registry.isRevoked("sid-live")).isFalse();
         verify(valueOperations).setIfAbsent(eq("session_revoked:__marker__"), anyString());
-        verify(valueOperations, never()).set(eq(RevokedSessionRegistry.MARKER_KEY), any(), anyLong(), any(TimeUnit.class));
+        verify(valueOperations, never()).set(eq(RevokedSessionRegistry.MARKER_KEY), any(), any(Duration.class));
         // 모드는 access token 수명 + 60초 동안
         assertThat(verifyWithDbUntil(registry)).isBetween(before + 1_860_000L, System.currentTimeMillis() + 1_860_000L);
     }
@@ -229,7 +229,7 @@ class RevokedSessionRegistryTest {
 
         registry.afterSingletonsInstantiated();
 
-        verify(valueOperations).set("session_revoked:__write_probe__", "1", 5L, TimeUnit.SECONDS);
+        verify(valueOperations).set("session_revoked:__write_probe__", "1", Duration.ofSeconds(5));
         verify(valueOperations).setIfAbsent(eq(RevokedSessionRegistry.MARKER_KEY), anyString());
         assertThat(registry.isVerifyingWithDb()).isTrue();
         new RevokedSessionRegistry(null, loginHistoryRepository, 1_800_000L).afterSingletonsInstantiated();

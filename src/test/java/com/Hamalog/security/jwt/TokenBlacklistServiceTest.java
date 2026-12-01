@@ -7,8 +7,8 @@ import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.lenient;
 
 import io.jsonwebtoken.Claims;
+import java.time.Duration;
 import java.util.Date;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,7 +65,7 @@ class TokenBlacklistServiceTest {
         tokenBlacklistService.blacklistToken(TEST_TOKEN);
 
         // Then
-        verify(valueOperations).set(eq(REDIS_KEY), eq("blacklisted"), anyLong(), eq(TimeUnit.SECONDS));
+        verify(valueOperations).set(eq(REDIS_KEY), eq("blacklisted"), any(Duration.class));
     }
 
     @Test
@@ -78,7 +78,7 @@ class TokenBlacklistServiceTest {
         tokenBlacklistService.blacklistToken(TEST_TOKEN);
 
         // Then
-        verify(valueOperations).set(eq(REDIS_KEY), eq("blacklisted"), eq(24L), eq(TimeUnit.HOURS));
+        verify(valueOperations).set(eq(REDIS_KEY), eq("blacklisted"), eq(Duration.ofHours(24)));
     }
 
     @Test
@@ -261,7 +261,7 @@ class TokenBlacklistServiceTest {
         tokenBlacklistService.blacklistToken(TEST_TOKEN);
 
         // Then
-        verify(valueOperations).set(eq(REDIS_KEY), eq("blacklisted"), anyLong(), eq(TimeUnit.SECONDS));
+        verify(valueOperations).set(eq(REDIS_KEY), eq("blacklisted"), any(Duration.class));
     }
 
     @Test

@@ -5,7 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.Hamalog.config.AlertProperties;
 import com.Hamalog.handler.ErrorSeverity;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -40,7 +40,7 @@ class DiscordAlertServiceTest {
     void setUp() {
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         lenient().when(valueOperations.increment(anyString())).thenReturn(1L);
-        lenient().when(redisTemplate.expire(anyString(), anyLong(), any(TimeUnit.class))).thenReturn(true);
+        lenient().when(redisTemplate.expire(anyString(), any(Duration.class))).thenReturn(true);
     }
 
     @Nested

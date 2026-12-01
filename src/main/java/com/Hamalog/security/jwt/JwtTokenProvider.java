@@ -2,6 +2,7 @@ package com.Hamalog.security.jwt;
 
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
+import io.jsonwebtoken.security.SignatureException;
 import jakarta.annotation.PostConstruct;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -138,16 +139,16 @@ public class JwtTokenProvider {
         Date expiry = new Date(now.getTime() + validityInMilliseconds);
 
         JwtBuilder builder = Jwts.builder()
-                .setSubject(loginId)
-                .setIssuedAt(now)
-                .setExpiration(expiry)
-                .setIssuer(issuer)
+                .subject(loginId)
+                .issuedAt(now)
+                .expiration(expiry)
+                .issuer(issuer)
                 .claim("memberId", memberId);
 
         if (extraClaims != null && !extraClaims.isEmpty()) {
             Map<String, Object> sanitizedClaims = new HashMap<>(extraClaims);
             sanitizedClaims.remove("memberId");
-            builder.addClaims(sanitizedClaims);
+            builder.claims(sanitizedClaims);
         }
 
         return builder

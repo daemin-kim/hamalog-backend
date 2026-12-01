@@ -5,6 +5,7 @@ import java.net.URI;
 import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
@@ -58,14 +59,17 @@ public class RestTemplateConfig {
     }
 
     private ClientHttpRequestFactory httpRequestFactory() {
+        // 연결 시간 제한은 연결 관리자 쪽 설정 (RequestConfig#setConnectTimeout 은 httpclient 5.x 에서 사용 중단)
         PoolingHttpClientConnectionManager connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
                 .setMaxConnTotal(maxConnectionsTotal)
                 .setMaxConnPerRoute(maxConnectionsPerRoute)
+                .setDefaultConnectionConfig(ConnectionConfig.custom()
+                        .setConnectTimeout(Timeout.ofMilliseconds(connectTimeout.toMillis()))
+                        .build())
                 .build();
 
         RequestConfig requestConfig = RequestConfig.custom()
                 .setConnectionRequestTimeout(Timeout.ofMilliseconds(connectionRequestTimeout.toMillis()))
-                .setConnectTimeout(Timeout.ofMilliseconds(connectTimeout.toMillis()))
                 .setResponseTimeout(Timeout.ofMilliseconds(readTimeout.toMillis()))
                 .build();
 

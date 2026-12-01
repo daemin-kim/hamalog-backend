@@ -2,17 +2,16 @@ package com.Hamalog.security.jwt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.Hamalog.repository.security.LoginHistoryRepository;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -40,7 +39,7 @@ class EmptiedRedisRevocationTest {
         when(redis.opsForValue()).thenReturn(ops);
         when(redis.hasKey(anyString())).thenAnswer(inv -> redisData.containsKey(inv.<String>getArgument(0)));
         doAnswer(inv -> redisData.put(inv.getArgument(0), inv.getArgument(1)))
-                .when(ops).set(anyString(), any(), anyLong(), any(TimeUnit.class));
+                .when(ops).set(anyString(), any(), any(Duration.class));
         when(ops.setIfAbsent(anyString(), any()))
                 .thenAnswer(inv -> redisData.putIfAbsent(inv.getArgument(0), inv.getArgument(1)) == null);
         return redis;

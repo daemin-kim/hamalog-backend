@@ -332,6 +332,28 @@ class JwtTokenProviderTest {
     }
 
     @Test
+    @DisplayName("헤더 alg 가 HS384·HS512 인 토큰은 예외 없이 false (256비트 키로는 WeakKeyException - 예전에는 밖으로 던졌다)")
+    void validateToken_StrongerHmacHeader_ShouldReturnFalse() throws Exception {
+        initializeProvider();
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        byte[] key384 = new byte[48];
+        byte[] key512 = new byte[64];
+        random.nextBytes(key384);
+        random.nextBytes(key512);
+        String hs384 = io.jsonwebtoken.Jwts.builder().subject("testuser").issuer("test-issuer").claim("sid", "sid-1")
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(key384), io.jsonwebtoken.Jwts.SIG.HS384).compact();
+        String hs512 = io.jsonwebtoken.Jwts.builder().subject("testuser").issuer("test-issuer").claim("sid", "sid-1")
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(key512), io.jsonwebtoken.Jwts.SIG.HS512).compact();
+
+        assertThat(jwtTokenProvider.validateToken(hs384)).isFalse();
+        assertThat(jwtTokenProvider.validateToken(hs512)).isFalse();
+        // 서명만 바꾼 것이 아니라 헤더도 HS512 인 토큰
+        assertThat(new String(Base64.getUrlDecoder().decode(hs512.split("\\.")[0]))).contains("HS512");
+    }
+
+    @Test
     @DisplayName("Should get login ID from valid token")
     void getLoginIdFromToken_ValidToken_ShouldReturnLoginId() throws Exception {
         // given

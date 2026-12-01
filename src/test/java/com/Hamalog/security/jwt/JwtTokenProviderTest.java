@@ -214,7 +214,7 @@ class JwtTokenProviderTest {
         String token = jwtTokenProvider.createAccessToken("testuser", TEST_MEMBER_ID, "sid-peek");
 
         assertThat(jwtTokenProvider.peekMemberId(token)).contains(TEST_MEMBER_ID);
-        assertThat(jwtTokenProvider.peekMemberId(token.substring(0, token.length() - 2) + "xx")).isEmpty();
+        assertThat(jwtTokenProvider.peekMemberId(tamperSignature(token))).isEmpty();
         assertThat(jwtTokenProvider.peekMemberId("garbage")).isEmpty();
         assertThat(jwtTokenProvider.peekMemberId(null)).isEmpty();
         assertThat(jwtTokenProvider.peekMemberId(
@@ -465,5 +465,16 @@ class JwtTokenProviderTest {
 
     private String createTokenWithMemberId(String loginId) throws Exception {
         return jwtTokenProvider.createAccessToken(loginId, TEST_MEMBER_ID, "sid-" + loginId.hashCode());
+    }
+
+    /**
+     * 서명 가운데 글자 하나를 다른 글자로 바꾼다 - 끝 두 글자를 "xx" 로 바꾸면 base64url 마지막 글자의 버려지는 비트 때문에
+     * 원래 서명이 우연히 같은 값으로 풀려(약 1/1000) 위조 토큰이 유효해지는 일이 있었다
+     */
+    private static String tamperSignature(String token) {
+        int dot = token.lastIndexOf('.');
+        int middle = dot + (token.length() - dot) / 2;
+        char replacement = token.charAt(middle) == 'A' ? 'B' : 'A';
+        return token.substring(0, middle) + replacement + token.substring(middle + 1);
     }
 }

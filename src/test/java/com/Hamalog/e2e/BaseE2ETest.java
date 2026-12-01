@@ -49,7 +49,10 @@ import tools.jackson.databind.ObjectMapper;
     "jwt.refresh-token-validity=86400000",
     "app.security.csrf.enabled=false"
 })
-@Transactional
+// 테스트를 트랜잭션으로 감싸지 않는다 - 운영처럼 요청마다 서비스 트랜잭션만 열린다 (open-in-view=false).
+// 예전에는 클래스 전체가 테스트 트랜잭션 안이라 요청 밖의 지연 로딩·트랜잭션 경계 오류를 못 잡았다 (테스트 기반 M7).
+// 테스트 사이 격리는 테스트마다 다른 회원(무작위 로그인 ID)으로 한다. 저장소를 직접 쓰는 준비 작업은 inTransaction 으로.
+@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 public abstract class BaseE2ETest {
 
     @Autowired
@@ -160,6 +163,26 @@ public abstract class BaseE2ETest {
 
         this.accessToken = response.token();
         return response;
+    }
+
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    /** 저장소·EntityManager 를 직접 쓰는 테스트 준비 작업을 트랜잭션 하나로 (테스트 자체는 트랜잭션 밖) */
+    protected void inTransaction(Runnable work) {
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> work.run());
+    }
+
+    /**
+     * 테스트 트랜잭션 안에서 도는 테스트(@Transactional 을 직접 붙인 것)면 영속성 컨텍스트를 비운다.
+     * 트랜잭션 밖이면 할 일이 없다 - 요청마다 새 영속성 컨텍스트로 다시 읽는다.
+     */
+    protected void flushAndClearIfInTransaction() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            registrationEntityManager.flush();
+            registrationEntityManager.clear();
+        }
     }
 
     /**

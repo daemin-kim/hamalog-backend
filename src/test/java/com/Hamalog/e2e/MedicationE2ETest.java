@@ -365,8 +365,7 @@ class MedicationE2ETest extends BaseE2ETest {
          * 복용 시각을 저장소로 직접 추가한 뒤 스케줄의 시각 컬렉션이 다시 로드되도록 비운다.
          */
         private void clearPersistenceContext() {
-            entityManager.flush();
-            entityManager.clear();
+            flushAndClearIfInTransaction();
         }
 
         private ResultActions putDose(long timeId, LocalDate date, String body) throws Exception {

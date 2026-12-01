@@ -247,8 +247,8 @@ class SideEffectE2ETest extends BaseE2ETest {
             // 5. 다시 기록하면 다시 보임. 앱 Clock 이 고정(TestClockConfig.NOW)이라 숨긴 시각과 기록 시각이 같아지므로
             //    숨긴 것을 1분 전으로 돌려 '숨긴 뒤 시간이 흘러 다시 기록' 한 상황을 만든다.
             //    (모든 사용 시각이 NOW 로 같아 순서는 여기서 보지 않는다 - 최신순은 RecentSideEffectServiceTest)
-            sideEffectRecentHideRepository.updateHiddenAt(
-                    testMember.getMemberId(), headacheId, TestClockConfig.NOW.minusMinutes(1));
+            inTransaction(() -> sideEffectRecentHideRepository.updateHiddenAt(
+                    testMember.getMemberId(), headacheId, TestClockConfig.NOW.minusMinutes(1)));
             createRecord(new long[][]{{headacheId, 1}});
             assertThat(recentIds()).containsExactlyInAnyOrder(headacheId, customId);
         }
@@ -379,8 +379,7 @@ class SideEffectE2ETest extends BaseE2ETest {
 
             // when
             memberDeletionSchedulerService.purgeScheduledMembers();
-            entityManager.flush();
-            entityManager.clear();
+            flushAndClearIfInTransaction();
 
             // then
             assertThat(memberRepository.findById(memberId)).isEmpty();

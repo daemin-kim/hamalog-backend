@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.Hamalog.config.TestClockConfig;
-import com.Hamalog.domain.hama.MissionDefinition;
 import com.Hamalog.repository.hama.MissionDefinitionRepository;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -114,8 +113,7 @@ class HamaE2ETest extends BaseE2ETest {
                 addTime(scheduleId, "08:00"), addTime(scheduleId, "13:00"), addTime(scheduleId, "20:00"));
         if (clearContext) {
             // 테스트 트랜잭션 안에서는 스케줄의 복용 시각 컬렉션이 다시 로드되도록 비운다 (운영은 요청마다 새로 읽음)
-            entityManager.flush();
-            entityManager.clear();
+            flushAndClearIfInTransaction();
         }
         return schedule;
     }
@@ -214,11 +212,12 @@ class HamaE2ETest extends BaseE2ETest {
         @DisplayName("보상 연출: 하마씨 화면을 본 적 없으면 오늘 지급된 보상만 (예전엔 가장 오래된 보상 20개가 '+n' 으로 한꺼번에)")
         void neverSeenShowsOnlyTodaysRewards() throws Exception {
             loginAsTestMember();
-            entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 99L,
-                    "MISSION:ATTENDANCE:2026-08-01", 5, LocalDate.of(2026, 8, 1).atTime(9, 0)));
-            entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 98L,
-                    "MISSION:ATTENDANCE:" + YESTERDAY, 10, YESTERDAY.atTime(23, 0)));
-            entityManager.flush();
+            inTransaction(() -> {
+                entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 99L,
+                        "MISSION:ATTENDANCE:2026-08-01", 5, LocalDate.of(2026, 8, 1).atTime(9, 0)));
+                entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 98L,
+                        "MISSION:ATTENDANCE:" + YESTERDAY, 10, YESTERDAY.atTime(23, 0)));
+            });
             attend().andExpect(status().isOk());
 
             getHama()
@@ -355,9 +354,21 @@ class HamaE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("하루 상한 20: 정의 보상 합이 20을 넘으면 마지막 미션은 남은 만큼만")
         void dailyCap() throws Exception {
-            // given: 기분 기록 보상을 15 로 올림 (5 + 10 + 15 = 30 > 20) - 테스트 트랜잭션으로 되돌려진다
-            MissionDefinition mood = missionDefinitionRepository.findById("MOOD_RECORDED").orElseThrow();
-            mood.changeReward(15);
+            // given: 기분 기록 보상을 15 로 올림 (5 + 10 + 15 = 30 > 20) - 공용 카탈로그라 끝나면 되돌린다
+            int original = missionDefinitionRepository.findById("MOOD_RECORDED").orElseThrow().getReward();
+            setMissionReward("MOOD_RECORDED", 15);
+            try {
+                assertDailyCap();
+            } finally {
+                setMissionReward("MOOD_RECORDED", original);
+            }
+        }
+
+        private void setMissionReward(String code, int reward) {
+            inTransaction(() -> missionDefinitionRepository.findById(code).orElseThrow().changeReward(reward));
+        }
+
+        private void assertDailyCap() throws Exception {
             loginAsTestMember();
             DoseSchedule schedule = createSchedule(true);
 

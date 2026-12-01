@@ -7,12 +7,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 복용을 끝낸 뒤의 회차 기록 (현재 시각 2026-11-29 12:00 고정)
@@ -71,7 +71,7 @@ class DoseLifecycleE2ETest extends RecordE2ESupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"TAKEN\"}"))
                 .andExpect(status().isOk());
-        assertThat(getJson("/medication-doses?date={d}", TODAY).findValuesAsText("timeId"))
+        assertThat(getJson("/medication-doses?date={d}", TODAY).findValuesAsString("timeId"))
                 .containsExactly(String.valueOf(morning), String.valueOf(evening), String.valueOf(night));
     }
 
@@ -129,8 +129,8 @@ class DoseLifecycleE2ETest extends RecordE2ESupport {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(objectMapper.readTree(body).get("takenAt").asText()).isEqualTo(TODAY + "T09:10:00");
-        assertThat(getJson("/medication-doses?date={d}", TODAY).findValuesAsText("takenAt"))
+        assertThat(objectMapper.readTree(body).get("takenAt").asString()).isEqualTo(TODAY + "T09:10:00");
+        assertThat(getJson("/medication-doses?date={d}", TODAY).findValuesAsString("takenAt"))
                 .containsExactly(TODAY + "T09:10:00");
     }
 

@@ -24,8 +24,6 @@ import com.Hamalog.security.validation.InputValidationUtil;
 import com.Hamalog.service.diary.MoodDiaryService;
 import com.Hamalog.service.diary.MoodDiaryStatsService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,6 +39,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MoodDiaryController 테스트")
@@ -74,7 +73,6 @@ class MoodDiaryControllerTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
 
         mockMvc = MockMvcBuilders.standaloneSetup(moodDiaryController)
                 .setCustomArgumentResolvers(TestPrincipals.resolver())

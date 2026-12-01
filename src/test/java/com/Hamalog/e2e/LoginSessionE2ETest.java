@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.Hamalog.domain.security.RefreshToken;
 import com.Hamalog.repository.security.RefreshTokenRepository;
 import com.Hamalog.security.jwt.JwtTokenProvider;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 로그인 세션 E2E (gaps G-I1·G-I2·G-I3·G-I4)
@@ -51,7 +51,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
     /** 한 기기의 로그인 결과 */
     private record Device(String accessToken, String refreshToken, String sessionId) {
         Device withTokens(JsonNode refreshed, String sessionId) {
-            return new Device(refreshed.get("access_token").asText(), refreshed.get("refresh_token").asText(), sessionId);
+            return new Device(refreshed.get("access_token").asString(), refreshed.get("refresh_token").asString(), sessionId);
         }
     }
 
@@ -65,8 +65,8 @@ class LoginSessionE2ETest extends BaseE2ETest {
         }
         JsonNode body = objectMapper.readTree(mockMvc.perform(request)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        String accessToken = body.get("access_token").asText();
-        return new Device(accessToken, body.get("refresh_token").asText(), jwtTokenProvider.getSessionIdFromToken(accessToken));
+        String accessToken = body.get("access_token").asString();
+        return new Device(accessToken, body.get("refresh_token").asString(), jwtTokenProvider.getSessionIdFromToken(accessToken));
     }
 
     private ResultActions profile(Device device) throws Exception {
@@ -93,7 +93,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
     private Device refreshed(Device device) throws Exception {
         JsonNode body = objectMapper.readTree(refresh(device.refreshToken())
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(jwtTokenProvider.getSessionIdFromToken(body.get("access_token").asText()))
+        assertThat(jwtTokenProvider.getSessionIdFromToken(body.get("access_token").asString()))
                 .as("로테이션해도 같은 sid").isEqualTo(device.sessionId());
         return device.withTokens(body, device.sessionId());
     }
@@ -330,7 +330,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
                         var response = result.get();
                         statuses.add(response.getStatus());
                         if (response.getStatus() == 200) {
-                            issued.add(objectMapper.readTree(response.getContentAsString()).get("refresh_token").asText());
+                            issued.add(objectMapper.readTree(response.getContentAsString()).get("refresh_token").asString());
                         }
                     }
 
@@ -365,7 +365,7 @@ class LoginSessionE2ETest extends BaseE2ETest {
                         var response = refresh(token).andReturn().getResponse();
                         statuses.add(response.getStatus());
                         if (response.getStatus() == 200) {
-                            token = objectMapper.readTree(response.getContentAsString()).get("refresh_token").asText();
+                            token = objectMapper.readTree(response.getContentAsString()).get("refresh_token").asString();
                         }
                     }
                     return statuses;
@@ -412,8 +412,8 @@ class LoginSessionE2ETest extends BaseE2ETest {
             JsonNode first = refreshFrom(phone.refreshToken(), IPHONE_APP_UA, IOS_APP_CLIENT, 200);
             JsonNode retry = refreshFrom(phone.refreshToken(), IPHONE_APP_UA, IOS_APP_CLIENT, 200);
 
-            assertThat(retry.get("refresh_token").asText()).isEqualTo(first.get("refresh_token").asText());
-            assertThat(jwtTokenProvider.getSessionIdFromToken(retry.get("access_token").asText()))
+            assertThat(retry.get("refresh_token").asString()).isEqualTo(first.get("refresh_token").asString());
+            assertThat(jwtTokenProvider.getSessionIdFromToken(retry.get("access_token").asString()))
                     .isEqualTo(phone.sessionId());
             // 그 토큰으로 세션이 이어진다
             Device next = phone.withTokens(retry, phone.sessionId());

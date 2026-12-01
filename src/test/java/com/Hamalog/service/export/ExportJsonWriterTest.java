@@ -36,9 +36,6 @@ import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
 import com.Hamalog.service.common.TransactionRunner;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -64,6 +61,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.SliceImpl;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 전체 내보내기 JSON 스트리밍 - 현재 시각 2026-11-29 12:00
@@ -90,8 +90,7 @@ class ExportJsonWriterTest {
     @Mock private MedicationScheduleMedicationScheduleGroupRepository groupLinkRepository;
 
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules()
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private ExportJsonWriter writer;
     private Member member;
     private MedicationSchedule schedule;
@@ -168,20 +167,20 @@ class ExportJsonWriterTest {
 
             JsonNode data = export(JsonLayout.COMPACT);
 
-            assertThat(data.at("/meta/version").asText()).isEqualTo("2.0");
-            assertThat(data.at("/meta/exportedAt").asText()).isEqualTo("2026-11-29T12:00:00");
-            assertThat(data.at("/member/loginId").asText()).isEqualTo("me@hamalog.com");
+            assertThat(data.at("/meta/version").asString()).isEqualTo("2.0");
+            assertThat(data.at("/meta/exportedAt").asString()).isEqualTo("2026-11-29T12:00:00");
+            assertThat(data.at("/member/loginId").asString()).isEqualTo("me@hamalog.com");
             assertThat(data.get("consent").isNull()).isTrue();
             JsonNode records = data.get("medicationRecords");
             assertThat(records).hasSize(3);
-            assertThat(records.get(0).get("status").asText()).isEqualTo("TAKEN_LATE");
-            assertThat(records.get(0).get("plannedAt").asText()).isEqualTo("2026-11-27T09:00:00");
-            assertThat(records.get(0).get("medicationName").asText()).isEqualTo("수면제, 저녁");
-            assertThat(records.get(1).get("status").asText()).isEqualTo("SKIPPED");
+            assertThat(records.get(0).get("status").asString()).isEqualTo("TAKEN_LATE");
+            assertThat(records.get(0).get("plannedAt").asString()).isEqualTo("2026-11-27T09:00:00");
+            assertThat(records.get(0).get("medicationName").asString()).isEqualTo("수면제, 저녁");
+            assertThat(records.get(1).get("status").asString()).isEqualTo("SKIPPED");
             assertThat(records.get(2).get("status").isNull()).as("회차 날짜를 모르는 예전 기록").isTrue();
             JsonNode times = data.at("/medicationSchedules/0/times");
-            assertThat(times.findValuesAsText("timeId")).containsExactly("100", "101");
-            assertThat(times.get(1).get("deletedAt").asText()).isEqualTo("2026-11-28T04:00:00");
+            assertThat(times.findValuesAsString("timeId")).containsExactly("100", "101");
+            assertThat(times.get(1).get("deletedAt").asString()).isEqualTo("2026-11-28T04:00:00");
         }
 
         @Test
@@ -217,7 +216,7 @@ class ExportJsonWriterTest {
             JsonNode data = export(JsonLayout.PRETTY);
 
             assertThat(data.get("moodDiaries")).hasSize(ExportJsonWriter.PAGE_SIZE + 1);
-            assertThat(data.at("/moodDiaries/" + ExportJsonWriter.PAGE_SIZE + "/freeContent").asText()).isEqualTo("2년 전 일기");
+            assertThat(data.at("/moodDiaries/" + ExportJsonWriter.PAGE_SIZE + "/freeContent").asString()).isEqualTo("2년 전 일기");
             assertThat(data.get("sideEffectRecords")).hasSize(3);
             assertThat(data.at("/sleepRecords/0/durationMinutes").asInt()).isEqualTo(470);
         }
@@ -230,7 +229,7 @@ class ExportJsonWriterTest {
             String json = out.toString(StandardCharsets.UTF_8);
 
             List<String> fields = new ArrayList<>();
-            objectMapper.readTree(json).fieldNames().forEachRemaining(fields::add);
+            objectMapper.readTree(json).propertyNames().forEach(fields::add);
             assertThat(fields).containsExactly(Arrays.stream(ExportDataResponse.class.getRecordComponents())
                     .map(java.lang.reflect.RecordComponent::getName).toArray(String[]::new));
             assertThat(json).contains("\"version\" : \"2.0\"").contains("\"exportedAt\" : \"2026-11-29T12:00:00\"");
@@ -298,7 +297,7 @@ class ExportJsonWriterTest {
             assertThatThrownBy(() -> writer.write(head, JsonLayout.PRETTY, out))
                     .isInstanceOf(IllegalStateException.class);
             assertThatThrownBy(() -> objectMapper.readTree(out.toByteArray()))
-                    .as("끝나지 않은 JSON").isInstanceOf(IOException.class);
+                    .as("끝나지 않은 JSON").isInstanceOf(JacksonException.class);
         }
 
         private SliceImpl<MedicationRecord> syntheticSlice(Pageable page) {

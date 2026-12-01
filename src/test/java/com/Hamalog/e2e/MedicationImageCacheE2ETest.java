@@ -35,7 +35,7 @@ class MedicationImageCacheE2ETest extends BaseE2ETest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         long id = objectMapper.readTree(body).get("medicationScheduleId").asLong();
-        String version = objectMapper.readTree(body).get("imageVersion").asText();
+        String version = objectMapper.readTree(body).get("imageVersion").asString();
 
         var versioned = mockMvc.perform(get("/medication-schedule/{id}/image", id).param("v", version)
                         .header("Authorization", bearerToken()))

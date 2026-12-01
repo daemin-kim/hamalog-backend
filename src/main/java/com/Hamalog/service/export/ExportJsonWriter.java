@@ -42,11 +42,6 @@ import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
 import com.Hamalog.service.common.TransactionRunner;
-import com.fasterxml.jackson.core.JsonEncoding;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -66,6 +61,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JsonEncoding;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.StreamWriteFeature;
+import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.SerializationFeature;
 
 /**
  * 전체 내보내기 JSON (형식 2.0) 을 스트림에 바로 쓴다.
@@ -153,6 +155,18 @@ public class ExportJsonWriter {
      * 회원의 전체 데이터를 out 에 쓴다 (out 은 닫지 않는다) - {@link #prepare} 로 읽은 앞부분 + 조각씩 읽는 큰 목록.
      */
     public void write(Head head, JsonLayout layout, OutputStream out) throws IOException {
+        try {
+            writeAll(head, layout, out);
+        } catch (JacksonIOException e) {
+            // Jackson 3 은 쓰기 오류(클라이언트가 끊음 등)를 unchecked 로 감싼다 - 예전(Jackson 2)처럼 IOException 으로 알린다
+            if (e.getCause() != null) {
+                throw e.getCause();
+            }
+            throw e;
+        }
+    }
+
+    private void writeAll(Head head, JsonLayout layout, OutputStream out) {
         Long memberId = head.member().memberId();
         LocalDateTime now = head.meta().exportedAt();
         JsonGenerator gen = createGenerator(layout, out);
@@ -188,18 +202,18 @@ public class ExportJsonWriter {
      * BMP 밖 문자를 다르게 쓸 수 있어 들여쓴 파일은 문자 기반을 그대로 쓴다. 끝내지 못한 JSON 을 닫아 주지 않는다
      * (중간에 실패한 파일이 완성본처럼 보이면 안 됨), out 도 닫지 않는다.
      */
-    private JsonGenerator createGenerator(JsonLayout layout, OutputStream out) throws IOException {
-        JsonGenerator gen = layout == JsonLayout.PRETTY
-                ? objectMapper.writerWithDefaultPrettyPrinter()
-                        .createGenerator(new OutputStreamWriter(out, StandardCharsets.UTF_8))
-                : objectMapper.writer().createGenerator(out, JsonEncoding.UTF8);
-        gen.disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET);
-        gen.disable(JsonGenerator.Feature.AUTO_CLOSE_JSON_CONTENT);
-        return gen;
+    private JsonGenerator createGenerator(JsonLayout layout, OutputStream out) {
+        // Jackson 3 은 생성기를 만든 뒤 설정을 바꿀 수 없다 - writer 에서 끈다
+        ObjectWriter writer = (layout == JsonLayout.PRETTY ? objectMapper.writerWithDefaultPrettyPrinter() : objectMapper.writer())
+                .without(StreamWriteFeature.AUTO_CLOSE_TARGET)
+                .without(StreamWriteFeature.AUTO_CLOSE_CONTENT);
+        return layout == JsonLayout.PRETTY
+                ? writer.createGenerator(new OutputStreamWriter(out, StandardCharsets.UTF_8))
+                : writer.createGenerator(out, JsonEncoding.UTF8);
     }
 
-    private void writeField(JsonGenerator gen, String name, Object value) throws IOException {
-        gen.writeFieldName(name);
+    private void writeField(JsonGenerator gen, String name, Object value) {
+        gen.writeName(name);
         valueWriter.writeValue(gen, value);
     }
 
@@ -209,8 +223,8 @@ public class ExportJsonWriter {
      * @return 쓴 건수
      */
     private <E> long writeSlices(JsonGenerator gen, String name, Function<Pageable, Slice<E>> query,
-                                 Function<List<E>, List<?>> toRows) throws IOException {
-        gen.writeFieldName(name);
+                                 Function<List<E>, List<?>> toRows) {
+        gen.writeName(name);
         gen.writeStartArray();
         long count = 0;
         Pageable page = PageRequest.of(0, PAGE_SIZE);

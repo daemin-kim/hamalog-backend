@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
@@ -34,6 +33,7 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 리소스 ID 를 받는 모든 API 의 다른 회원 접근 (정책 2026-11-30: 남의 ID 는 없는 ID 와 같은 404 {@code *_NOT_FOUND}, 403 아님).
@@ -202,7 +202,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
             assertNotFoundLikeMissing("SCHEDULE_NOT_FOUND",
                     id -> withJson(put("/medication-schedule/{id}", id), invalidRange), scheduleA);
 
-            assertThat(schedule(scheduleA).get("name").asText()).isEqualTo("A의약");
+            assertThat(schedule(scheduleA).get("name").asString()).isEqualTo("A의약");
             as(tokenA, withJson(put("/medication-schedule/{id}", scheduleA), invalidRange))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
@@ -248,14 +248,14 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("PUT 사진 교체 → SCHEDULE_NOT_FOUND, A 의 사진은 그대로")
         void replaceImage() throws Exception {
-            String version = schedule(scheduleA).get("imageVersion").asText();
+            String version = schedule(scheduleA).get("imageVersion").asString();
 
             assertNotFoundLikeMissing("SCHEDULE_NOT_FOUND",
                     id -> multipart(HttpMethod.PUT, "/medication-schedule/{id}/image", id)
                             .file(new MockMultipartFile("image", "new.png", "image/png", PNG)),
                     scheduleA);
 
-            assertThat(schedule(scheduleA).get("imageVersion").asText()).isEqualTo(version);
+            assertThat(schedule(scheduleA).get("imageVersion").asString()).isEqualTo(version);
             as(tokenA, get("/medication-schedule/{id}/image", scheduleA)).andExpect(status().isOk());
         }
 
@@ -305,7 +305,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
             JsonNode times = times(tokenA, scheduleA);
             assertThat(times).hasSize(1);
             assertThat(times.get(0).get("medicationTimeId").asLong()).isEqualTo(timeA);
-            assertThat(times.get(0).get("takeTime").asText()).startsWith("08:00");
+            assertThat(times.get(0).get("takeTime").asString()).startsWith("08:00");
         }
 
         @Test
@@ -469,7 +469,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
         }
 
         private void assertDoseUnchanged() throws Exception {
-            assertThat(todayDoseOf(timeA).get("status").asText()).isEqualTo("SKIPPED");
+            assertThat(todayDoseOf(timeA).get("status").asString()).isEqualTo("SKIPPED");
         }
 
         @Test
@@ -533,8 +533,8 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
 
         private void assertDiaryUnchanged() throws Exception {
             JsonNode diary = okJson(tokenA, get("/mood-diary/{id}", diaryA));
-            assertThat(diary.get("moodType").asText()).isEqualTo("PEACEFUL");
-            assertThat(diary.get("freeContent").asText()).isEqualTo("A의 일기");
+            assertThat(diary.get("moodType").asString()).isEqualTo("PEACEFUL");
+            assertThat(diary.get("freeContent").asString()).isEqualTo("A의 일기");
         }
 
         @Test
@@ -694,7 +694,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
 
         private void assertGroupUnchanged() throws Exception {
             JsonNode group = okJson(tokenA, get("/medication-group/{id}", groupA));
-            assertThat(group.get("name").asText()).isEqualTo("A그룹");
+            assertThat(group.get("name").asString()).isEqualTo("A그룹");
             assertThat(group.get("scheduleCount").asLong()).isEqualTo(1);
             assertThat(schedule(scheduleA).get("groupId").asLong()).isEqualTo(groupA);
         }
@@ -767,7 +767,7 @@ class CrossMemberAccessE2ETest extends BaseE2ETest {
     @Test
     @DisplayName("DELETE /auth/sessions/{id} A 의 세션 → SESSION_NOT_FOUND, A 는 그대로 로그인돼 있다")
     void endOthersSession() throws Exception {
-        String sessionA = okJson(tokenA, get("/auth/sessions")).get("sessions").get(0).get("sessionId").asText();
+        String sessionA = okJson(tokenA, get("/auth/sessions")).get("sessions").get(0).get("sessionId").asString();
 
         for (String id : new String[]{sessionA, "missing-" + UUID.randomUUID()}) {
             as(tokenB, delete("/auth/sessions/{id}", id))

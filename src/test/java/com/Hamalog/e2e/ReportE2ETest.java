@@ -5,7 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -13,6 +12,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 리포트 집계 E2E 테스트 (G15)
@@ -24,7 +24,7 @@ class ReportE2ETest extends RecordE2ESupport {
 
     private static List<String> texts(JsonNode array) {
         List<String> texts = new ArrayList<>();
-        array.forEach(node -> texts.add(node.asText()));
+        array.forEach(node -> texts.add(node.asString()));
         return texts;
     }
 
@@ -68,8 +68,8 @@ class ReportE2ETest extends RecordE2ESupport {
             JsonNode report = getJson("/report");
 
             // then: 기간·종합
-            assertThat(report.get("from").asText()).isEqualTo(TODAY.minusDays(6).toString());
-            assertThat(report.get("to").asText()).isEqualTo(TODAY.toString());
+            assertThat(report.get("from").asString()).isEqualTo(TODAY.minusDays(6).toString());
+            assertThat(report.get("to").asString()).isEqualTo(TODAY.toString());
             assertThat(report.get("days").asInt()).isEqualTo(7);
             assertThat(report.get("recordDays").asInt()).isEqualTo(4);
             assertThat(report.get("hasEnoughData").asBoolean()).isTrue();
@@ -92,8 +92,8 @@ class ReportE2ETest extends RecordE2ESupport {
             JsonNode sleep = report.get("sleep");
             assertThat(sleep.get("recordDays").asInt()).isEqualTo(3);
             assertThat(sleep.get("averageDurationMinutes").asInt()).isEqualTo(440);
-            assertThat(sleep.get("averageSleepTime").asText()).isEqualTo("23:30:00");
-            assertThat(sleep.get("averageWakeTime").asText()).isEqualTo("06:50:00");
+            assertThat(sleep.get("averageSleepTime").asString()).isEqualTo("23:30:00");
+            assertThat(sleep.get("averageWakeTime").asString()).isEqualTo("06:50:00");
             assertThat(sleep.get("evaluationCounts").get("GOOD").asInt()).isEqualTo(3);
             assertThat(sleep.get("longest").get("durationMinutes").asInt()).isEqualTo(480);
             assertThat(sleep.get("records")).hasSize(3);
@@ -105,15 +105,15 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(symptom.get("recordDays").asInt()).isEqualTo(3);
             assertThat(symptom.get("totalScore").asInt()).isEqualTo(7);
             assertThat(symptom.get("averageScore").asDouble()).isEqualTo(2.3);
-            assertThat(symptom.get("peak").get("date").asText()).isEqualTo(TODAY.toString());
+            assertThat(symptom.get("peak").get("date").asString()).isEqualTo(TODAY.toString());
             assertThat(symptom.get("peak").get("score").asInt()).isEqualTo(4);
-            assertThat(symptom.get("rising").get("from").asText()).isEqualTo(TODAY.minusDays(2).toString());
-            assertThat(symptom.get("mainCategory").get("category").asText()).isEqualTo("PHYSICAL");
-            assertThat(symptom.get("top").get(0).get("code").asText()).isEqualTo("HEADACHE");
+            assertThat(symptom.get("rising").get("from").asString()).isEqualTo(TODAY.minusDays(2).toString());
+            assertThat(symptom.get("mainCategory").get("category").asString()).isEqualTo("PHYSICAL");
+            assertThat(symptom.get("top").get(0).get("code").asString()).isEqualTo("HEADACHE");
             assertThat(symptom.get("top").get(0).get("count").asInt()).isEqualTo(3);
             assertThat(symptom.get("top").get(0).get("totalScore").asInt()).isEqualTo(6);
             assertThat(symptom.get("daily")).hasSize(7);
-            assertThat(symptom.get("daily").get(6).get("items").get(0).get("name").asText()).isEqualTo("두통");
+            assertThat(symptom.get("daily").get(6).get("items").get(0).get("name").asString()).isEqualTo("두통");
             assertThat(texts(symptom.get("feedback"))).containsExactly(
                     "지난 7일 중 증상을 기록한 3일의 평균 점수는 2.3점이에요.",
                     "가장 자주 기록한 증상은 두통이에요. 3번 기록했어요.",
@@ -124,7 +124,7 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(mood.get("recordDays").asInt()).isEqualTo(3);
             assertThat(mood.get("distribution").get("LETHARGIC").asInt()).isEqualTo(2);
             assertThat(mood.get("distribution").size()).isEqualTo(7);
-            assertThat(mood.get("top").get(0).get("moodType").asText()).isEqualTo("LETHARGIC");
+            assertThat(mood.get("top").get(0).get("moodType").asString()).isEqualTo("LETHARGIC");
             assertThat(mood.get("daily")).hasSize(3);
             assertThat(texts(mood.get("feedback")))
                     .containsExactly("지난 7일 동안 가장 많이 기록한 기분은 무기력이에요. 2일 기록했어요.");
@@ -175,13 +175,13 @@ class ReportE2ETest extends RecordE2ESupport {
             assertThat(symptom.get("previousAverageScore").asDouble()).isEqualTo(3.0);
             JsonNode categories = symptom.get("categories");
             assertThat(categories).hasSize(2);
-            assertThat(categories.get(0).get("category").asText()).isEqualTo("PHYSICAL");
+            assertThat(categories.get(0).get("category").asString()).isEqualTo("PHYSICAL");
             assertThat(categories.get(0).get("count").asInt()).isEqualTo(3);
             assertThat(categories.get(0).get("ratio").asDouble()).isEqualTo(60.0);
-            assertThat(categories.get(0).get("tabLabel").asText()).isNotBlank();
-            assertThat(categories.get(1).get("category").asText()).isEqualTo("EMOTION");
+            assertThat(categories.get(0).get("tabLabel").asString()).isNotBlank();
+            assertThat(categories.get(1).get("category").asString()).isEqualTo("EMOTION");
             assertThat(categories.get(1).get("ratio").asDouble()).isEqualTo(40.0);
-            assertThat(symptom.at("/mainCategory/category").asText()).as("목록의 첫 그룹과 같다").isEqualTo("PHYSICAL");
+            assertThat(symptom.at("/mainCategory/category").asString()).as("목록의 첫 그룹과 같다").isEqualTo("PHYSICAL");
         }
 
         @Test

@@ -11,7 +11,6 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.service.export.ExportConcurrencyLimiter;
 import com.Hamalog.service.export.ExportCsvWriter;
 import com.Hamalog.service.export.ExportJsonWriter;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -36,6 +35,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 내보내기 스트리밍을 실제 Tomcat·HTTP 로 확인 (MockMvc 로는 연결 끊김·chunked 종료를 볼 수 없다).
@@ -124,7 +124,7 @@ class ExportStreamingHttpTest extends BaseE2ETest {
 
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().firstValue("Content-Disposition")).as("에러 JSON 이 파일로 받아지지 않게").isEmpty();
-        assertThat(objectMapper.readTree(response.body()).get("code").asText()).isEqualTo("INTERNAL_ERROR");
+        assertThat(objectMapper.readTree(response.body()).get("code").asString()).isEqualTo("INTERNAL_ERROR");
         awaitReleased(testMember.getMemberId());
     }
 
@@ -143,7 +143,7 @@ class ExportStreamingHttpTest extends BaseE2ETest {
 
         assertThat(second.statusCode()).isEqualTo(429);
         assertThat(second.headers().firstValue("Retry-After")).hasValue("5");
-        assertThat(objectMapper.readTree(second.body()).get("code").asText()).isEqualTo("EXPORT_IN_PROGRESS");
+        assertThat(objectMapper.readTree(second.body()).get("code").asString()).isEqualTo("EXPORT_IN_PROGRESS");
         assertThat(csv.statusCode()).isEqualTo(429);
 
         release.countDown();
@@ -177,7 +177,7 @@ class ExportStreamingHttpTest extends BaseE2ETest {
         assertThat(fourth.statusCode()).isEqualTo(503);
         assertThat(fourth.headers().firstValue("Retry-After")).hasValue("10");
         JsonNode body = objectMapper.readTree(fourth.body());
-        assertThat(body.get("code").asText()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(body.get("code").asString()).isEqualTo("SERVICE_UNAVAILABLE");
 
         release.countDown();
         for (CompletableFuture<HttpResponse<byte[]>> response : running) {

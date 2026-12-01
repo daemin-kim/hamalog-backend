@@ -7,13 +7,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.Hamalog.config.TestClockConfig;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 내 기록 내보내기 파일 이름 (gaps G-I7): 회원 번호 없이 영문 파일명, attachment 로 내려준다.
@@ -73,18 +73,18 @@ class ExportE2ETest extends RecordE2ESupport {
 
         JsonNode data = getJson("/export/my-data");
 
-        assertThat(data.at("/meta/version").asText()).isEqualTo("2.0");
-        assertThat(data.at("/consent/termsVersion").asText()).isNotBlank();
-        assertThat(data.at("/medicationSchedules/0/times/0/takeTime").asText()).isEqualTo("08:00:00");
+        assertThat(data.at("/meta/version").asString()).isEqualTo("2.0");
+        assertThat(data.at("/consent/termsVersion").asString()).isNotBlank();
+        assertThat(data.at("/medicationSchedules/0/times/0/takeTime").asString()).isEqualTo("08:00:00");
         assertThat(data.at("/medicationSchedules/0/groupId").asLong()).isEqualTo(data.at("/medicationGroups/0/groupId").asLong());
         assertThat(data.at("/medicationGroups/0/scheduleIds/0").asLong()).isEqualTo(scheduleId);
         assertThat(data.get("medicationRecords")).hasSize(2);
-        assertThat(data.at("/medicationRecords/0/status").asText()).isEqualTo("SKIPPED");
-        assertThat(data.at("/medicationRecords/0/scheduledDate").asText()).isEqualTo(TODAY.minusDays(1).toString());
-        assertThat(data.at("/medicationRecords/1/status").asText()).isEqualTo("TAKEN");
-        assertThat(data.at("/customSideEffects/0/name").asText()).isEqualTo("손톱 깨짐");
+        assertThat(data.at("/medicationRecords/0/status").asString()).isEqualTo("SKIPPED");
+        assertThat(data.at("/medicationRecords/0/scheduledDate").asString()).isEqualTo(TODAY.minusDays(1).toString());
+        assertThat(data.at("/medicationRecords/1/status").asString()).isEqualTo("TAKEN");
+        assertThat(data.at("/customSideEffects/0/name").asString()).isEqualTo("손톱 깨짐");
         assertThat(data.at("/sleepRecords/0/durationMinutes").asInt()).isEqualTo(470);
-        assertThat(data.at("/moodDiaries/0/freeContent").asText()).as("1년 넘은 일기도").isEqualTo("1년도 더 된 일기");
+        assertThat(data.at("/moodDiaries/0/freeContent").asString()).as("1년 넘은 일기도").isEqualTo("1년도 더 된 일기");
 
         // 진료용 CSV: 안 먹음 포함, 회차 날짜 순
         String text = exportCsv(TODAY.minusDays(2), TODAY).replace("\uFEFF", "");

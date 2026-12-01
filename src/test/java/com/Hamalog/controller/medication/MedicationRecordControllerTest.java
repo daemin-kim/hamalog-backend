@@ -13,7 +13,6 @@ import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
 import com.Hamalog.service.medication.MedicationRecordService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDateTime;
@@ -33,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Medication Record Controller Tests")
@@ -60,7 +60,6 @@ class MedicationRecordControllerTest {
                 .setHandlerExceptionResolvers(new SimpleExceptionResolver())
                 .build();
         objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules(); // Register JavaTimeModule for LocalDateTime
         TestPrincipals.signIn(1L);
     }
 

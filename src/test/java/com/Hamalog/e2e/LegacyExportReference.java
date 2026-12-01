@@ -34,8 +34,6 @@ import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
 import com.Hamalog.service.medication.MedicationDoseReader;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -52,6 +50,8 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 골든 테스트 기준: 스트리밍으로 바꾸기 전(2026-11-30, 822e7eb)의 ExportService 를 그대로 옮긴 것.
@@ -173,7 +173,7 @@ class LegacyExportReference {
         ExportDataResponse data = exportAllData(memberId);
         try {
             return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(data);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new CustomException(ErrorCode.INTERNAL_SERVER_ERROR, e);
         }
     }

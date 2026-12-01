@@ -11,7 +11,6 @@ import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.service.auth.MemberConsentService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +24,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * E2E 통합 테스트 기반 클래스

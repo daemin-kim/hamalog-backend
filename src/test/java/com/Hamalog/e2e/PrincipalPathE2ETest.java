@@ -11,7 +11,6 @@ import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.domain.activity.LogicalDateRange;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 회원 ID 를 경로·쿼리·본문에 넣지 않는 토큰 회원 기준 경로.
@@ -116,12 +116,12 @@ class PrincipalPathE2ETest extends BaseE2ETest {
         void listIsMine() throws Exception {
             JsonNode mine = okJson(tokenA, "/medication-schedule");
             assertThat(mine.get("totalCount").asLong()).isEqualTo(1);
-            assertThat(mine.get("schedules").get(0).get("name").asText()).isEqualTo("에이약");
+            assertThat(mine.get("schedules").get(0).get("name").asString()).isEqualTo("에이약");
             assertThat(mine.get("schedules").get(0).get("memberId").asLong()).isEqualTo(memberA);
 
             assertThat(okJson(tokenA, "/medication-schedule?active=true").get("totalCount").asLong()).isEqualTo(1);
             assertThat(okJson(tokenA, "/medication-schedule?active=false").get("totalCount").asLong()).isZero();
-            assertThat(okJson(tokenB, "/medication-schedule").get("schedules").get(0).get("name").asText())
+            assertThat(okJson(tokenB, "/medication-schedule").get("schedules").get(0).get("name").asString())
                     .isEqualTo("비약");
         }
 
@@ -130,7 +130,7 @@ class PrincipalPathE2ETest extends BaseE2ETest {
         void searchIsMine() throws Exception {
             JsonNode found = okJson(tokenA, "/medication-schedule/search?keyword=약");
             assertThat(found.get("totalCount").asLong()).isEqualTo(1);
-            assertThat(found.get("schedules").get(0).get("name").asText()).isEqualTo("에이약");
+            assertThat(found.get("schedules").get(0).get("name").asString()).isEqualTo("에이약");
             getAs(tokenA, "/medication-schedule/search").andExpect(status().isBadRequest());
         }
 
@@ -243,7 +243,7 @@ class PrincipalPathE2ETest extends BaseE2ETest {
 
             // 기록 시각은 서버 저장 시각(실제 시계)이라 고정 시계의 TODAY 가 아니라 저장된 시각의 04:00 기준 날짜로 거른다
             LocalDate recordDay = LogicalDateRange.logicalDateOf(
-                    LocalDateTime.parse(mine.get("records").get(0).get("createdAt").asText()));
+                    LocalDateTime.parse(mine.get("records").get(0).get("createdAt").asString()));
             assertThat(okJson(tokenA, "/side-effect/record?date={d}", recordDay).get("totalElements").asLong())
                     .isEqualTo(1);
             assertThat(okJson(tokenA, "/side-effect/record?date={d}", recordDay.minusDays(1)).get("totalElements").asLong())
@@ -310,7 +310,7 @@ class PrincipalPathE2ETest extends BaseE2ETest {
             assertThat(operation.path("parameters").toString()).as(path)
                     .doesNotContain("\"memberId\"").doesNotContain("member-id");
         }
-        paths.fieldNames().forEachRemaining(path -> assertThat(path).doesNotContain("member-id"));
+        paths.propertyNames().forEach(path -> assertThat(path).doesNotContain("member-id"));
 
         JsonNode schemas = apiDocs.path("components").path("schemas");
         for (String schema : List.of("MoodDiaryCreateRequest", "MedicationScheduleCreateRequest")) {

@@ -19,8 +19,6 @@ import com.Hamalog.service.alert.AlertRequest;
 import com.Hamalog.service.alert.DiscordAlertService;
 import com.Hamalog.validation.ImageValidator;
 import com.Hamalog.validation.ValidImage;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
@@ -60,6 +58,8 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
 
 /**
  * 전역 예외 처리기
@@ -213,11 +213,11 @@ public class GlobalExceptionHandler {
         Throwable cause = ex.getCause();
         String message;
         Map<String, String> violations = null;
-        if (cause instanceof JsonMappingException mapping && !mapping.getPath().isEmpty()) {
+        if (cause instanceof DatabindException mapping && !mapping.getPath().isEmpty()) {
             String field = fieldPath(mapping.getPath());
             message = "'" + field + "' 값의 형식이 올바르지 않습니다.";
             violations = Map.of(field, "형식이 올바르지 않습니다.");
-        } else if (cause instanceof JsonProcessingException) {
+        } else if (cause instanceof JacksonException) {
             message = "요청 본문이 올바른 JSON 형식이 아닙니다.";
         } else {
             message = ErrorCode.MESSAGE_NOT_READABLE.getMessage();
@@ -505,14 +505,14 @@ public class GlobalExceptionHandler {
     }
 
     /** Jackson 경로 → "doses[0].scheduleId" */
-    private static String fieldPath(List<JsonMappingException.Reference> path) {
+    private static String fieldPath(List<JacksonException.Reference> path) {
         StringBuilder sb = new StringBuilder();
-        for (JsonMappingException.Reference reference : path) {
-            if (reference.getFieldName() != null) {
+        for (JacksonException.Reference reference : path) {
+            if (reference.getPropertyName() != null) {
                 if (!sb.isEmpty()) {
                     sb.append('.');
                 }
-                sb.append(reference.getFieldName());
+                sb.append(reference.getPropertyName());
             } else if (reference.getIndex() >= 0) {
                 sb.append('[').append(reference.getIndex()).append(']');
             }

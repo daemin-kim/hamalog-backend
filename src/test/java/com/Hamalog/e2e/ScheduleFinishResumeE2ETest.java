@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -19,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 복용 끝내기 → 다시 복용, 끝낸 날의 기록 되돌리기 (현재 시각 2026-11-29 12:00 고정)
@@ -56,7 +56,7 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
         }
         JsonNode finished = getJson("/medication-doses?date={d}", finishDay);
         assertThat(timeIds(finished)).containsExactly(morning, evening);
-        assertThat(dose(finished, evening).get("status").asText()).isEqualTo("TAKEN");
+        assertThat(dose(finished, evening).get("status").asString()).isEqualTo("TAKEN");
         assertThat(dose(finished, evening).get("doseIndex").asInt())
                 .isEqualTo(beforeResume.get("doseIndex").asInt()).isEqualTo(6);
 
@@ -68,12 +68,12 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
         assertThat(today.at("/summary/missed").asInt()).isZero();
         // 전체 회차 = 끝내기 전 6개 + 오늘~마지막 날(TODAY+7) 8일 × 2
         assertThat(dose(today, todayIds.get(1)).get("totalCount").asInt()).isEqualTo(22);
-        assertThat(getJson("/medication-schedule/{id}/times", scheduleId).findValuesAsText("medicationTimeId"))
+        assertThat(getJson("/medication-schedule/{id}/times", scheduleId).findValuesAsString("medicationTimeId"))
                 .containsExactlyElementsOf(todayIds.stream().map(String::valueOf).toList());
 
         JsonNode adherence = getJson("/medication-stats/adherence?startDate={s}&endDate={e}", TODAY.minusDays(6), TODAY);
         List<String> missedDates = new ArrayList<>();
-        adherence.get("missedDates").forEach(date -> missedDates.add(date.asText()));
+        adherence.get("missedDates").forEach(date -> missedDates.add(date.asString()));
         assertThat(missedDates).as("쉰 날은 놓친 날이 아님 (앞 이틀만)")
                 .containsExactly(TODAY.minusDays(6).toString(), TODAY.minusDays(5).toString());
         assertThat(adherence.get("totalScheduled").asInt()).as("앞 이틀 놓침 4 + 끝낸 날 2").isEqualTo(6);
@@ -101,7 +101,7 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
         assertThat(timeIds(today)).containsExactly(morning, evening);
         assertThat(statuses(today)).containsExactly("TAKEN_LATE", "UPCOMING");
         assertThat(dose(today, evening).get("totalCount").asInt()).isEqualTo(14);
-        assertThat(getJson("/medication-schedule/{id}/times", scheduleId).findValuesAsText("medicationTimeId"))
+        assertThat(getJson("/medication-schedule/{id}/times", scheduleId).findValuesAsString("medicationTimeId"))
                 .containsExactly(String.valueOf(morning), String.valueOf(evening));
     }
 
@@ -161,7 +161,7 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
         JsonNode summary = getJson("/medication-stats/summary");
 
         assertThat(summary.get("totalActiveSchedules").asInt()).isEqualTo(1);
-        assertThat(summary.get("scheduleSummaries").findValuesAsText("scheduleId")).containsExactly(String.valueOf(ongoing));
+        assertThat(summary.get("scheduleSummaries").findValuesAsString("scheduleId")).containsExactly(String.valueOf(ongoing));
         assertThat(summary.get("todayScheduled").asInt()).as("혈압약 20:00 + 끝내기 전 항생제 08:00").isEqualTo(2);
         assertThat(summary.get("todayTaken").asInt()).isEqualTo(1);
     }
@@ -196,7 +196,7 @@ class ScheduleFinishResumeE2ETest extends RecordE2ESupport {
 
     private static List<String> statuses(JsonNode daily) {
         List<String> result = new ArrayList<>();
-        daily.get("slots").forEach(slot -> slot.get("doses").forEach(dose -> result.add(dose.get("status").asText())));
+        daily.get("slots").forEach(slot -> slot.get("doses").forEach(dose -> result.add(dose.get("status").asString())));
         return result;
     }
 

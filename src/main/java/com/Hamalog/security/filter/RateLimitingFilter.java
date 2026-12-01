@@ -8,8 +8,6 @@ import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.security.RateLimitingService;
 import com.Hamalog.service.security.RateLimitingService.ApiCategory;
 import com.Hamalog.service.security.RateLimitingService.Decision;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +23,10 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 인증 API · 인증이 필요한 모든 API 레이트 리밋.
@@ -50,7 +52,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     /** 로그인 ID 를 읽으려고 미리 볼 본문 크기 (로그인·가입 JSON 은 1KB 안쪽) */
     private static final int MAX_PEEK_BYTES = 16 * 1024;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    /**
+     * 컨트롤러(spring.jackson.use-jackson2-defaults)와 같이 JSON 값 뒤의 내용을 무시한다. Jackson 3 기본값(실패)이면
+     * 컨트롤러는 읽는 본문에서 이 필터만 loginId 를 못 읽는다.
+     */
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
 
     private final RateLimitingService rateLimitingService;
     private final TrustedProxyService trustedProxyService;
@@ -200,9 +208,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
         try {
             JsonNode loginId = JSON.readTree(body).get("loginId");
-            return loginId != null && loginId.isTextual() && StringUtils.hasText(loginId.asText()) ? loginId.asText() : null;
-        } catch (IOException | RuntimeException e) {
-            // Jackson 3 의 파싱 예외(JacksonException)는 unchecked
+            return loginId != null && loginId.isString() && StringUtils.hasText(loginId.asString()) ? loginId.asString() : null;
+        } catch (JacksonException e) {
             return null;
         }
     }

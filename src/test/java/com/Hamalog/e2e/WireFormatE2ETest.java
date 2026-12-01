@@ -118,6 +118,22 @@ class WireFormatE2ETest extends BaseE2ETest {
         assertThat(json).containsPattern("\"termsAgreedAt\":" + TIMESTAMP);
     }
 
+    @Test
+    @DisplayName("응답(UTF-8)의 이모지는 \\uD83D\\uDE00 처럼 이스케이프한다 (Jackson 2 와 같은 바이트, Jackson 3 기본값은 그대로 씀)")
+    void emojiIsEscapedInUtf8Responses() throws Exception {
+        loginAsTestMember();
+        String json = body(mockMvc.perform(post("/mood-diary")
+                        .header("Authorization", bearerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {"diaryDate": "%s", "moodType": "HAPPY", "diaryType": "FREE_FORM", "freeContent": "좋음 😀"}
+                                """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate())))
+                .andExpect(status().isCreated()));
+
+        assertThat(json).contains("\"freeContent\":\"좋음 \\uD83D\\uDE00\"");
+        assertThat(json.codePoints().filter(cp -> cp > 0xFFFF).count()).as("이스케이프하지 않은 이모지").isZero();
+    }
+
     @Nested
     @DisplayName("선택 약관 (실제 요청처럼 트랜잭션 없이)")
     class OptionalTermsNullOrMissing {

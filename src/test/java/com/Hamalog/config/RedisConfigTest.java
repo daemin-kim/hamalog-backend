@@ -11,7 +11,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 @ExtendWith(MockitoExtension.class)
@@ -51,14 +51,14 @@ class RedisConfigTest {
     }
 
     @Test
-    @DisplayName("Should configure GenericJackson2JsonRedisSerializer for values")
+    @DisplayName("Should configure GenericJacksonJsonRedisSerializer for values")
     void redisTemplate_ValueSerializer_ConfiguresJsonRedisSerializer() {
         // when
         RedisTemplate<String, Object> redisTemplate = redisConfig.redisTemplate(redisConnectionFactory);
 
         // then
-        assertThat(redisTemplate.getValueSerializer()).isInstanceOf(GenericJackson2JsonRedisSerializer.class);
-        assertThat(redisTemplate.getHashValueSerializer()).isInstanceOf(GenericJackson2JsonRedisSerializer.class);
+        assertThat(redisTemplate.getValueSerializer()).isInstanceOf(GenericJacksonJsonRedisSerializer.class);
+        assertThat(redisTemplate.getHashValueSerializer()).isInstanceOf(GenericJacksonJsonRedisSerializer.class);
     }
 
     @Test
@@ -98,7 +98,7 @@ class RedisConfigTest {
         assertThat(redisTemplate).isInstanceOf(RedisTemplate.class);
         // The generic types are String for keys and Object for values
         assertThat(redisTemplate.getKeySerializer()).isInstanceOf(StringRedisSerializer.class);
-        assertThat(redisTemplate.getValueSerializer()).isInstanceOf(GenericJackson2JsonRedisSerializer.class);
+        assertThat(redisTemplate.getValueSerializer()).isInstanceOf(GenericJacksonJsonRedisSerializer.class);
     }
 
     @Test
@@ -122,8 +122,8 @@ class RedisConfigTest {
         assertThat(redisTemplate.getHashKeySerializer()).isInstanceOf(StringRedisSerializer.class);
         
         // Value serializers should be JSON serializers
-        assertThat(redisTemplate.getValueSerializer()).isInstanceOf(GenericJackson2JsonRedisSerializer.class);
-        assertThat(redisTemplate.getHashValueSerializer()).isInstanceOf(GenericJackson2JsonRedisSerializer.class);
+        assertThat(redisTemplate.getValueSerializer()).isInstanceOf(GenericJacksonJsonRedisSerializer.class);
+        assertThat(redisTemplate.getHashValueSerializer()).isInstanceOf(GenericJacksonJsonRedisSerializer.class);
         
         // Each serializer should be a different instance
         assertThat(redisTemplate.getKeySerializer()).isNotSameAs(redisTemplate.getHashKeySerializer());
@@ -145,7 +145,7 @@ class RedisConfigTest {
         
         // Verify correct types
         assertThat(redisTemplate.getKeySerializer().getClass().getSimpleName()).isEqualTo("StringRedisSerializer");
-        assertThat(redisTemplate.getValueSerializer().getClass().getSimpleName()).isEqualTo("GenericJackson2JsonRedisSerializer");
+        assertThat(redisTemplate.getValueSerializer().getClass().getSimpleName()).isEqualTo("GenericJacksonJsonRedisSerializer");
     }
 
     @Test
@@ -163,7 +163,7 @@ class RedisConfigTest {
         assertThat(keySerializer).isNotNull();
         
         // The value serializer should handle Object types (JSON serialization)
-        GenericJackson2JsonRedisSerializer valueSerializer = (GenericJackson2JsonRedisSerializer) redisTemplate.getValueSerializer();
+        GenericJacksonJsonRedisSerializer valueSerializer = (GenericJacksonJsonRedisSerializer) redisTemplate.getValueSerializer();
         assertThat(valueSerializer).isNotNull();
     }
 
@@ -178,7 +178,7 @@ class RedisConfigTest {
         assertThat(redisTemplate.getHashKeySerializer()).isInstanceOf(StringRedisSerializer.class);
         
         // Hash value serializer should be JSON serializer
-        assertThat(redisTemplate.getHashValueSerializer()).isInstanceOf(GenericJackson2JsonRedisSerializer.class);
+        assertThat(redisTemplate.getHashValueSerializer()).isInstanceOf(GenericJacksonJsonRedisSerializer.class);
         
         // Verify they are the same types as regular serializers
         assertThat(redisTemplate.getHashKeySerializer().getClass())

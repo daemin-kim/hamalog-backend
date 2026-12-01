@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 복용 시각 수정·삭제가 지난 기록을 바꾸지 않는다 (현재 시각 2026-11-29 12:00 고정)
@@ -70,18 +70,18 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         JsonNode edited = editTime(evening, "21:00");
         long newEvening = edited.get("medicationTimeId").asLong();
         assertThat(newEvening).isNotEqualTo(evening);
-        assertThat(edited.get("effectiveFrom").asText()).isEqualTo(TODAY.toString());
+        assertThat(edited.get("effectiveFrom").asString()).isEqualTo(TODAY.toString());
 
         JsonNode yesterday = getJson("/medication-doses?date={d}", YESTERDAY);
         JsonNode yesterdayEvening = dose(yesterday, evening);
-        assertThat(yesterdayEvening.get("plannedAt").asText()).isEqualTo(YESTERDAY + "T20:00:00");
-        assertThat(yesterdayEvening.get("status").asText()).isEqualTo("TAKEN");
+        assertThat(yesterdayEvening.get("plannedAt").asString()).isEqualTo(YESTERDAY + "T20:00:00");
+        assertThat(yesterdayEvening.get("status").asString()).isEqualTo("TAKEN");
         assertThat(timeIds(yesterday)).doesNotContain(newEvening);
 
         JsonNode today = getJson("/medication-doses?date={d}", TODAY);
         assertThat(timeIds(today)).containsExactly(morning, newEvening);
-        assertThat(dose(today, newEvening).get("plannedAt").asText()).isEqualTo(TODAY + "T21:00:00");
-        assertThat(getJson("/medication-schedule/{id}/times", scheduleId).findValuesAsText("medicationTimeId"))
+        assertThat(dose(today, newEvening).get("plannedAt").asString()).isEqualTo(TODAY + "T21:00:00");
+        assertThat(getJson("/medication-schedule/{id}/times", scheduleId).findValuesAsString("medicationTimeId"))
                 .containsExactly(String.valueOf(morning), String.valueOf(newEvening));
     }
 
@@ -96,7 +96,7 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
 
         JsonNode edited = editTime(morning, "07:30");
         long newMorning = edited.get("medicationTimeId").asLong();
-        assertThat(edited.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        assertThat(edited.get("effectiveFrom").asString()).isEqualTo(TODAY.plusDays(1).toString());
 
         JsonNode today = getJson("/medication-doses?date={d}", TODAY);
         assertThat(timeIds(today)).containsExactly(morning);
@@ -118,7 +118,7 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         long evening = editTime(morning, "20:00").get("medicationTimeId").asLong();
         JsonNode edited = editTime(evening, "21:00");
 
-        assertThat(edited.get("effectiveFrom").asText()).as("아직 적용 전이던 20:00 의 적용일(내일)을 이어받음")
+        assertThat(edited.get("effectiveFrom").asString()).as("아직 적용 전이던 20:00 의 적용일(내일)을 이어받음")
                 .isEqualTo(TODAY.plusDays(1).toString());
         JsonNode today = getJson("/medication-doses?date={d}", TODAY);
         assertThat(timeIds(today)).containsExactly(morning);
@@ -141,7 +141,7 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         deleteTime(morning);
         JsonNode moved = editTime(evening, "08:00");
 
-        assertThat(moved.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        assertThat(moved.get("effectiveFrom").asString()).isEqualTo(TODAY.plusDays(1).toString());
         JsonNode today = getJson("/medication-doses?date={d}", TODAY);
         // 기록 없는 20:00 은 바꾼 순간 끝나고, 새 08:00 은 오늘 08:00 을 이미 기록해 내일부터 - 오늘은 기록한 08:00 하나
         assertThat(timeIds(today)).containsExactly(morning);
@@ -162,9 +162,9 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         editTime(morning, "09:00");
         JsonNode moved = editTime(evening, "08:00");
 
-        assertThat(moved.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        assertThat(moved.get("effectiveFrom").asString()).isEqualTo(TODAY.plusDays(1).toString());
         JsonNode today = getJson("/medication-doses?date={d}", TODAY);
-        long eights = timeIds(today).stream().filter(id -> dose(today, id).get("plannedAt").asText().endsWith("08:00:00"))
+        long eights = timeIds(today).stream().filter(id -> dose(today, id).get("plannedAt").asString().endsWith("08:00:00"))
                 .count();
         assertThat(eights).as("오늘 08:00 회차는 하나").isEqualTo(1);
     }
@@ -181,7 +181,7 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
         deleteTime(morning);
         JsonNode reAdded = postTime(scheduleId, "08:00");
 
-        assertThat(reAdded.get("effectiveFrom").asText()).isEqualTo(TODAY.plusDays(1).toString());
+        assertThat(reAdded.get("effectiveFrom").asString()).isEqualTo(TODAY.plusDays(1).toString());
         assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY))).containsExactly(morning);
         assertThat(timeIds(getJson("/medication-doses?date={d}", TODAY.plusDays(1))))
                 .containsExactly(reAdded.get("medicationTimeId").asLong());
@@ -328,6 +328,6 @@ class MedicationTimeChangeE2ETest extends RecordE2ESupport {
     }
 
     private static String statusOf(JsonNode daily, long timeId) {
-        return dose(daily, timeId).get("status").asText();
+        return dose(daily, timeId).get("status").asString();
     }
 }

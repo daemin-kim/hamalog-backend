@@ -2,7 +2,6 @@ package com.Hamalog.dto.sideEffect.request;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -18,6 +17,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("증상 기록 생성 요청 DTO 테스트")
 class SideEffectRecordRequestTest {
@@ -66,16 +68,16 @@ class SideEffectRecordRequestTest {
         @DisplayName("성공: 예전 클라이언트가 보내는 memberId·createdAt 은 무시된다")
         void success_ignoresLegacyFields() throws Exception {
             // given
-            ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+            ObjectMapper objectMapper = JsonMapper.builder()
+                    .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .build();
             String json = """
                     {"memberId": 99, "createdAt": "2025-01-01T00:00:00",
                      "sideEffects": [{"sideEffectId": 1, "degree": 2}]}
                     """;
 
             // when
-            SideEffectRecordRequest request = objectMapper
-                    .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                    .readValue(json, SideEffectRecordRequest.class);
+            SideEffectRecordRequest request = objectMapper.readValue(json, SideEffectRecordRequest.class);
 
             // then
             assertThat(validator.validate(request)).isEmpty();

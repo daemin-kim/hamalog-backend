@@ -1,6 +1,5 @@
 package com.Hamalog.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpInputMessage;
@@ -11,6 +10,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * text/plain Content-Type으로 전송된 JSON 문자열을 Java 객체로 변환하는 Converter
@@ -20,9 +20,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class TextPlainJsonHttpMessageConverter extends AbstractHttpMessageConverter<Object> {
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
-    public TextPlainJsonHttpMessageConverter(ObjectMapper objectMapper) {
+    public TextPlainJsonHttpMessageConverter(JsonMapper objectMapper) {
         super(
             MediaType.TEXT_PLAIN,
             new MediaType("text", "plain", StandardCharsets.UTF_8)

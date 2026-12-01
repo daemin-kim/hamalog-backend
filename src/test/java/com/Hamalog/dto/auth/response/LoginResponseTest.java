@@ -2,14 +2,16 @@ package com.Hamalog.dto.auth.response;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("LoginResponse DTO Tests")
 class LoginResponseTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    /** 앱과 같은 Jackson 2 기본값 (spring.jackson.use-jackson2-defaults=true): 없는 boolean 은 false */
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Test
     @DisplayName("Should create valid LoginResponse with token")

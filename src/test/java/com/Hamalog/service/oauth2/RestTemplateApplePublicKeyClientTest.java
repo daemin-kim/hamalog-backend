@@ -9,7 +9,6 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.Hamalog.config.AppleLoginProperties;
 import com.Hamalog.exception.ErrorCode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.PublicKey;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +18,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 @DisplayName("Apple JWKS 클라이언트 테스트 (MockRestServiceServer)")
 class RestTemplateApplePublicKeyClientTest {

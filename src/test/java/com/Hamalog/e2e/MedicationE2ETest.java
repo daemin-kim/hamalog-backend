@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.Hamalog.config.TestClockConfig;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 복약 관리 E2E 통합 테스트
@@ -132,7 +132,7 @@ class MedicationE2ETest extends BaseE2ETest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
             long srcId = objectMapper.readTree(srcBody).get("medicationScheduleId").asLong();
-            String srcVersion = objectMapper.readTree(srcBody).get("imageVersion").asText();
+            String srcVersion = objectMapper.readTree(srcBody).get("imageVersion").asString();
 
             String copyData = String.format("""
                 {"name": "가져온약", "startOfAd": "%s", "prescriptionDays": 7, "perDay": 1,
@@ -145,7 +145,7 @@ class MedicationE2ETest extends BaseE2ETest {
                 .andExpect(jsonPath("$.hasImage").value(true))
                 .andReturn().getResponse().getContentAsString();
             long copyId = objectMapper.readTree(copyBody).get("medicationScheduleId").asLong();
-            org.assertj.core.api.Assertions.assertThat(objectMapper.readTree(copyBody).get("imageVersion").asText())
+            org.assertj.core.api.Assertions.assertThat(objectMapper.readTree(copyBody).get("imageVersion").asString())
                 .isNotEqualTo(srcVersion);
             mockMvc.perform(get("/medication-schedule/{id}/image", copyId).header("Authorization", bearerToken()))
                 .andExpect(status().isOk());

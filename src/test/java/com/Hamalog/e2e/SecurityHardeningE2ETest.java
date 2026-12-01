@@ -70,7 +70,7 @@ class SecurityHardeningE2ETest extends BaseE2ETest {
 
             assertThat(response.getHeader(LoggingConstants.CORRELATION_ID_HEADER)).isEqualTo(id);
             assertThat(response.getHeader(RequestLoggingFilter.REQUEST_ID_HEADER)).isEqualTo("app-req-42");
-            assertThat(objectMapper.readTree(response.getContentAsString()).get("traceId").asText()).isEqualTo(id);
+            assertThat(objectMapper.readTree(response.getContentAsString()).get("traceId").asString()).isEqualTo(id);
         }
 
         @ParameterizedTest
@@ -87,7 +87,7 @@ class SecurityHardeningE2ETest extends BaseE2ETest {
             assertThat(correlationId).isNotEqualTo(unsafe);
             assertThat(UUID.fromString(correlationId)).isNotNull();
             assertThat(UUID.fromString(response.getHeader(RequestLoggingFilter.REQUEST_ID_HEADER))).isNotNull();
-            assertThat(objectMapper.readTree(response.getContentAsString()).get("traceId").asText())
+            assertThat(objectMapper.readTree(response.getContentAsString()).get("traceId").asString())
                     .isEqualTo(correlationId);
         }
     }

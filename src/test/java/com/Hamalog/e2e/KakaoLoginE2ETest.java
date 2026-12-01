@@ -12,7 +12,6 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.service.oauth2.KakaoApiClient;
 import com.Hamalog.service.oauth2.KakaoTokenInfo;
 import com.Hamalog.service.oauth2.KakaoUserInfo;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,6 +21,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 카카오 앱(네이티브 SDK) 로그인 E2E
@@ -73,7 +73,7 @@ class KakaoLoginE2ETest extends BaseE2ETest {
             JsonNode login = objectMapper.readTree(body);
 
             mockMvc.perform(get("/member/profile")
-                            .header("Authorization", "Bearer " + login.get("access_token").asText()))
+                            .header("Authorization", "Bearer " + login.get("access_token").asString()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.memberId").value(login.get("member_id").asLong()))
                     .andExpect(jsonPath("$.accountType").value("KAKAO"))
@@ -98,7 +98,7 @@ class KakaoLoginE2ETest extends BaseE2ETest {
 
             mockMvc.perform(post("/auth/refresh")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"refreshToken\":\"" + second.get("refresh_token").asText() + "\"}"))
+                            .content("{\"refreshToken\":\"" + second.get("refresh_token").asString() + "\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.access_token").isNotEmpty());
         }
@@ -199,7 +199,7 @@ class KakaoLoginE2ETest extends BaseE2ETest {
 
         String accessToken = objectMapper.readTree(kakaoLogin("emoji-token")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .get("access_token").asText();
+                .get("access_token").asString();
 
         mockMvc.perform(get("/member/profile").header("Authorization", "Bearer " + accessToken))
                 .andExpect(jsonPath("$.nickName").value("카카오유저"));

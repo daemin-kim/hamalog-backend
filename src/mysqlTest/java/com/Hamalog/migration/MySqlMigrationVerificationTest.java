@@ -9,8 +9,6 @@ import com.Hamalog.domain.hama.AvatarSlot;
 import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.service.auth.MemberDataPurgeService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -55,6 +53,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 실제 MySQL 8 에서 Flyway 마이그레이션(V1..최신)과 JPA 엔티티 매핑을 검증한다.
@@ -448,7 +448,7 @@ class MySqlMigrationVerificationTest {
                 "{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(loginId, password), null);
         expect2xx(login, "로그인");
         JsonNode loginBody = json.readTree(login.body());
-        String token = loginBody.get("access_token").asText();
+        String token = loginBody.get("access_token").asString();
         long memberId = loginBody.get("member_id").asLong();
         assertThat(loginBody.get("terms_consent_required").asBoolean()).isFalse();
 
@@ -471,7 +471,7 @@ class MySqlMigrationVerificationTest {
         long freeDiaryId = json.readTree(freeDiary.body()).get("moodDiaryId").asLong();
         HttpResponse<String> readBack = send(httpPort, "GET", "/mood-diary/" + freeDiaryId, null, token);
         expect2xx(readBack, "자유 일기 조회");
-        assertThat(json.readTree(readBack.body()).get("freeContent").asText()).isEqualTo(content);
+        assertThat(json.readTree(readBack.body()).get("freeContent").asString()).isEqualTo(content);
         expect2xx(send(httpPort, "GET", "/hama", null, token), "하마씨 화면 (지갑 생성 native query)");
         expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
         expect2xx(send(httpPort, "PUT", "/notification/settings",

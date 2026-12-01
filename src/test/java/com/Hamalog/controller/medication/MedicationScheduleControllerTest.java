@@ -11,7 +11,6 @@ import com.Hamalog.dto.medication.request.MedicationScheduleCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleUpdateRequest;
 import com.Hamalog.service.medication.MedicationScheduleService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
@@ -41,6 +40,7 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @TestPropertySource(locations = "classpath:application-test.properties")
@@ -71,7 +71,6 @@ class MedicationScheduleControllerTest {
                 .setHandlerExceptionResolvers(new SimpleExceptionResolver())
                 .build();
         objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules(); // Register JavaTimeModule for LocalDateTime
         TestPrincipals.signIn(1L);
     }
 

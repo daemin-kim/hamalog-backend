@@ -23,7 +23,6 @@ import com.Hamalog.service.sideEffect.SideEffectCatalogService;
 import com.Hamalog.service.sideEffect.SideEffectMasterDataService;
 import com.Hamalog.service.sideEffect.SideEffectService;
 import com.Hamalog.service.sleep.SleepRecordService;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.LocalDateTime;
@@ -37,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 증상(부작용) 마스터·직접 입력·최근 증상·기록 E2E 테스트 (G12)
@@ -89,7 +89,7 @@ class SideEffectE2ETest extends BaseE2ETest {
     private long systemSideEffectId(String code) throws Exception {
         for (JsonNode group : getJson("/side-effect/catalog").get("groups")) {
             for (JsonNode item : group.get("items")) {
-                if (code.equals(item.get("code").asText())) {
+                if (code.equals(item.get("code").asString())) {
                     return item.get("sideEffectId").asLong();
                 }
             }

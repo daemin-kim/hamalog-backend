@@ -16,8 +16,6 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.service.auth.MemberConsentService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -41,6 +39,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 로컬 개발 시계 ({@code /dev/clock}) — local 프로필 컨텍스트 (dev-up.sh 로 띄우는 서버와 같은 설정, Redis 만 가짜)
@@ -111,7 +111,7 @@ class DevClockLocalProfileTest {
                         .content("{\"loginId\":\"" + loginId + "\",\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(body).get("access_token").asText();
+        return objectMapper.readTree(body).get("access_token").asString();
     }
 
     private ResultActions putClock(String json) throws Exception {
@@ -148,8 +148,8 @@ class DevClockLocalProfileTest {
                     .andExpect(jsonPath("$.logicalDate").value("2026-11-30"))
                     .andExpect(jsonPath("$.fixed").value(false));
 
-            assertThat(getJson("/medication-doses").get("date").asText()).isEqualTo("2026-11-30");
-            assertThat(getJson("/hama").get("today").asText()).isEqualTo("2026-11-30");
+            assertThat(getJson("/medication-doses").get("date").asString()).isEqualTo("2026-11-30");
+            assertThat(getJson("/hama").get("today").asString()).isEqualTo("2026-11-30");
 
             // when: 04:00
             putClock("{\"at\":\"2026-12-01T04:00:00\"}")
@@ -157,8 +157,8 @@ class DevClockLocalProfileTest {
                     .andExpect(jsonPath("$.logicalDate").value("2026-12-01"));
 
             // then
-            assertThat(getJson("/medication-doses").get("date").asText()).isEqualTo("2026-12-01");
-            assertThat(getJson("/hama").get("today").asText()).isEqualTo("2026-12-01");
+            assertThat(getJson("/medication-doses").get("date").asString()).isEqualTo("2026-12-01");
+            assertThat(getJson("/hama").get("today").asString()).isEqualTo("2026-12-01");
         }
 
         @Test
@@ -172,9 +172,9 @@ class DevClockLocalProfileTest {
             Thread.sleep(1100);
 
             JsonNode clockState = getJson("/dev/clock");
-            assertThat(clockState.get("now").asText()).isEqualTo("2026-12-01T03:59:59");
-            assertThat(clockState.get("logicalDate").asText()).isEqualTo("2026-11-30");
-            assertThat(getJson("/medication-doses").get("date").asText()).isEqualTo("2026-11-30");
+            assertThat(clockState.get("now").asString()).isEqualTo("2026-12-01T03:59:59");
+            assertThat(clockState.get("logicalDate").asString()).isEqualTo("2026-11-30");
+            assertThat(getJson("/medication-doses").get("date").asString()).isEqualTo("2026-11-30");
         }
     }
 
@@ -193,7 +193,7 @@ class DevClockLocalProfileTest {
 
             // when & then: 같은 토큰으로 업무 API 가 200, 날짜는 하루 뒤의 논리적 날짜
             LocalDate expected = DosePolicy.logicalDateOf(LocalDateTime.now().plusDays(1));
-            assertThat(getJson("/medication-doses").get("date").asText()).isEqualTo(expected.toString());
+            assertThat(getJson("/medication-doses").get("date").asString()).isEqualTo(expected.toString());
             // 세션 목록(세션 만료 = 실제 시각)에도 그대로 살아 있다
             assertThat(getJson("/auth/sessions").get("totalActiveSessions").asInt()).isEqualTo(1);
         }
@@ -230,7 +230,7 @@ class DevClockLocalProfileTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.offsetSeconds").value(0))
                     .andExpect(jsonPath("$.fixed").value(false));
-            LocalDateTime now = LocalDateTime.parse(getJson("/dev/clock").get("now").asText());
+            LocalDateTime now = LocalDateTime.parse(getJson("/dev/clock").get("now").asString());
             assertThat(Duration.between(now, LocalDateTime.now()).abs()).isLessThan(Duration.ofSeconds(5));
         }
 

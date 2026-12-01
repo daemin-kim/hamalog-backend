@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.domain.hama.MissionDefinition;
 import com.Hamalog.repository.hama.MissionDefinitionRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -27,6 +26,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 하마씨 꾸미기 · 코인 · 미션 E2E (고정 시각 2026-11-29 12:00)
@@ -90,7 +90,7 @@ class HamaE2ETest extends BaseE2ETest {
                 .andReturn().getResponse().getContentAsString();
         Map<String, Long> ids = new HashMap<>();
         for (JsonNode item : objectMapper.readTree(body)) {
-            ids.put(item.get("code").asText(), item.get("itemId").asLong());
+            ids.put(item.get("code").asString(), item.get("itemId").asLong());
         }
         return ids;
     }

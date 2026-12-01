@@ -118,6 +118,17 @@ class RateLimitingFilterTest {
             assertThat(forwarded.get()).isSameAs(request);
         }
 
+        @Test
+        @DisplayName("JSON 값 뒤에 내용이 더 있어도 컨트롤러처럼 loginId 를 읽는다 (Jackson 3 기본값이면 못 읽음)")
+        void trailingContentAfterJson() throws Exception {
+            when(rateLimitingService.consumeAuth("203.0.113.7", "user@example.com")).thenReturn(ALLOWED);
+
+            filter.doFilterInternal(jsonPost("/auth/login",
+                    "{\"loginId\":\"user@example.com\",\"password\":\"Secret1!\"} trailing"), response, chain);
+
+            verify(rateLimitingService).consumeAuth("203.0.113.7", "user@example.com");
+        }
+
         @ParameterizedTest
         @ValueSource(strings = {"not json", "{\"loginId\": 123}", "[]"})
         @DisplayName("loginId 를 읽지 못하면 그런 요청끼리 같은 IP + '-' 버킷 (엄격한 한도를 피하지 못한다)")

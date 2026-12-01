@@ -2,15 +2,13 @@ package com.Hamalog.security;
 
 import com.Hamalog.exception.DetailedCustomException;
 import com.Hamalog.handler.ErrorResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 시큐리티 필터·엔트리포인트에서 나가는 에러를 컨트롤러 에러와 같은 {@link ErrorResponse} 형식으로 쓴다.
@@ -18,9 +16,11 @@ import org.springframework.http.MediaType;
  */
 public final class SecurityErrorResponseWriter {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    /**
+     * Jackson 3 기본 설정: java.time 내장, 날짜는 ISO 문자열. 키 순서는 ErrorResponse 의 @JsonPropertyOrder
+     * (WireFormatE2ETest 가 컨트롤러 에러와 같은 모양인지 확인)
+     */
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private SecurityErrorResponseWriter() {}
 

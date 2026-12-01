@@ -3,7 +3,7 @@
 # - Dependabot 은 기본 브랜치(main)에 있는 이 파일을 읽는다. PR 은 개발 브랜치(revive/local-dev)로 보내서
 #   main 머지 = 배포 흐름을 거치게 한다.
 # - 베이스 이미지는 digest 로 고정돼 있다(Dockerfile). 이 설정이 없으면 JRE 보안 패치가 멈춘다 (배포 리허설 권고).
-# - 큰 버전 전환(Spring Boot 4, MySQL 9 innovation, Redis 8)은 따로 계획해서 올린다 - 여기서는 막는다.
+# - 큰 버전 전환(Spring Boot 5, MySQL 9 innovation, Redis 8)은 따로 계획해서 올린다 - 여기서는 막는다.
 version: 2
 updates:
   - package-ecosystem: gradle
@@ -23,13 +23,12 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "io.spring.dependency-management"
         update-types: [version-update:semver-major]
-      # springdoc 3.x 는 Spring Boot 4 전용
+      # springdoc 메이저(4.x)는 Spring Boot 메이저와 같이 바뀐다 (3.x = Boot 4)
       - dependency-name: "org.springdoc:*"
         update-types: [version-update:semver-major]
-      # Flyway 12+ 는 Boot 3.5 에서 검증하지 않음
+      # Flyway 메이저(13+)는 Boot 4.1 이 관리하는 12.x 에서 검증하지 않음 (flyway-mysql 은 Boot 관리 버전)
       - dependency-name: "org.flywaydb:*"
         update-types: [version-update:semver-major]
-    # build.gradle 의 ext['…version'] 덮어쓰기(Tomcat·Jackson·Netty·Flyway 등)는 Dependabot 이 올려 주지 않는다 - 손으로 관리
 
   - package-ecosystem: docker
     directory: /

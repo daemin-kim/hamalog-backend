@@ -45,8 +45,6 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
-	// 임시: 이름이 바뀐 설정 키를 기동 로그로 알려 준다. 전환이 끝나면 지운다
-	runtimeOnly 'org.springframework.boot:spring-boot-properties-migrator'
 	// RestTemplateBuilder (카카오·Apple API 호출, RestTemplateConfig) - Boot 4 에서 별도 모듈
 	implementation 'org.springframework.boot:spring-boot-starter-restclient'
 	// Micrometer Prometheus registry for metrics scraping

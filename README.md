@@ -4,7 +4,7 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 보안과 성능, 그리고 안정적인 운영을 최우선으로 설계되었으며, 최신 Spring Boot 기술 스택을 활용하여 구축되었습니다.
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](https://openjdk.org/projects/jdk/21/)
-[![Spring Boot 3.5.16](https://img.shields.io/badge/Spring%20Boot-3.5.16-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot 4.1.3](https://img.shields.io/badge/Spring%20Boot-4.1.3-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
 [![MySQL 8.0](https://img.shields.io/badge/MySQL-8.0-blue?logo=mysql)](https://www.mysql.com/)
 [![Redis 7](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-ready-blue?logo=docker)](https://www.docker.com/)
@@ -38,7 +38,7 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 | 구분 | 기술 사양 |
 |------|-----------|
 | **Language** | Java 21 (OpenJDK) |
-| **Framework** | Spring Boot 3.5.16 |
+| **Framework** | Spring Boot 4.1.3 (Spring Framework 7, Jackson 3) |
 | **Persistence** | Spring Data JPA, Hibernate, MySQL 8.4, Flyway |
 | **Cache/Security** | Redis 7, Spring Security, JWT (jjwt) |
 | **Build/DevOps** | Gradle, Docker, Cloudflare Tunnel (Zero Trust) |

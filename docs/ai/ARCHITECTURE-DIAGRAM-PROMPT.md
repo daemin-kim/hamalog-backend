@@ -36,7 +36,7 @@
 [4단계: 애플리케이션 서버 (Docker 컨테이너 형태로 묶음)]
 - 큰 Docker 고래 아이콘이 전체를 감싸는 형태
 - 내부에:
-  - Spring Boot 녹색 잎사귀 로고 (라벨: "Spring Boot 3.5.16")
+  - Spring Boot 녹색 잎사귀 로고 (라벨: "Spring Boot 4.1.3")
   - Java 커피컵 로고 (라벨: "Java 21")
   - 보안 방패 아이콘 (라벨: "JWT + CSRF")
   - 캐시 번개 아이콘 (라벨: "Cache")
@@ -102,7 +102,7 @@ Layer structure (left to right):
 [Layer 4: Application Server (wrapped in Docker container shape)]
 - Large Docker whale icon enclosing the section
 - Inside:
-  - Spring Boot green leaf logo (label: "Spring Boot 3.5.16")
+  - Spring Boot green leaf logo (label: "Spring Boot 4.1.3")
   - Java coffee cup logo (label: "Java 21")
   - Security shield icon (label: "JWT + CSRF")
   - Lightning cache icon (label: "Cache")
@@ -153,7 +153,7 @@ Style reference:
 │   │ App      │     │              │     │         │     │  │🍃      │ │☕       │    │  │
 │   └──────────┘     │ 🛡️DDoS       │     │ Rate    │     │  │Spring  │ │Java 21 │    │  │
 │                    │ 🔒SSL        │     │ Limit   │     │  │Boot    │ │        │    │  │
-│   ┌──────────┐     │ 🤖WAF        │     │ Bot     │     │  │3.5.16  │ └────────┘    │  │
+│   ┌──────────┐     │ 🤖WAF        │     │ Bot     │     │  │4.1.3   │ └────────┘    │  │
 │   │ 🌐       │     │              │     │ Filter  │     │  └────────┘               │  │
 │   │ Web      │────▶│              │     │         │     │  ┌────────┐ ┌────────┐    │  │
 │   │ Client   │     │              │     │         │     │  │🔐      │ │⚡       │    │  │
@@ -201,7 +201,7 @@ Style reference:
 | | 로봇 | WAF | 주황색 |
 | **프록시** | Nginx 로고 | Nginx | 녹색 |
 | **컨테이너** | Docker 고래 | Docker | 파란색 |
-| **애플리케이션** | Spring Boot 잎사귀 | Spring Boot 3.5.16 | 녹색 |
+| **애플리케이션** | Spring Boot 잎사귀 | Spring Boot 4.1.3 | 녹색 |
 | | Java 커피컵 | Java 21 | 빨간색 |
 | | 방패+열쇠 | JWT + CSRF | 금색 |
 | | 번개 | Cache | 노란색 |

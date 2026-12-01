@@ -164,7 +164,7 @@ public record XxxRequest(
 
 - Redis 7, Flyway, Docker
 - Spring Security + JWT (jjwt 0.13.0)
-- Java 21, Spring Boot 3.5.16, Spring Data JPA, MySQL 8.4
+- Java 21, Spring Boot 4.1.3 (Jackson 3 `tools.jackson`), Spring Data JPA, MySQL 8.4
 - Kotlin 2.0.21 (DTO, 확장 함수, 유틸리티 클래스에 사용)
 ## 기술 스택
 
@@ -175,7 +175,7 @@ public record XxxRequest(
 ## 언어 규칙
 
 복약 스케줄 관리, 마음 일기, 부작용 기록 기능을 제공합니다.
-Hamalog는 Spring Boot 3.5.16 기반의 헬스케어 백엔드 시스템입니다.
+Hamalog는 Spring Boot 4.1.3 기반의 헬스케어 백엔드 시스템입니다.
 ## 프로젝트 개요
 
 ## 📚 필독 문서

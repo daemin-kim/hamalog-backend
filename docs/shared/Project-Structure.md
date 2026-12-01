@@ -2,21 +2,22 @@
 
 ## 개요
 
-Hamalog는 **Spring Boot 3.5.16** 기반의 건강 관리 애플리케이션 백엔드 서버입니다. 복약 스케줄 관리, 마음 일기 작성, 부작용 기록 등의 기능을 제공합니다.
+Hamalog는 **Spring Boot 4.1.3** 기반의 건강 관리 애플리케이션 백엔드 서버입니다. 복약 스케줄 관리, 마음 일기 작성, 부작용 기록 등의 기능을 제공합니다.
 
 ### 기술 스택
 
 | 구분 | 기술 | 버전 |
 |------|------|------|
 | **Language** | Java | 21 |
-| **Framework** | Spring Boot (Spring Framework 6.2, Spring Security 6.5, Tomcat 10.1) | 3.5.16 |
-| **Build Tool** | Gradle | Wrapper |
-| **ORM** | Spring Data JPA, Hibernate | 6.6 (Boot 관리) |
+| **Framework** | Spring Boot (Spring Framework 7.0, Spring Security 7.1, Tomcat 11.0) | 4.1.3 |
+| **Build Tool** | Gradle (Wrapper) | 8.14.8 |
+| **ORM** | Spring Data JPA, Hibernate | 7.4 (Boot 관리) |
 | **Database** | MySQL (Production), H2 (Test·로컬) | 8.4 |
-| **Migration** | Flyway (`flyway-mysql`) | 11.20.3 (`build.gradle` 에서 Boot 관리 버전 11.7.2 를 덮어씀, MySQL 8.4 지원) |
+| **Migration** | Flyway (`spring-boot-starter-flyway` + `flyway-mysql`) | 12.4 (Boot 관리, MySQL 8.4 지원) |
 | **Cache** | Redis | 7 |
 | **Security** | Spring Security, JWT (jjwt) | 0.13.0 |
-| **API Documentation** | SpringDoc OpenAPI (문서 형식 OpenAPI 3.0 고정) | 2.10.1 |
+| **JSON** | Jackson 3 (`tools.jackson`, 어노테이션은 `com.fasterxml.jackson.annotation`) - `spring.jackson.use-jackson2-defaults=true` | 3.1 (Boot 관리) |
+| **API Documentation** | SpringDoc OpenAPI (문서 형식 OpenAPI 3.0 고정) | 3.2.0 |
 | **Logging** | Logback (Boot 관리) | 1.5 |
 | **Code Quality** | Spotless, JaCoCo, ArchUnit | 8.12.0, 0.8.16, 1.5.1 |
 | **Container** | Docker, Docker Compose | - |
@@ -509,11 +510,13 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 
 | 구분 | 의존성 | 설명 |
 |------|--------|------|
-| **Core** | `spring-boot-starter-web` | Spring MVC 웹 애플리케이션 |
+| **Core** | `spring-boot-starter-webmvc` | Spring MVC 웹 애플리케이션 (Jackson 3 포함) |
 | | `spring-boot-starter-data-jpa` | JPA/Hibernate |
 | | `spring-boot-starter-validation` | Bean Validation |
+| | `spring-boot-starter-restclient` | RestTemplateBuilder (카카오·Apple API 호출) |
+| | `spring-boot-starter-flyway`, `flyway-mysql` | DB 마이그레이션 (스타터가 없으면 Boot 4 는 Flyway 를 실행하지 않음) |
 | **Security** | `spring-boot-starter-security` | Spring Security |
-| | `spring-boot-starter-oauth2-client` | OAuth2 클라이언트 |
+| | `spring-boot-starter-security-oauth2-client` | OAuth2 클라이언트 (웹 카카오 로그인) |
 | | `jjwt-api`, `jjwt-impl`, `jjwt-jackson` | JWT 토큰 처리 |
 | **Database** | `mysql-connector-j` | MySQL 드라이버 |
 | | `h2` | H2 인메모리 DB (개발용) |

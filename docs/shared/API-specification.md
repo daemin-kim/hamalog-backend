@@ -25,6 +25,7 @@
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (본문 없음) 입니다.
 - 목록 API 의 `page`(0부터)·`size`: `page < 0` 은 `400 INVALID_PAGE_NUMBER`, `size < 1` 은 `400 INVALID_PAGE_SIZE`, `size > 100` 은 100 으로 줄입니다 (`/side-effect/record`·`/mood-diary`·`/auth/login-history`·`/medication-schedule`. 예전에는 증상·일기 목록의 `size=0`·`page=-1` 이 500, 로그인 기록은 조용히 0·10 으로 바꿨다).
 - `Authorization: Bearer` 로 보내는 요청(앱)은 CSRF 검사 대상이 아닙니다. CSRF 토큰(`X-CSRF-TOKEN`)은 쿠키(`auth_token`)로 인증하는 웹 OAuth2 흐름에만 필요하며, **운영(prod)에서는 `/auth/csrf-token`·`/auth/csrf-status` 가 꺼져 있습니다 (404, 2026-11-30)**. 앱은 `EXPO_PUBLIC_CSRF_ENABLED=false`(기본)로 둡니다.
+- **웹 앱(`X-Client: hamalog-app/{버전} (Web)`)의 refresh token 은 HttpOnly 쿠키 `hamalog_refresh` 입니다 (2026-12-05).** 본문 `refresh_token` 은 `null` 이고 JS 로 읽을 수 없습니다. 쿠키로 오는 요청은 CSRF 토큰 대신 `SameSite=Strict` + `X-Client` 헤더 필수(→ CORS preflight) + `Origin` 허용 목록으로 막습니다. 네이티브 앱은 그대로입니다 — 아래 [웹 앱 refresh 쿠키](#web-refresh-cookie).
 
 <a id="security-2026-11-30"></a>
 **보안 점검 반영 (2026-11-30) — 앱이 알아야 할 변경**
@@ -168,15 +169,15 @@
 | --- | --- | --- | --- |
 | 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수, 필수 약관 동의 필수. `204` |
 | 이메일 가입 여부 확인 | `/auth/check-email` | `POST` | 2단계 로그인용, 인증 레이트 리밋 |
-| 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환 |
-| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환 |
-| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환 |
+| 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환. 웹 앱은 refresh token 을 쿠키로 ([웹 앱 refresh 쿠키](#web-refresh-cookie)) |
+| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환. 웹 앱은 refresh 쿠키 |
+| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환. 웹 앱은 refresh 쿠키 |
 | Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
-| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지) |
-| 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401). `204` |
+| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지). 웹 앱은 본문 없이 쿠키로 → 새 쿠키 |
+| 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401). `204`. 웹 앱이면 refresh 쿠키도 지움 |
 | 회원 탈퇴 | `/auth/account` | `DELETE` | `204`. 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기. **유예 중에는 로그인 불가 (403)** |
-| 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답 |
-| refresh token 으로 로그아웃 | `/auth/logout/refresh-token` | `POST` | 인증 불필요, 본문 `{"refreshToken"}`. 그 토큰의 세션 종료 (access token 만료 뒤에도). 항상 `204` |
+| 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답. 웹 앱은 refresh 쿠키 |
+| refresh token 으로 로그아웃 | `/auth/logout/refresh-token` | `POST` | 인증 불필요, 본문 `{"refreshToken"}` (웹 앱은 본문 없이 쿠키로 → 쿠키 지움). 그 토큰의 세션 종료 (access token 만료 뒤에도). 항상 `204` |
 | CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL. **운영(prod)은 꺼짐 (404)** — 쿠키 인증 웹 흐름 전용 |
 | CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | 개발·디버깅용. **운영(prod)은 꺼짐 (404)** |
 | 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
@@ -195,6 +196,50 @@
 > - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
 > - 앱은 모든 요청에 `X-Client: hamalog-app/{버전} ({iOS|Android|Web})` 헤더를 붙인다 (예: `hamalog-app/1.0 (iOS)`). 서버가 로그인한 기기 이름("iPhone · 하마로그 앱")을 만드는 데 쓴다 (CORS 허용 헤더). `Web` 이면 브라우저 · 운영체제("Chrome · Mac")로 만든다.
 
+<a id="web-refresh-cookie"></a>
+**웹 앱 refresh 쿠키 (2026-12-05) — https://hamalog.shop (Expo web) 전용**
+
+웹 앱이 refresh token 을 localStorage 에 두면 XSS 한 번으로 7일짜리 토큰이 새어 나간다. 그래서 웹 앱에는 refresh token 을 **HttpOnly 쿠키**로만 준다 (JS 로 읽을 수 없음). 네이티브 앱(iOS·Android, SecureStore)은 바뀌지 않는다 — 본문 토큰, 쿠키 없음.
+
+- **웹 앱으로 보는 요청**: `X-Client: hamalog-app/{버전} (Web)` (예: `hamalog-app/1.0 (Web)`, 대소문자 무시). `(iOS)`·`(Android)`·헤더 없음은 지금과 같다.
+- **쿠키**: `Set-Cookie: hamalog_refresh=<64자 hex>; Path=/auth; Max-Age=604800; Expires=…; Secure; HttpOnly; SameSite=Strict`
+  - `Domain` 없음 → `api.hamalog.shop` 에만 붙는 호스트 전용 쿠키. `Path=/auth` → `/auth/**` 요청에만 붙는다.
+  - `Max-Age` = refresh token 수명(7일). 갱신할 때마다 새 쿠키로 다시 7일.
+  - hamalog.shop 과 api.hamalog.shop 은 **같은 사이트**라 `SameSite=Strict` 여도 웹 앱의 `fetch` 에는 붙고, 다른 사이트에서 시작한 요청에는 붙지 않는다.
+- **쿠키를 주는 응답** (웹 앱일 때): `POST /auth/login`, `POST /oauth2/kakao/token`, `POST /oauth2/apple/token`, `POST /auth/account/restore`, `POST /auth/refresh`. 본문 형식은 같고 **`refresh_token` 만 `null`** (키는 그대로 — 파서가 깨지지 않게). `access_token`·`expires_in`·`member_id`·`terms_consent_required` 는 그대로.
+- **쿠키를 읽는 요청**: `POST /auth/refresh`, `POST /auth/logout/refresh-token` — 본문에 `refreshToken` 이 **없을 때만** 쿠키를 쓴다 (본문에 있으면 예전처럼 본문 토큰).
+- **쿠키를 지우는 응답** (`Set-Cookie: hamalog_refresh=; Path=/auth; Max-Age=0; …` — 같은 Path·속성): `POST /auth/logout/refresh-token`, `POST /auth/logout`, `DELETE /auth/account`, `DELETE /auth/sessions/{이 기기 sessionId}`, `DELETE /auth/sessions` (`exceptCurrent` 없이·`false`). 다른 기기 세션만 끝내는 호출(`DELETE /auth/sessions/{다른 sessionId}`, `exceptCurrent=true`)은 쿠키를 건드리지 않는다.
+- **갱신이 실패해도 쿠키는 건드리지 않는다** (지우지 않음). 동시에 갱신한 다른 탭이 방금 받은 새 쿠키를 지우지 않기 위해서다. 남은 쿠키는 이미 쓸 수 없는 값이고 다음 로그인이 덮어쓴다.
+
+**웹 앱이 지킬 것 (프론트 계약)**
+
+1. API 서버(`https://api.hamalog.shop`) 호출은 **모두 `credentials: 'include'`** (쿠키를 받는 로그인·복구 응답 포함 — 빠지면 브라우저가 `Set-Cookie` 를 저장하지 않는다).
+2. 모든 요청에 **`X-Client: hamalog-app/{버전} (Web)`** (지금처럼). 쿠키로 갱신·로그아웃할 때는 **필수**다 — 이 헤더 때문에 브라우저가 CORS preflight 를 먼저 보내고, 허용 출처가 아니면 본 요청을 보내지 않는다.
+3. access token 은 **메모리에만** (localStorage·sessionStorage 금지). 다른 API 는 지금처럼 `Authorization: Bearer {access_token}`.
+4. **페이지를 열 때(새로고침 포함) `POST /auth/refresh` 한 번** — 본문 없이(또는 `{}`), `credentials: 'include'`, `X-Client`:
+   - `200` → 로그인 상태. 본문 `access_token` 을 메모리에, `expires_in`(초) 전에 다시 `POST /auth/refresh`. 응답의 새 쿠키는 브라우저가 알아서 저장한다.
+   - `401` (코드 무관) → 로그아웃 상태 → 시작 화면. `REFRESH_TOKEN_MISSING` = 쿠키 없음(첫 방문·로그아웃 뒤·브라우저가 만료된 쿠키를 지움·`credentials` 빠짐), `INVALID_REFRESH_TOKEN` = 모르는 토큰, `REFRESH_TOKEN_EXPIRED` = 만료, `REFRESH_TOKEN_REVOKED` = 폐기(다른 곳에서 로그아웃·세션 종료·탈취 의심·동시 갱신에서 짐).
+   - `403 ACCOUNT_DELETION_SCHEDULED` → 시작 화면 (다시 로그인하면 복구 안내를 받는다).
+   - `403 REFRESH_COOKIE_REJECTED` → 앱 버그(`X-Client` 누락·허용되지 않은 출처). 시작 화면으로 보내고 오류를 기록.
+   - 네트워크 오류·`429`·`5xx`(`503 SERVICE_UNAVAILABLE` 포함) → **로그아웃하지 말고** `Retry-After` 뒤 다시 시도.
+5. **로그아웃**: `POST /auth/logout/refresh-token` — 본문 없이, `credentials: 'include'`, `X-Client`. 항상 `204` + 쿠키 지움 (access token 이 만료됐어도, 쿠키가 이미 없어도). 그 뒤 메모리의 access token 을 버린다.
+6. **탭 여러 개**: 탭 사이 갱신은 `navigator.locks` 로 하나씩. 앞 탭이 끝나면 브라우저 쿠키가 이미 새 값이므로 다음 탭은 그냥 `POST /auth/refresh` 를 다시 부르면 된다. 서버도 막아 준다: 같은 브라우저(IP·User-Agent·`X-Client` 같음)가 **10초 안에 같은 옛 쿠키**로 다시 갱신하면 같은 새 refresh token 을 다시 주고 **`Set-Cookie` 도 다시 심는다** (`200`). 정말 동시에 DB 에서 겹친 쪽은 `401 REFRESH_TOKEN_REVOKED` 일 수 있다 (세션은 살아 있음, 쿠키도 그대로) → 락 안에서 한 번 더 갱신하면 된다.
+7. **예전 웹 앱이 localStorage 에 둔 refresh token 옮기기** (한 번만): 시작할 때 localStorage 에 refresh token 이 있으면 `POST /auth/refresh` 본문 `{"refreshToken": "<그 값>"}` + `X-Client (Web)` + `credentials: 'include'` 로 보낸다 → `200` 이면 서버가 새 토큰을 **쿠키로** 주므로(본문은 `null`) 로그인이 그대로 이어진다. 결과와 관계없이 localStorage 의 토큰은 지운다.
+8. 쿠키 요청 오류 정리: `401 REFRESH_TOKEN_MISSING`(웹 앱인데 본문·쿠키 모두 없음 — 갱신만, 로그아웃은 `204`), `403 REFRESH_COOKIE_REJECTED`(쿠키로 왔는데 `X-Client (Web)` 없음 또는 `Origin` 이 허용 목록 밖). 다른 사이트 `Origin` 은 CORS 단계에서 먼저 `403` (본문 `Invalid CORS request`, JSON 아님).
+
+**CORS (웹 앱)**
+
+- 허용 출처는 **정확한 값만** (`hamalog.cors.allowed-origins` / 운영 `ALLOWED_ORIGINS`, 예: `https://hamalog.shop`). `*`·`https://*.…` 같은 와일드카드는 서버가 버린다 (자격 증명 CORS 라).
+- 허용 출처의 응답: `Access-Control-Allow-Origin: <그 출처>` + `Access-Control-Allow-Credentials: true`. preflight 는 `X-Client`·`Authorization`·`Content-Type` 등을 허용하고 1시간 캐시(`Access-Control-Max-Age: 3600`). 다른 출처의 preflight 는 `403`.
+- 쿠키로 오는 갱신·로그아웃은 서버가 `Origin` 을 한 번 더 확인한다 (있으면 허용 출처여야 함).
+
+**로컬 개발 (웹)**
+
+- 웹 개발 서버 `http://localhost:8081` → API `http://localhost:8080` (`local` 프로필, 허용 출처에 `http://localhost:8081` 포함). 웹 앱의 API 주소도 **`localhost`** 로 (한쪽만 `127.0.0.1` 이면 다른 사이트가 되어 `SameSite=Strict` 쿠키가 붙지 않고 CORS 출처도 어긋난다).
+- `localhost:8081` 과 `localhost:8080` 은 포트만 달라 **같은 사이트**다 → `SameSite=Strict` 쿠키가 붙는다. `credentials: 'include'` 는 운영과 같다.
+- `local` 프로필의 쿠키에는 **`Secure` 가 없다** (`hamalog.security.refresh-cookie.secure=false`). Chrome·Firefox 는 http://localhost 의 `Secure` 쿠키를 받지만(MDN [Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie): "The https: requirements are ignored when the Secure attribute is set by localhost"), **Safari(WebKit)는 받지 않는다** ([WebKit bug 218980](https://bugs.webkit.org/show_bug.cgi?id=218980), 아직 열림). 이 설정은 local·test 프로필에서만 쓸 수 있고 운영(prod)에서 `false` 면 서버가 뜨지 않는다.
+- 브라우저 개발자 도구 Application → Cookies → `http://localhost:8080` 에서 `hamalog_refresh` 가 보이면 정상 (값은 JS 로 읽히지 않는다).
+
 **로그인 세션 (기기별 로그아웃)**
 
 - 로그인할 때마다(이메일·카카오·Apple·웹) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
@@ -202,10 +247,10 @@
   - 같은 refresh token 으로 **동시에 두 번** 갱신해도 새 토큰은 하나만 나온다: 진 쪽은 `401 REFRESH_TOKEN_REVOKED`(세션은 유지, 이긴 쪽이 받은 새 토큰으로 계속)이거나, 이긴 쪽이 끝난 뒤에 처리됐으면 **같은 새 토큰**을 `200` 으로 받는다. 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
   - **10초 재사용 유예** (2026-11-30, 예전 30초): 갱신한 지 10초 안에 같은 옛 refresh token 이 **같은 클라이언트**(IP — IPv6 는 /64 — · User-Agent · `X-Client`)에서 다시 오면 그때 준 새 refresh token 을 그대로 다시 준다 (응답을 못 받고 재시도한 앱이 로그아웃되지 않게). **다른 클라이언트**에서 오면 탈취로 보고 그 세션을 끝낸다. 서버를 다시 띄운 직후 등 기록이 없으면 `401 REFRESH_TOKEN_REVOKED`(세션 유지).
   - 폐기된 지 10초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
-  - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션). 어느 것이든 앱은 시작 화면으로 간다.
+  - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션) · 웹 앱만 `401 REFRESH_TOKEN_MISSING`(쿠키 없음)·`403 REFRESH_COOKIE_REJECTED`. 어느 것이든 앱은 시작 화면으로 간다.
   - 탈퇴 유예 중인 회원의 refresh 는 `403 ACCOUNT_DELETION_SCHEDULED`(`details.deletionDueAt` 만, 복구 토큰 없음) 이고 그 세션은 끝난다. 앱은 시작 화면 → 로그인하면 복구 안내를 받는다.
   - 서버는 refresh token 원문을 저장하지 않는다 (SHA-256 해시만). 앱이 받은 값만 유효하다.
-- **refresh token 으로 로그아웃** (`POST /auth/logout/refresh-token`, 인증 헤더 불필요): `{"refreshToken": "…"}` 의 세션을 끝낸다. access token 이 만료돼 `POST /auth/logout` 이 401 이 되는 경우에도 서버 세션이 끝나므로 **앱 로그아웃은 이 API 를 권장**한다. 로테이션으로 이미 폐기된 같은 세션의 옛 토큰이어도 그 세션을 끝낸다. 없는·이미 끝난 토큰도 `204` (토큰이 유효한지 알려 주지 않음), `refreshToken` 누락은 `400`. 인증 레이트 리밋(IP 당) 대상.
+- **refresh token 으로 로그아웃** (`POST /auth/logout/refresh-token`, 인증 헤더 불필요): `{"refreshToken": "…"}` 의 세션을 끝낸다 (웹 앱은 본문 없이 쿠키로, 응답이 쿠키를 지운다). access token 이 만료돼 `POST /auth/logout` 이 401 이 되는 경우에도 서버 세션이 끝나므로 **앱 로그아웃은 이 API 를 권장**한다. 로테이션으로 이미 폐기된 같은 세션의 옛 토큰이어도 그 세션을 끝낸다. 없는·이미 끝난 토큰도 `204` (토큰이 유효한지 알려 주지 않음), `refreshToken` 누락은 `400`. 인증 레이트 리밋(IP 당) 대상.
 - 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제, 비밀번호 변경 잠금) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
 - 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
 - **비밀번호를 바꾸면**(`PUT /member/password`) 이 기기만 남기고 다른 기기의 세션은 모두 끝난다 (그 기기들은 다음 요청부터 401).
@@ -278,6 +323,7 @@
 ```
 
 - `terms_consent_required: true` = 약관 동의 기록이 없거나(카카오·Apple 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
+- 웹 앱(`X-Client: hamalog-app/… (Web)`)은 `"refresh_token": null` 이고 refresh token 은 `Set-Cookie: hamalog_refresh` 로 온다 ([웹 앱 refresh 쿠키](#web-refresh-cookie)). `/auth/account/restore`·`/auth/refresh` 응답도 같다.
 
 **로그인 오류 (이메일·카카오·Apple 공통)**
 
@@ -2299,6 +2345,8 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `INVALID_REFRESH_TOKEN` | 유효하지 않은 Refresh Token입니다. (없는 토큰) | 401 |
 | `REFRESH_TOKEN_EXPIRED` | Refresh Token이 만료되었습니다. | 401 |
 | `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션·10초 유예 안 다른 클라이언트의 재사용) | 401 |
+| `REFRESH_TOKEN_MISSING` | 로그인 정보가 없습니다. 다시 로그인해 주세요. (웹 앱 `POST /auth/refresh` 에 `hamalog_refresh` 쿠키도 본문 토큰도 없음 — 첫 방문·로그아웃 뒤·`credentials: 'include'` 누락) | 401 |
+| `REFRESH_COOKIE_REJECTED` | 허용되지 않은 요청입니다. (`hamalog_refresh` 쿠키로 온 갱신·로그아웃에 `X-Client: hamalog-app/… (Web)` 이 없거나 `Origin` 이 허용 출처가 아님) | 403 |
 | `SESSION_NOT_FOUND` | 로그인 세션을 찾을 수 없습니다. (없는 세션·다른 회원의 세션) | 404 |
 | `ACCOUNT_DELETION_SCHEDULED` | 탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요. (`details.deletionDueAt`, 로그인 응답에만 `details.restoreToken`·`restoreTokenExpiresIn`) | 403 |
 | `RESTORE_TOKEN_INVALID` | 탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요. (만료·재사용·위조된 복구 토큰) | 401 |

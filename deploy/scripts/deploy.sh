@@ -48,7 +48,7 @@ app_health() {
 
 # 컨테이너 헬스체크 healthy + nginx 를 거친 내부 요청이 UP 이면 성공. HEALTH_TIMEOUT_SECONDS 는 실제 경과 시간으로 잰다
 wait_until_healthy() {
-  local status restarts down=0 deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  local status restarts health down=0 deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   while (( SECONDS < deadline )); do
     read -r status restarts <<<"$(app_health)"
     # 암호화 키 불일치(종료 코드 78)는 다시 떠도 똑같이 멈추므로 첫 종료에서 바로 실패로 본다
@@ -70,7 +70,9 @@ wait_until_healthy() {
       # 앱 컨테이너 IP 가 바뀌었을 수 있으니 nginx 설정(동기화된 파일 포함)을 다시 읽힌다
       docker compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true
       sleep 2
-      if docker compose exec -T nginx wget -q -O - http://127.0.0.1/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
+      # nginx 의 default_server(Host 127.0.0.1)가 app 으로 넘긴다 (deploy/nginx/default.conf). 응답은 변수로 받아 본다 (grep -q 파이프는 pipefail 에서 SIGPIPE)
+      health="$(docker compose exec -T nginx wget -q -O - http://127.0.0.1/actuator/health 2>/dev/null || true)"
+      if [[ "$health" == *'"status":"UP"'* ]]; then
         return 0
       fi
     elif [[ "$status" == "unhealthy" ]]; then
@@ -86,7 +88,7 @@ wait_until_healthy() {
 PREV_TAG="$(current_tag)"
 log "배포: ${PREV_TAG:-없음} → ${NEW_TAG}"
 
-# shellcheck disable=SC2317  # trap 으로 부른다
+# shellcheck disable=SC2317,SC2329  # trap 으로 부른다
 cleanup() {
   stop_app_exit_watch
   if [[ -n "${GHCR_TOKEN:-}" ]]; then

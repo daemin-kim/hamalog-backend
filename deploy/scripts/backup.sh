@@ -8,7 +8,7 @@
 #   - 덤프 첫 줄에 그때 쓰던 HAMALOG_ENCRYPTION_KEY 의 지문(SHA-256 앞 16자, 키 자체는 아님)을 적는다.
 #     restore.sh 가 지금 .env 의 키와 비교해, 다른 키로 복원하는 사고(개인정보를 영영 못 읽음)를 막는다.
 #   - 덤프는 끝까지 받았는지(-- Dump completed), 이미지 묶음은 tar 로 읽히는지 확인한 뒤에만 이름을 붙인다.
-# 같은 디스크에 있으므로 디스크 자체 장애에는 Lightsail 자동 스냅샷을 함께 켜고, 가끔 서버 밖으로 복사한다 (DEPLOY.md 10장).
+# 같은 디스크에 있으므로 디스크 자체 장애에는 EC2 스냅샷(수명 주기 관리자, Lightsail 이면 자동 스냅샷)을 함께 켜고, 가끔 서버 밖으로 복사한다 (DEPLOY.md 10장).
 # 복원: scripts/restore.sh
 set -euo pipefail
 

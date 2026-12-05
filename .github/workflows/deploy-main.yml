@@ -1,7 +1,7 @@
 # main 에 push 하면: 테스트 → jar → Docker 이미지(GHCR, amd64·arm64) → 운영 서버에 SSH 배포 → 헬스체크, 실패 시 자동 롤백
 # 수동 실행(Run workflow): image_tag 를 비우면 현재 커밋을 빌드해 배포, 이전 커밋 SHA 를 넣으면 그 이미지로 롤백
 # 이미지는 amd64·arm64 두 아키텍처를 한 태그(멀티 아키텍처 매니페스트)로 올리므로, 서버가 Lightsail(amd64)이든
-# AWS t4g(Graviton)·OCI Ampere A1 같은 arm64 든 자기 아키텍처 이미지를 받는다 (서버 후보: docs/deploy/DEPLOY.md 0장).
+# AWS t4g(Graviton)·OCI Ampere A1 같은 arm64 든 자기 아키텍처 이미지를 받는다 (운영 서버는 EC2 t4g.small(arm64), 다른 선택지: docs/deploy/DEPLOY.md 0장).
 #
 # 필요한 저장소 Secrets (Settings → Secrets and variables → Actions):
 #   DEPLOY_HOST            서버 공인 IP (Lightsail 고정 IP, EC2 탄력적 IP 등)

@@ -1,11 +1,13 @@
-# Hamalog 운영 스택 - AWS Lightsail(서울, 2 GB) 한 대
+# Hamalog 운영 스택 - AWS EC2 t4g.small(서울, arm64, 2 GiB) 한 대에 API 와 웹을 같이
 #
 # 서버의 /opt/hamalog 가 저장소 deploy/ 폴더와 같은 구조다 (배포 때마다 CI 가 동기화, .env 는 서버에만 있음).
+# /opt/hamalog/web 은 웹 릴리스 폴더 (앱 저장소 CI 가 scripts/deploy-web.sh 로 채운다, 저장소에는 없음).
 #   cd /opt/hamalog && docker compose ps
 # 자세한 절차: docs/deploy/DEPLOY.md
 #
-# 경로: Cloudflare → Tunnel → cloudflared → nginx:80 → app:8080 → mysql / redis
-# 외부에 공개하는 포트는 없다 (ports: 없음). SSH 만 Lightsail 방화벽에서 연다.
+# 경로: Cloudflare → Tunnel → cloudflared → nginx:80 ─ api.hamalog.shop → app:8080 → mysql / redis
+#                                                    └ hamalog.shop     → /opt/hamalog/web/current (정적 파일)
+# 외부에 공개하는 포트는 없다 (ports: 없음). SSH 만 보안 그룹(EC2)·방화벽에서 연다.
 #
 # 메모리 상한 합계 ≈ 1.85 GB (실사용은 훨씬 적음, 넘치면 2 GB 스왑):
 #   app 900M (힙 60% ≈ 540M) · mysql 640M (버퍼 풀 256M) · redis 160M (maxmemory 128mb)
@@ -41,6 +43,9 @@ services:
       # 파일 하나가 아니라 폴더를 마운트한다. 파일 마운트는 편집기·배포가 파일을 새로 만들면(inode 교체)
       # 컨테이너가 예전 파일을 계속 보거나 파일을 잃어서 reload 가 새 설정을 못 읽는다
       - ./nginx:/etc/nginx/conf.d:ro
+      # 웹 릴리스 폴더 통째로 (current 링크가 아니라 그 부모를 마운트해야 링크를 바꾼 것이 컨테이너에 바로 보인다).
+      # 폴더가 없으면 Docker 가 root 소유로 만들어 deploy-web.sh 가 못 쓰므로 server-bootstrap.sh 가 먼저 만든다
+      - ./web:/srv/hamalog/web:ro
     environment:
       TZ: Asia/Seoul
     depends_on:
@@ -98,8 +103,8 @@ services:
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-https://api.hamalog.shop/login/oauth2/code/kakao}
       # 약관 버전 - 앱의 약관 상수와 같이 올린다
       TERMS_VERSION: ${TERMS_VERSION:?TERMS_VERSION 을 .env 에 넣으세요}
-      # CORS (웹 Origin 만, 네이티브 앱은 무관)
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://api.hamalog.shop}
+      # CORS (웹 Origin 만, 네이티브 앱은 무관). 웹 앱 https://hamalog.shop 이 API 를 부른다
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://hamalog.shop,https://api.hamalog.shop}
       FRONTEND_URL: ${FRONTEND_URL:-https://api.hamalog.shop}
       # 요청 제한 (IP 당)
       RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-5}

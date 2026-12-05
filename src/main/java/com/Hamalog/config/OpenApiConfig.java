@@ -34,7 +34,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Hamalog API")
                         .description(
-                                "복약 관리 시스템 API 문서입니다. JWT 토큰 기반 인증과 OAuth2(카카오) 로그인을 지원하며, 복약 스케줄링, 복약 기록, 부작용 추적 기능을 제공합니다.")
+                                "복약 관리 시스템 API 문서입니다. JWT 토큰 기반 인증과 Google 로그인(OAuth2 ID 토큰)을 지원하며, 복약 스케줄링, 복약 기록, 부작용 추적 기능을 제공합니다.")
                         .version("v1.0.0")
                         .contact(new Contact()
                                 .name("Hamalog Development Team")

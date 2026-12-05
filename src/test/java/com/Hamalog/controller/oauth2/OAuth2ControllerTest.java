@@ -1,9 +1,7 @@
 package com.Hamalog.controller.oauth2;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.Hamalog.dto.auth.request.AppleTokenLoginRequest;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
@@ -22,10 +19,7 @@ import com.Hamalog.logging.StructuredLogger;
 import com.Hamalog.security.RefreshTokenCookies;
 import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.validation.InputValidationUtil;
-import com.Hamalog.service.auth.AppleNotificationService;
-import com.Hamalog.service.auth.AppleOAuth2AuthService;
 import com.Hamalog.service.auth.GoogleOAuth2AuthService;
-import com.Hamalog.service.auth.KakaoOAuth2AuthService;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,15 +38,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("OAuth2Controller 테스트")
 class OAuth2ControllerTest {
-
-    @Mock
-    private KakaoOAuth2AuthService kakaoOAuth2AuthService;
-
-    @Mock
-    private AppleOAuth2AuthService appleOAuth2AuthService;
-
-    @Mock
-    private AppleNotificationService appleNotificationService;
 
     @Mock
     private GoogleOAuth2AuthService googleOAuth2AuthService;
@@ -86,151 +71,6 @@ class OAuth2ControllerTest {
                 .setControllerAdvice(new GlobalExceptionHandler(
                         structuredLogger, handlerUtils, trustedProxyService, inputValidationUtil, null))
                 .build();
-    }
-
-    @Nested
-    @DisplayName("POST /oauth2/kakao/token")
-    class KakaoTokenLogin {
-
-        @Test
-        @DisplayName("성공: /auth/login 과 같은 형식의 토큰 응답")
-        void success() throws Exception {
-            given(kakaoOAuth2AuthService.loginWithKakaoAccessToken("kakao-token"))
-                    .willReturn(new LoginResponse("access", "refresh", 1800L, 7L));
-
-            mockMvc.perform(post("/oauth2/kakao/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"kakaoAccessToken\":\"kakao-token\"}"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.access_token").value("access"))
-                    .andExpect(jsonPath("$.refresh_token").value("refresh"))
-                    .andExpect(jsonPath("$.expires_in").value(1800))
-                    .andExpect(jsonPath("$.token_type").value("Bearer"))
-                    .andExpect(jsonPath("$.member_id").value(7));
-        }
-
-        @Test
-        @DisplayName("웹 앱(X-Client (Web)): refresh token 은 HttpOnly 쿠키로, 본문 refresh_token 은 null")
-        void webClient_setsRefreshCookie() throws Exception {
-            given(kakaoOAuth2AuthService.loginWithKakaoAccessToken("kakao-token"))
-                    .willReturn(new LoginResponse("access", "refresh", 1800L, 7L));
-
-            mockMvc.perform(post("/oauth2/kakao/token")
-                            .header("X-Client", "hamalog-app/1.0 (Web)")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"kakaoAccessToken\":\"kakao-token\"}"))
-                    .andExpect(status().isOk())
-                    .andExpect(cookie().value("hamalog_refresh", "refresh"))
-                    .andExpect(cookie().httpOnly("hamalog_refresh", true))
-                    .andExpect(jsonPath("$.access_token").value("access"))
-                    .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()));
-        }
-
-        @Test
-        @DisplayName("실패: 토큰이 비어 있으면 400 이고 서비스는 호출하지 않는다")
-        void blankToken_returns400() throws Exception {
-            mockMvc.perform(post("/oauth2/kakao/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"kakaoAccessToken\":\" \"}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.violations.kakaoAccessToken").exists());
-
-            verify(kakaoOAuth2AuthService, never()).loginWithKakaoAccessToken(anyString());
-        }
-
-        @Test
-        @DisplayName("실패: 카카오가 토큰을 거부하면 401 KAKAO_TOKEN_INVALID")
-        void invalidKakaoToken_returns401() throws Exception {
-            given(kakaoOAuth2AuthService.loginWithKakaoAccessToken("expired"))
-                    .willThrow(new CustomException(ErrorCode.KAKAO_TOKEN_INVALID));
-
-            mockMvc.perform(post("/oauth2/kakao/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"kakaoAccessToken\":\"expired\"}"))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value("KAKAO_TOKEN_INVALID"));
-        }
-
-        @Test
-        @DisplayName("실패: 카카오 서버 오류는 502, 앱 ID 미설정은 503")
-        void upstreamAndConfigErrors() throws Exception {
-            given(kakaoOAuth2AuthService.loginWithKakaoAccessToken("a"))
-                    .willThrow(new CustomException(ErrorCode.KAKAO_API_ERROR));
-            given(kakaoOAuth2AuthService.loginWithKakaoAccessToken("b"))
-                    .willThrow(new CustomException(ErrorCode.KAKAO_LOGIN_NOT_CONFIGURED));
-
-            mockMvc.perform(post("/oauth2/kakao/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"kakaoAccessToken\":\"a\"}"))
-                    .andExpect(status().isBadGateway());
-            mockMvc.perform(post("/oauth2/kakao/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"kakaoAccessToken\":\"b\"}"))
-                    .andExpect(status().isServiceUnavailable());
-        }
-    }
-
-    @Nested
-    @DisplayName("POST /oauth2/apple/token")
-    class AppleTokenLogin {
-
-        @Test
-        @DisplayName("성공: identityToken·fullName·nonce 를 받아 로그인 응답(약관 플래그 포함)을 준다")
-        void success() throws Exception {
-            given(appleOAuth2AuthService.login(any(AppleTokenLoginRequest.class)))
-                    .willReturn(new LoginResponse("access", "refresh", 1800L, 3L, true));
-
-            mockMvc.perform(post("/oauth2/apple/token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("""
-                                    {"identityToken":"eyJ...","authorizationCode":"c1",
-                                     "fullName":{"givenName":"하마","familyName":"김"},"nonce":"n"}
-                                    """))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.access_token").value("access"))
-                    .andExpect(jsonPath("$.member_id").value(3))
-                    .andExpect(jsonPath("$.terms_consent_required").value(true));
-
-            verify(appleOAuth2AuthService).login(new AppleTokenLoginRequest("eyJ...", "c1",
-                    new AppleTokenLoginRequest.FullName("하마", "김"), "n"));
-        }
-
-        @Test
-        @DisplayName("실패: identityToken·nonce 가 없으면 400, 검증 실패는 401")
-        void errors() throws Exception {
-            mockMvc.perform(post("/oauth2/apple/token").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.violations.identityToken").exists())
-                    .andExpect(jsonPath("$.violations.nonce").exists());
-
-            given(appleOAuth2AuthService.login(any(AppleTokenLoginRequest.class)))
-                    .willThrow(new CustomException(ErrorCode.APPLE_TOKEN_INVALID));
-            mockMvc.perform(post("/oauth2/apple/token").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"identityToken\":\"forged\",\"nonce\":\"n\"}"))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value("APPLE_TOKEN_INVALID"));
-        }
-    }
-
-    @Nested
-    @DisplayName("POST /oauth2/apple/notifications")
-    class AppleNotifications {
-
-        @Test
-        @DisplayName("처리되면 200, 검증 실패는 400")
-        void handle() throws Exception {
-            mockMvc.perform(post("/oauth2/apple/notifications").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"payload\":\"signed\"}"))
-                    .andExpect(status().isOk());
-            verify(appleNotificationService).handle("signed");
-
-            doThrow(new CustomException(ErrorCode.APPLE_NOTIFICATION_INVALID))
-                    .when(appleNotificationService).handle("forged");
-            mockMvc.perform(post("/oauth2/apple/notifications").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"payload\":\"forged\"}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("APPLE_NOTIFICATION_INVALID"));
-        }
     }
 
     @Nested
@@ -306,8 +146,12 @@ class OAuth2ControllerTest {
     }
 
     @Test
-    @DisplayName("예전 RN 리다이렉트 경로(GET /oauth2/auth/kakao/callback)는 더 이상 없다")
-    void legacyRnRedirectRemoved() throws Exception {
+    @DisplayName("제거한 카카오·Apple 경로(토큰 로그인·Apple 알림·예전 RN 리다이렉트)는 이 컨트롤러에 없다 (404)")
+    void removedKakaoAndAppleRoutes() throws Exception {
+        for (String path : new String[] {"/oauth2/kakao/token", "/oauth2/apple/token", "/oauth2/apple/notifications"}) {
+            mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isNotFound());
+        }
         mockMvc.perform(get("/oauth2/auth/kakao/callback").param("code", "c").param("state", "s"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/oauth2/auth/kakao"))

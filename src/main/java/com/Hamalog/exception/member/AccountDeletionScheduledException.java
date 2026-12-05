@@ -14,7 +14,7 @@ import java.util.Map;
  * <p>details:
  * <ul>
  *   <li>{@code deletionDueAt} — 최종 삭제 예정 시각 ({@code yyyy-MM-dd'T'HH:mm:ss})</li>
- *   <li>{@code restoreToken}, {@code restoreTokenExpiresIn}(초) — 본인 확인을 마친 로그인(이메일·카카오·Apple)에만 준다.
+ *   <li>{@code restoreToken}, {@code restoreTokenExpiresIn}(초) — 본인 확인을 마친 로그인(이메일·Google)에만 준다.
  *       {@code POST /auth/account/restore} 로 탈퇴를 취소하고 로그인한다. refresh·기존 access token 요청에는 주지 않는다.</li>
  * </ul>
  */

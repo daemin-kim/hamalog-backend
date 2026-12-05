@@ -39,7 +39,7 @@ class EncryptedValueSampleRepositoryTest {
             }
         }
 
-        assertThat(fromEntities).as("회원 3 + 마음일기 5 + 증상 메모 1").hasSize(9);
+        assertThat(fromEntities).as("회원 2 (휴대폰·생년월일) + 마음일기 5 + 증상 메모 1").hasSize(8);
         assertThat(EncryptedValueSampleRepository.ENCRYPTED_COLUMNS).containsExactlyInAnyOrderElementsOf(fromEntities);
     }
 

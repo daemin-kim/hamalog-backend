@@ -88,7 +88,7 @@ public class RefreshTokenCookies {
     }
 
     /**
-     * 로그인 응답 ({@code /auth/login}·{@code /oauth2/kakao/token}·{@code /oauth2/apple/token}·{@code /auth/account/restore}).
+     * 로그인 응답 ({@code /auth/login}·{@code /oauth2/google/token}·{@code /auth/account/restore}).
      * 웹이면 refresh token 을 쿠키로 옮기고 본문은 null.
      */
     public ResponseEntity<LoginResponse> loginResponse(HttpServletRequest request, LoginResponse body) {

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>회원은 Google {@code sub} 로만 식별한다 (내부 loginId {@code google_<sub>@oauth2.internal}).
  * <b>이메일로 기존 계정을 찾거나 잇지 않는다</b>: Google 이메일이 이메일 가입 회원의 loginId 와 같아도 그 계정에 로그인되지 않고
- * 별도의 GOOGLE 회원이 생긴다 (카카오·Apple 때와 같은 규칙 — 이메일만으로 남의 계정에 들어가거나, 미리 만든 계정을 떠안지 않게).
+ * 별도의 GOOGLE 회원이 생긴다 (예전 카카오·Apple 과 같은 규칙 — 이메일만으로 남의 계정에 들어가거나, 미리 만든 계정을 떠안지 않게).
  * 이름·이메일은 비어 있을 때만 채운다 (사용자가 앱에서 고친 이름을 다음 로그인이 덮지 않게). 휴대폰·생년월일은 받지 않는다.
  * 기존 계정을 이어받는 규칙과 첫 로그인 동시 요청 처리는 {@link SocialMemberResolver} 가 맡는다.
  *

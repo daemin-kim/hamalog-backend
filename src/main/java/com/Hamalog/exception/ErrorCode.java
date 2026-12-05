@@ -84,14 +84,7 @@ public enum ErrorCode {
     /** refresh 쿠키로 온 요청인데 웹 앱 X-Client 헤더가 없거나 Origin 이 허용 목록 밖 (교차 사이트 요청 차단, RefreshTokenCookies) */
     REFRESH_COOKIE_REJECTED(HttpStatus.FORBIDDEN, "REFRESH_COOKIE_REJECTED", "허용되지 않은 요청입니다."),
 
-    // ===== 계정·약관 동의·카카오 앱 로그인 (2026-11 추가) =====
-    KAKAO_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "KAKAO_TOKEN_INVALID", "카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
-    KAKAO_API_ERROR(HttpStatus.BAD_GATEWAY, "KAKAO_API_ERROR", "카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
-    KAKAO_LOGIN_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "KAKAO_LOGIN_NOT_CONFIGURED", "카카오 로그인 설정이 완료되지 않았습니다."),
-    APPLE_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "APPLE_TOKEN_INVALID", "Apple 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
-    APPLE_API_ERROR(HttpStatus.BAD_GATEWAY, "APPLE_API_ERROR", "Apple 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
-    APPLE_LOGIN_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "APPLE_LOGIN_NOT_CONFIGURED", "Apple 로그인 설정이 완료되지 않았습니다."),
-    APPLE_NOTIFICATION_INVALID(HttpStatus.BAD_REQUEST, "APPLE_NOTIFICATION_INVALID", "Apple 알림을 검증하지 못했습니다."),
+    // ===== 계정·약관 동의·소셜(Google) 로그인 (2026-11 추가, 2026-12 카카오·Apple → Google) =====
     GOOGLE_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "GOOGLE_TOKEN_INVALID", "Google 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
     GOOGLE_API_ERROR(HttpStatus.BAD_GATEWAY, "GOOGLE_API_ERROR", "Google 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     GOOGLE_LOGIN_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_LOGIN_NOT_CONFIGURED", "Google 로그인 설정이 완료되지 않았습니다."),
@@ -99,7 +92,7 @@ public enum ErrorCode {
     TERMS_VERSION_MISMATCH(HttpStatus.BAD_REQUEST, "TERMS_VERSION_MISMATCH", "약관이 개정되었습니다. 최신 약관을 확인해 주세요."),
     TERMS_NOT_AGREED(HttpStatus.CONFLICT, "TERMS_NOT_AGREED", "필수 약관에 동의한 뒤 변경할 수 있습니다."),
     NO_CONSENT_UPDATE_DATA(HttpStatus.BAD_REQUEST, "NO_CONSENT_UPDATE_DATA", "변경할 동의 항목이 없습니다."),
-    // ===== (계정·약관 동의·카카오 앱 로그인 끝) =====
+    // ===== (계정·약관 동의·소셜 로그인 끝) =====
 
     // ===== 로그인 세션 · 복약 그룹 · 약관 미동의 쓰기 차단 (gaps G-I·G3) =====
     SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "로그인 세션을 찾을 수 없습니다."),

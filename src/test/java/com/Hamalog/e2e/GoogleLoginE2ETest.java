@@ -283,6 +283,50 @@ class GoogleLoginE2ETest extends BaseE2ETest {
     }
 
     @Nested
+    @DisplayName("제거한 카카오·Apple 로그인 (2026-12)")
+    class RemovedKakaoAndApple {
+
+        @Test
+        @DisplayName("토큰 로그인·Apple 서버 알림·웹 카카오 시작 경로는 404 RESOURCE_NOT_FOUND (인증 없이 불러도 401 이 아니다)")
+        void removedEndpointsAreNotFound() throws Exception {
+            for (String path : new String[] {"/oauth2/kakao/token", "/oauth2/apple/token", "/oauth2/apple/notifications"}) {
+                mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"kakaoAccessToken\":\"x\"}"))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+            }
+            // 예전 Spring Security oauth2Login 이 카카오 로그인 화면으로 302 하던 경로
+            mockMvc.perform(get("/oauth2/authorization/kakao"))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("웹 카카오 콜백(/login/oauth2/code/kakao)은 더 이상 처리하지 않는다 - 공개 경로가 아니라 401, auth_token 쿠키 없음")
+        void webKakaoCallbackIsGone() throws Exception {
+            mockMvc.perform(get("/login/oauth2/code/kakao").param("code", "c").param("state", "s"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(cookie().doesNotExist("auth_token"));
+        }
+
+        @Test
+        @DisplayName("남아 있는 KAKAO·APPLE 회원 행은 읽히지만 비밀번호 로그인은 안 된다 (표식 {oauth2} 는 어떤 비밀번호와도 맞지 않는다)")
+        void legacySocialMembersCannotLogIn() throws Exception {
+            for (AccountType legacy : new AccountType[] {AccountType.KAKAO, AccountType.APPLE}) {
+                String loginId = legacy.name().toLowerCase() + "_" + GoogleTestTokens.newSub() + "@oauth2.internal";
+                memberRepository.save(com.Hamalog.domain.member.Member.builder()
+                        .loginId(loginId).password("{oauth2}").accountType(legacy).nickName("예전회원")
+                        .createdAt(java.time.LocalDateTime.now()).build());
+
+                assertThat(memberRepository.findByLoginId(loginId)).get()
+                        .extracting(com.Hamalog.domain.member.Member::getAccountType).isEqualTo(legacy);
+                mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"loginId\":\"" + loginId + "\",\"password\":\"{oauth2}\"}"))
+                        .andExpect(status().is4xxClientError())
+                        .andExpect(jsonPath("$.access_token").doesNotExist());
+            }
+        }
+    }
+
+    @Nested
     @DisplayName("거부")
     class Rejections {
 

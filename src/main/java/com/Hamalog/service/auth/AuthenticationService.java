@@ -34,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 인증 관련 서비스
  * 로그인, 로그아웃, 토큰 갱신 등의 책임을 담당합니다.
  *
- * <p>모든 로그인 경로(이메일·카카오 앱·Apple·웹 OAuth2)는 로그인 세션(sid)을 만들고,
+ * <p>모든 로그인 경로(이메일·Google)는 로그인 세션(sid)을 만들고,
  * access token 의 sid 클레임과 refresh token 을 그 세션에 묶는다 ({@link LoginSessionService}).
  *
  * <p>클래스 기본 트랜잭션(readOnly)을 두지 않는다 — 이메일 로그인({@link #authenticateAndGenerateToken})은 트랜잭션 범위
@@ -127,7 +127,7 @@ public class AuthenticationService {
 
     /**
      * 인증을 마친 회원에게 새 로그인 세션을 만들고 AccessToken·RefreshToken 을 발급합니다.
-     * 이메일 로그인·카카오 앱 로그인·Apple로 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
+     * 이메일 로그인·Google 로그인이 같은 응답 형식을 쓰도록 여기서만 만듭니다.
      *
      * @param member 인증된 회원
      * @return 로그인 응답 (AccessToken, RefreshToken, 만료 시간, 회원 ID, 약관 동의 필요 여부)
@@ -139,7 +139,7 @@ public class AuthenticationService {
 
     private LoginResponse issueLoginTokens(Member member, String subject) {
         if (member.isDeletionScheduled()) {
-            // 카카오·Apple 은 토큰 검증으로 본인 확인을 마친 뒤 여기 온다 (이메일은 위에서 먼저 걸린다)
+            // Google 은 ID 토큰 검증으로 본인 확인을 마친 뒤 여기 온다 (이메일은 위에서 먼저 걸린다)
             throw deletionScheduled(member);
         }
         IssuedSession session = loginSessionService.startSession(member, securityContextUtils.currentLoginClient(), true);

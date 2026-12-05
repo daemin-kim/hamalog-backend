@@ -37,7 +37,10 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(CsrfValidationFilter.class);
 
     private static final String CSRF_TOKEN_HEADER = "X-CSRF-TOKEN";
-    /** OAuth2 로그인 성공 시 웹 클라이언트에 내려주는 쿠키 (OAuth2AuthenticationSuccessHandler) */
+    /**
+     * 쿠키 자격 증명 이름. 이 쿠키를 주던 웹 카카오 로그인(OAuth2AuthenticationSuccessHandler)은 2026-12 에 없앴고 지금은 발급하는 곳이
+     * 없다 (인증도 이 쿠키로 하지 않는다 - Bearer 만). 남은 쿠키가 실려 오면 지금처럼 CSRF 토큰을 요구한다.
+     */
     static final String AUTH_COOKIE_NAME = "auth_token";
 
     // CSRF 검증을 건너뛸 경로들

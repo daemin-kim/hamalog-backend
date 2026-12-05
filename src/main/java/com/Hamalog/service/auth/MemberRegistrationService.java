@@ -90,7 +90,7 @@ public class MemberRegistrationService {
      * 예약 도메인 이중 확인 (DB 기준): 방금 넣은 행을 같은 로컬 부분의 소셜 내부 ID({@code <로컬>@oauth2.internal})로
      * 찾을 수 있으면 DB 콜레이션이 둘을 같다고 보는 것이다 → 거절하고 가입 트랜잭션을 롤백한다.
      * 문자열 검사({@link LoginIds#isReservedSocialLoginId})는 자바 정규형이라 MySQL {@code utf8mb4_unicode_ci} 의 규칙
-     * (결합 라틴 글자 U+0363~036F 가 a·e·i·o·u… 와 같음 등)을 다 따라가지 못한다. 그런 ID 로 먼저 가입해 두면 그 카카오·Apple
+     * (결합 라틴 글자 U+0363~036F 가 a·e·i·o·u… 와 같음 등)을 다 따라가지 못한다. 그런 ID 로 먼저 가입해 두면 그 소셜(당시 카카오·Apple)
      * 사용자의 첫 로그인이 409 로 막혔다 (2026-11 보안 점검, {@code kakao_<id>@oauth2.ͥnternal}). 요청 형식이 ASCII 만 받아
      * 지금은 오지 않는 경우지만, 형식 검사를 거치지 않는 호출도 같은 결과가 되도록 DB 로 한 번 더 본다.
      */

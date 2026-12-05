@@ -122,7 +122,7 @@ class EncryptionKeyVerifierPersistenceTest {
     }
 
     /**
-     * M2: 예전에는 회원 테이블의 암호문 하나만 봐서, 회원 암호문이 없는 DB(카카오·Apple 가입만)는 다른 키로도 떴다.
+     * M2: 예전에는 회원 테이블의 암호문 하나만 봐서, 회원 암호문이 없는 DB(소셜 가입만)는 다른 키로도 떴다.
      * 마음일기 본문은 H2 에서 CLOB 이라 네이티브 쿼리로 다루기 어려웠다 - 같은 SQL 로 MySQL TEXT 도 읽는다.
      */
     @Test

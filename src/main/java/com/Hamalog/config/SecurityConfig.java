@@ -11,8 +11,6 @@ import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.BearerTokens;
 import com.Hamalog.security.jwt.JwtAuthenticationFilter;
 import com.Hamalog.security.jwt.JwtTokenProvider;
-import com.Hamalog.security.oauth2.OAuth2AuthenticationSuccessHandler;
-import com.Hamalog.service.oauth2.KakaoOAuth2UserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,9 +43,7 @@ public class SecurityConfig {
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     private final CustomUserDetailsService customUserDetailsService;
-    private final KakaoOAuth2UserService kakaoOAuth2UserService;
     private final JwtTokenProvider jwtTokenProvider;
-    private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
     private final RateLimitingFilter rateLimitingFilter;
     private final RequestSizeMonitoringFilter requestSizeMonitoringFilter;
     private final CsrfValidationFilter csrfValidationFilter;
@@ -57,9 +53,7 @@ public class SecurityConfig {
 
     public SecurityConfig(
             CustomUserDetailsService customUserDetailsService,
-            KakaoOAuth2UserService kakaoOAuth2UserService,
             JwtTokenProvider jwtTokenProvider,
-            OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler,
             @Autowired(required = false) RateLimitingFilter rateLimitingFilter,
             RequestSizeMonitoringFilter requestSizeMonitoringFilter,
             @Autowired(required = false) CsrfValidationFilter csrfValidationFilter,
@@ -68,9 +62,7 @@ public class SecurityConfig {
             org.springframework.core.env.Environment environment
     ) {
         this.customUserDetailsService = customUserDetailsService;
-        this.kakaoOAuth2UserService = kakaoOAuth2UserService;
         this.jwtTokenProvider = jwtTokenProvider;
-        this.oAuth2AuthenticationSuccessHandler = oAuth2AuthenticationSuccessHandler;
         this.rateLimitingFilter = rateLimitingFilter;
         this.requestSizeMonitoringFilter = requestSizeMonitoringFilter;
         this.csrfValidationFilter = csrfValidationFilter;
@@ -121,12 +113,13 @@ public class SecurityConfig {
                     // JWT 필터는 재디스패치에서 다시 돌지 않아 인증 정보가 없으므로 여기서 막으면 커밋된 응답이 끊긴다
                     auth.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC).permitAll();
 
-                    // 기본 공개 엔드포인트
+                    // 기본 공개 엔드포인트. /oauth2/** 는 소셜 토큰 로그인(지금은 POST /oauth2/google/token)만 있다 -
+                    // 제거한 카카오·Apple 경로(/oauth2/kakao/token 등)는 401 이 아니라 404 로 끝난다
                     auth.requestMatchers(
                             "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
                             "/auth/account/restore", "/auth/logout/refresh-token",
                             "/error",
-                            "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
+                            "/oauth2/**",
                             "/actuator/health"
                     ).permitAll();
 
@@ -143,13 +136,9 @@ public class SecurityConfig {
                     auth.requestMatchers("/auth/csrf-token", "/auth/csrf-status").authenticated()
                         .anyRequest().authenticated();
                 })
-                .oauth2Login(oauth2 -> oauth2
-                        .userInfoEndpoint(u -> u.userService(kakaoOAuth2UserService))
-                        .successHandler(oAuth2AuthenticationSuccessHandler)
-                )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, authException) -> {
-                            // API 요청에 대해 401 JSON 응답 반환 (OAuth2 리다이렉트 방지).
+                            // API 요청에 대해 401 JSON 응답 반환.
                             // 토큰이 왔는데 인증이 안 됐다면 만료·위조 → 앱은 refresh 후 재시도한다.
                             boolean hasToken = BearerTokens.hasBearerScheme(request);
                             SecurityErrorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED,

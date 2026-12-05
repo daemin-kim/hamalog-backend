@@ -78,7 +78,7 @@ public class LoginSessionService {
     /**
      * 로그인 성공 → 세션 생성 (login_history 성공 행 + refresh token).
      *
-     * @param issueRefreshToken false 면 refresh token 없이 access token 수명만큼 사는 세션 (웹 OAuth2 쿠키 로그인)
+     * @param issueRefreshToken false 면 refresh token 없이 access token 수명만큼 사는 세션 (예전 웹 카카오 쿠키 로그인용, 지금은 모든 로그인이 true)
      */
     @Transactional(rollbackFor = {Exception.class})
     public IssuedSession startSession(Member member, LoginClient client, boolean issueRefreshToken) {
@@ -314,7 +314,7 @@ public class LoginSessionService {
     }
 
     /**
-     * 모든 세션 종료 (모든 기기 로그아웃, Apple 연결 해제·계정 삭제, 회원 탈퇴). 세션 도입 전 토큰도 폐기한다.
+     * 모든 세션 종료 (모든 기기 로그아웃, 회원 탈퇴). 세션 도입 전 토큰도 폐기한다.
      *
      * @return 종료한 세션 수
      */

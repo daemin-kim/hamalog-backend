@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
  * <p>키 (CGNAT·공유 IP 에서 여러 사용자가 한 한도를 나눠 쓰지 않게):
  * <ul>
  *   <li>인증 API: <b>IP + 로그인 ID</b> 버킷(분 5·시간 20)과, 로그인 ID 를 바꿔 가며 두드리는 것을 막는 <b>IP</b> 버킷
- *       (분 30·시간 300, {@code hamalog.rate-limit.auth-ip.*}). 로그인 ID 가 없는 요청(카카오·Apple 토큰 교환, 로그아웃,
+ *       (분 30·시간 300, {@code hamalog.rate-limit.auth-ip.*}). 로그인 ID 가 없는 요청(Google 토큰 교환, 로그아웃,
  *       탈퇴 취소)은 IP 버킷만 쓴다. 로그인 ID 는 정규형 해시로 키를 만든다 — 형식({@link LoginIds#PATTERN})을 통과해
  *       DB 까지 가는 값(소문자 ASCII 이메일)에서는 정규형이 곧 DB 의 같음이다.</li>
  *   <li>인증이 필요한 API ({@link ApiCategory}): access token 의 <b>회원 ID</b> (서명이 맞는 토큰일 때만), 그 밖에는 IP.

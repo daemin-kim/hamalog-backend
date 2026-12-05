@@ -448,8 +448,8 @@ class MySqlMigrationVerificationTest {
                 .satisfies(e -> assertThat(keyMismatch(e).getReason())
                         .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));
         assertThat(root.queryForList(fingerprintSql, String.class)).as("기록하지 않았다").isEmpty();
-        // 회원 암호문이 없어도(카카오·Apple 가입만) 마음일기 본문(TEXT)으로 막는다 - 예전에는 회원 테이블만 봐서 다른 키로 떴다 (리뷰 M2)
-        root.update("UPDATE member SET phone_number = NULL, birthday = NULL, apple_refresh_token = NULL");
+        // 회원 암호문이 없어도(소셜 가입만) 마음일기 본문(TEXT)으로 막는다 - 예전에는 회원 테이블만 봐서 다른 키로 떴다 (리뷰 M2)
+        root.update("UPDATE member SET phone_number = NULL, birthday = NULL");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
                 .satisfies(e -> assertThat(keyMismatch(e).getReason())
                         .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));

@@ -36,7 +36,7 @@ public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyze
                     cause.getCurrentFingerprint());
             case EXISTING_DATA_UNREADABLE -> """
                       키 지문이 아직 기록되지 않은 DB 입니다 (지문 기록 전에 만든 백업을 복원했거나, 이 확인이 들어간 뒤 첫 기동).
-                      그런데 지금 HAMALOG_ENCRYPTION_KEY(지문 %s)로 기존 암호화 데이터(회원 휴대폰·생년월일·Apple 토큰, 마음일기,
+                      그런데 지금 HAMALOG_ENCRYPTION_KEY(지문 %s)로 기존 암호화 데이터(회원 휴대폰·생년월일, 마음일기,
                       증상 메모 - 컬럼마다 최근 %d개)가 하나도 풀리지 않습니다 (GCM 태그 불일치).
                     """.formatted(cause.getCurrentFingerprint(), EncryptionKeyVerifier.SAMPLES_PER_COLUMN);
             case KEY_NOT_CONFIGURED -> """
@@ -74,7 +74,7 @@ public class EncryptionKeyMismatchFailureAnalyzer extends AbstractFailureAnalyze
                 1. 보관해 둔 .env 의 HAMALOG_ENCRYPTION_KEY(%s)를 /opt/hamalog/.env 에 넣고
                    cd /opt/hamalog && docker compose up -d app        (restart 로는 .env 가 반영되지 않는다)
                    .env 의 키 지문 보기: %s
-                2. 키를 일부러 바꾼 것이면 (예전 키로 암호화된 휴대폰·생년월일·마음일기·증상 메모·Apple 토큰은 영영 읽을 수 없게 된다):
+                2. 키를 일부러 바꾼 것이면 (예전 키로 암호화된 휴대폰·생년월일·마음일기·증상 메모는 영영 읽을 수 없게 된다):
                    .env 에 HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true 를 넣고 docker compose up -d app → 기동을 확인한 뒤
                    그 줄을 지우고 다시 docker compose up -d app (켜 두면 다음 사고를 막지 못한다)
                 자세히: docs/deploy/DEPLOY.md 10장 '암호화 키'""".formatted(rightKey, FINGERPRINT_COMMAND);

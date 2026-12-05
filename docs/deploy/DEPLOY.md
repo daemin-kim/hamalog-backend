@@ -178,8 +178,7 @@ nano /opt/hamalog/.env
 | `CLOUDFLARE_TUNNEL_TOKEN` | 3단계의 토큰 |
 | `JWT_SECRET` | 위에서 만든 값 1 |
 | `HAMALOG_ENCRYPTION_KEY` | 위에서 만든 값 2 - **잃어버리면 저장된 개인정보(휴대폰·생년월일·마음일기 내용 등)를 영영 못 읽는다**. 백업도 이 키로만 복원된다. 앱은 처음 기동 때 DB 에 이 키의 지문을 기록하고, 그 뒤로는 다른 키로 뜨지 않는다 (10장 '암호화 키') |
-| `KAKAO_APP_ID` | Kakao Developers → 내 애플리케이션 → 앱 키의 **앱 ID**(숫자) |
-| `APPLE_CLIENT_ID` | iOS 앱 번들 ID `shop.hamalog.app` (앱 app.json ios.bundleIdentifier 와 같아야 함) |
+| `GOOGLE_CLIENT_IDS` | Google 로그인(`POST /oauth2/google/token`)이 받을 ID 토큰 `aud` = Google Cloud Console → API 및 서비스 → 사용자 인증 정보의 **OAuth 2.0 웹 클라이언트 ID** (`…apps.googleusercontent.com`, 비밀 아님). 쉼표로 여러 개 (네이티브 앱을 붙일 때 그 클라이언트 ID 를 더한다). 그 웹 클라이언트의 **승인된 JavaScript 원본**에 `https://hamalog.shop` 이 있어야 한다. 비우면 Google 로그인만 `503 GOOGLE_LOGIN_NOT_CONFIGURED` |
 | `TERMS_VERSION` | `v2` (앱의 약관 상수와 같아야 함) |
 | `ALLOWED_ORIGINS` | 기본 `https://hamalog.shop,https://api.hamalog.shop` 그대로 (웹 앱이 API 를 부르는 Origin. 빼면 웹의 모든 API 호출이 CORS 403) |
 | `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD` | 부트스트랩이 이미 무작위로 채움 - 그대로 |
@@ -235,7 +234,7 @@ ECDSA → RSA → ED25519 순으로 고르고, Ubuntu 24.04 는 세 가지를 �
 
 이미지 푸시는 워크플로의 `GITHUB_TOKEN` 이 하므로 따로 토큰이 필요 없다.
 
-예전 self-hosted 배포에서 쓰던 `DB_*`, `MYSQL_ROOT_PASSWORD`, `JWT_*`, `KAKAO_*`, `APPLE_CLIENT_ID`, `HAMALOG_ENCRYPTION_KEY`,
+예전 self-hosted 배포에서 쓰던 `DB_*`, `MYSQL_ROOT_PASSWORD`, `JWT_*`, `KAKAO_*`, `APPLE_*`, `HAMALOG_ENCRYPTION_KEY`,
 `SPRING_DATA_REDIS_PASSWORD`, `CLOUDFLARE_TUNNEL_TOKEN` 시크릿은 더 이상 쓰지 않는다 → 삭제해도 된다.
 
 ### 5-3. (선택) production 환경 보호
@@ -349,7 +348,7 @@ docker image ls ghcr.io/daemin-kim/hamalog-backend   # 서버에 남아 있는 �
 - 잘 돌고 있는지 (실패해도 알림이 없다 - 한 달에 한 번):
   `ls -lt /opt/hamalog/backups | head -5`, `tail -5 /opt/hamalog/backups/backup.log`
 
-**백업에 들어 있는 것**: 휴대폰·생년월일·마음일기 내용·증상 메모·Apple 토큰은 암호문이지만 **이름·닉네임·이메일·약 이름·병원·메모·
+**백업에 들어 있는 것**: 휴대폰·생년월일·마음일기 내용·증상 메모는 암호문이지만 **이름·닉네임·이메일·약 이름·병원·메모·
 복용 기록·직접 입력한 증상 이름은 평문**이다 (덤프에서 확인). 건강 정보이므로 서버 밖 사본은 암호화된 디스크(FileVault 를 켠 Mac 등)에
 두고, `.env`(암호화 키)와 같은 곳에 두지 않는다.
 
@@ -496,7 +495,7 @@ Redis 에는 캐시가 없고 수명이 짧은 보안 상태만 있다: `jwt_bla
 2. **앱이 기동할 때**(요청을 받기 전) DB 의 `app_setting` 에 기록된 키 지문(`encryption.key-fingerprint`)과 지금 키의 지문을 비교해
    **다르면 뜨지 않는다** (2026-12 부터, `EncryptionKeyVerifier`, V37). 지문 = 키 문자열의 SHA-256 앞 16자로 덤프 머리줄의 `key-sha256=` 과
    같은 계산이다 (키 자체가 아님). 처음 기동할 때 기록되고 mysqldump 에 같이 들어가므로 복원하면 백업 때의 지문으로 돌아간다.
-   지문 행이 없는 DB(V37 전 덤프를 복원 등)는 암호화 컬럼(회원 휴대폰·생년월일·Apple 토큰, 마음일기 본문, 증상 메모)마다 최근 값 5개를
+   지문 행이 없는 DB(V37 전 덤프를 복원 등)는 암호화 컬럼(회원 휴대폰·생년월일, 마음일기 본문, 증상 메모)마다 최근 값 5개를
    지금 키로 풀어 보고, 암호문이 있는데 **하나도** 안 풀리면 같은 식으로 멈춘다. 하나라도 풀리면 그 키로 기록하고, 섞인 행이 있으면
    `[ENCRYPTION_KEY] 기존 암호문 N개 중 M개(member.phone_number, …)가 지금 키(지문 …)로 풀리지 않습니다` WARN (값은 남기지 않음).
 
@@ -552,7 +551,7 @@ Action:
     <<<"SELECT setting_value, updated_at FROM app_setting WHERE setting_key = 'encryption.key-fingerprint'"
   ```
 
-- **키를 일부러 바꿀 때**(키 유출 등): 예전 키로 암호화된 휴대폰·생년월일·마음일기·증상 메모·Apple 토큰은 **영영 읽을 수 없게 된다**
+- **키를 일부러 바꿀 때**(키 유출 등): 예전 키로 암호화된 휴대폰·생년월일·마음일기·증상 메모는 **영영 읽을 수 없게 된다**
   (재암호화 기능은 없다). `.env` 에 `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true` 를 넣고 `docker compose up -d app` → 로그에
   `[ENCRYPTION_KEY] hamalog.encryption.accept-key-change=true - DB 의 키 지문을 … → … 로 바꿉니다` WARN 을 확인 → **그 줄을 지우고**
   다시 `docker compose up -d app`. 켜 둔 채면 기동마다 지우라는 WARN 이 나오고, 다음에 키가 잘못 바뀌어도 막지 못한다.
@@ -563,7 +562,7 @@ Action:
   accept-key-change 로는 넘어가지 않는다 (임시 키는 기록할 지문이 없다).
 
 확인할 수 없는 경우 (그때의 키를 그대로 기록한다): 지문 행이 없는 DB(이 버전의 첫 기동, V37 전 덤프 복원)에 암호문이 하나도 없을 때
-(카카오·Apple 가입만 있고 마음일기·증상 메모도 없는 등). 그래서 아래 증상을 알아 둔다 - 2026-12-01 훈련에서 지문 검사를 끄고 다른 키로 띄웠을 때:
+(소셜 가입만 있고 마음일기·증상 메모도 없는 등). 그래서 아래 증상을 알아 둔다 - 2026-12-01 훈련에서 지문 검사를 끄고 다른 키로 띄웠을 때:
 
 - 앱은 정상 기동하고 health 도 UP 이다. 배포도 성공으로 끝난다
 - 이메일 로그인: 맞는 비밀번호여도 **401 `UNAUTHORIZED` "인증에 실패했습니다."** (휴대폰·생년월일을 못 읽어서).
@@ -571,7 +570,7 @@ Action:
   로그에는 `[AUTHENTICATION_ERROR] 인증에 실패했습니다.` WARN 한 줄뿐 원인이 보이지 않는다
 - 로그인돼 있던 사용자: 인증이 필요한 **모든 API 가 503 `SERVICE_UNAVAILABLE`** (`Retry-After: 5`, 앱은 계속 재시도).
   로그에 `JpaSystemException: Error attempting to apply AttributeConverter` … `Decryption failed` … `AEADBadTagException: Tag mismatch`
-- 휴대폰·생년월일이 없는 회원(카카오·Apple 가입 등): 로그인·약·복용 기록은 되지만 **마음일기·데이터 내보내기가 500 `INTERNAL_ERROR`**
+- 휴대폰·생년월일이 없는 회원(Google 가입 등): 로그인·약·복용 기록은 되지만 **마음일기·데이터 내보내기가 500 `INTERNAL_ERROR`**
 - **그 상태에서 저장된 기록(예: 마음일기)은 틀린 키로 암호화된다.** 올바른 키로 돌린 뒤엔 그 행 때문에 그 회원의 일기 목록 전체가 500
   → 알아차리면 바로 `docker compose stop app`, 올바른 키를 넣고, 틀린 키로 저장된 기록이 있으면 같은 백업으로 restore.sh 를 다시 한다
   (그 사이 기록은 어차피 읽을 수 없다)
@@ -687,7 +686,8 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 | 배포·복원 뒤 app 이 계속 재시작(종료 코드 78), 로그에 `APPLICATION FAILED TO START` · 줄 맨 앞 `[ENCRYPTION_KEY_MISMATCH]` | `HAMALOG_ENCRYPTION_KEY` 가 DB 의 데이터를 만든 키와 다름 (복원·`.env` 수정·서버 재구성 뒤). 로그의 두 지문과 Action → 10장 '암호화 키'. deploy.sh 는 종료 코드 78 을 보고 롤백하지 않는다 (`[deploy] … (종료 코드 78). 롤백하지 않습니다.`) |
 | `Access denied for user 'hamalog'` | `.env` 의 `MYSQL_PASSWORD` 를 DB 를 만든 뒤에 바꿈. MySQL 은 처음 볼륨을 만들 때만 비밀번호를 설정한다 → 원래 값으로 되돌리거나 root 로 `ALTER USER` |
 | 가입이 `TERMS_VERSION_MISMATCH` | `.env` 의 `TERMS_VERSION` 과 앱의 약관 상수가 다름 |
-| 카카오/Apple 로그인만 실패 | `KAKAO_APP_ID` / `APPLE_CLIENT_ID` 가 비었거나 틀림 |
+| Google 로그인만 실패 | `503 GOOGLE_LOGIN_NOT_CONFIGURED` = `.env` 의 `GOOGLE_CLIENT_IDS` 가 비었음. `401 GOOGLE_TOKEN_INVALID` 가 모든 사용자에게 나면 `GOOGLE_CLIENT_IDS` 가 웹 앱이 쓰는 클라이언트 ID 와 다름(app 로그에 `[GOOGLE] ID 토큰 거부: aud 불일치`) 또는 서버 시계가 틀림. `502 GOOGLE_API_ERROR`·`504` = 서버에서 `https://www.googleapis.com/oauth2/v3/certs` 로 나가지 못함. 바꾼 뒤 `docker compose up -d app` |
+| 웹 Google 버튼이 안 보이거나 콘솔에 `Refused to load … accounts.google.com/gsi/…`·`[GSI_LOGGER]: The given origin is not allowed` | CSP 는 `deploy/nginx/web.conf` (GIS 경로가 열려 있어야 함, 아래 15장). origin 오류는 Google 콘솔의 웹 클라이언트 **승인된 JavaScript 원본**에 `https://hamalog.shop` 이 없음 |
 | 모든 요청이 429 | 같은 IP 에서 요청이 많음 (`RATE_LIMIT_*` 조정 후 `docker compose up -d app`) |
 | 맞는 비밀번호인데 이메일 로그인이 모두 401 "인증에 실패했습니다", 로그인돼 있던 사용자는 모든 API 503 | `HAMALOG_ENCRYPTION_KEY` 가 데이터를 만든 키와 다름. 보통은 앱이 기동을 멈추지만(위 줄), `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true` 로 띄웠거나 확인할 수 없던 경우. 로그에 `Decryption failed`·`Tag mismatch` → 10장 '암호화 키' |
 | 마음일기·데이터 내보내기만 500, 로그에 `Decryption failed` | 위와 같은 원인이거나, 틀린 키로 저장된 행이 섞임 (10장) |
@@ -745,10 +745,20 @@ gzip: html·js·css·json·svg·ico. 보안 헤더: `X-Content-Type-Options: nos
 **`Content-Security-Policy` 적용** (Report-Only 아님 - 운영 번들로 위반 0 확인):
 
 ```
-default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self';
-img-src 'self' data: blob: https://api.hamalog.shop; connect-src 'self' https://api.hamalog.shop; worker-src 'self' blob:;
+default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client;
+style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self';
+img-src 'self' data: blob: https://api.hamalog.shop; connect-src 'self' https://api.hamalog.shop https://accounts.google.com/gsi/;
+frame-src 'self' https://accounts.google.com/gsi/; worker-src 'self' blob:;
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 ```
+
+> **Google 로그인(Google Identity Services)** 때문에 GIS 경로만 연다 (2026-12) - Google 문서의 CSP 그대로
+> ([Content Security Policy](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy)):
+> `script-src https://accounts.google.com/gsi/client`, `frame-src https://accounts.google.com/gsi/`(버튼·One Tap iframe),
+> `connect-src https://accounts.google.com/gsi/`, `style-src https://accounts.google.com/gsi/style`. 다른 Google 주소·`'unsafe-eval'` 은 열지 않는다.
+> `frame-src` 는 예전에 `default-src 'self'` 를 따랐으므로 `'self'` 를 같이 둔다. `Cross-Origin-Opener-Policy` 는 보내지 않는다
+> (기본값이라 GIS 팝업이 막히지 않는다 - 나중에 넣는다면 Google 이 권하는 `same-origin-allow-popups`). `Referrer-Policy` 는 Google 이
+> 권하는 `strict-origin-when-cross-origin` 그대로.
 
 > **API 주소를 바꿔 빌드하면** CSP 의 `connect-src`·`img-src` 도 같이 바꿔야 한다 (안 바꾸면 브라우저가 API 호출을 막는다 - 콘솔에
 > `Refused to connect`). 외부 스크립트·글꼴·이미지 주소를 앱에 넣을 때도 마찬가지 (`deploy/nginx/web.conf` → 백엔드 배포).

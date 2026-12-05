@@ -24,7 +24,8 @@
 - **회원은 토큰이 정합니다.** 경로·쿼리·본문에 회원 ID 를 넣지 않습니다 (회원 ID 를 넣던 옛 경로는 2026-11-30 에 삭제 — 404, 아래 [앱 API 정리](#app-api-migration)).
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (본문 없음) 입니다.
 - 목록 API 의 `page`(0부터)·`size`: `page < 0` 은 `400 INVALID_PAGE_NUMBER`, `size < 1` 은 `400 INVALID_PAGE_SIZE`, `size > 100` 은 100 으로 줄입니다 (`/side-effect/record`·`/mood-diary`·`/auth/login-history`·`/medication-schedule`. 예전에는 증상·일기 목록의 `size=0`·`page=-1` 이 500, 로그인 기록은 조용히 0·10 으로 바꿨다).
-- `Authorization: Bearer` 로 보내는 요청(앱)은 CSRF 검사 대상이 아닙니다. CSRF 토큰(`X-CSRF-TOKEN`)은 쿠키(`auth_token`)로 인증하는 웹 OAuth2 흐름에만 필요하며, **운영(prod)에서는 `/auth/csrf-token`·`/auth/csrf-status` 가 꺼져 있습니다 (404, 2026-11-30)**. 앱은 `EXPO_PUBLIC_CSRF_ENABLED=false`(기본)로 둡니다.
+- `Authorization: Bearer` 로 보내는 요청(앱)은 CSRF 검사 대상이 아닙니다. CSRF 토큰(`X-CSRF-TOKEN`)은 쿠키(`auth_token`)로 인증하는 흐름에만 필요하며 (그 쿠키를 주던 웹 카카오 로그인은 2026-12 제거 — 지금은 발급하는 곳이 없다), **운영(prod)에서는 `/auth/csrf-token`·`/auth/csrf-status` 가 꺼져 있습니다 (404, 2026-11-30)**. 앱은 `EXPO_PUBLIC_CSRF_ENABLED=false`(기본)로 둡니다.
+- **소셜 로그인은 Google 하나입니다 (2026-12): `POST /oauth2/google/token` `{ "idToken" }`.** 카카오·Apple 로그인은 제거했습니다 (404) — 아래 [Google 로그인](#google-login).
 - **웹 앱(`X-Client: hamalog-app/{버전} (Web)`)의 refresh token 은 HttpOnly 쿠키 `hamalog_refresh` 입니다 (2026-12-05).** 본문 `refresh_token` 은 `null` 이고 JS 로 읽을 수 없습니다. 쿠키로 오는 요청은 CSRF 토큰 대신 `SameSite=Strict` + `X-Client` 헤더 필수(→ CORS preflight) + `Origin` 허용 목록으로 막습니다. 네이티브 앱은 그대로입니다 — 아래 [웹 앱 refresh 쿠키](#web-refresh-cookie).
 
 <a id="security-2026-11-30"></a>
@@ -154,7 +155,7 @@
 | **415** | 형식 없음 | 지원하지 않는 Content-Type (`UNSUPPORTED_MEDIA_TYPE`) |
 | **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`, 인증이 필요한 모든 API), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`), 비밀번호 변경 잠금(`PASSWORD_CHANGE_TEMPORARILY_LOCKED`), 내보내기 진행 중(`EXPORT_IN_PROGRESS`). `Retry-After` 헤더 |
 | **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
-| **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
+| **502 / 503 / 504** | 외부 연동 | Google 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
 | **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`), 동시 내보내기 한도(`SERVICE_UNAVAILABLE`, `Retry-After: 10`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
 
 > **남의 데이터 = 404 (2026-11-30)**: 다른 회원의 약·기록·일기·수면·증상·복용 시각·그룹을 id 로 요청하면, 없는 id 와 똑같이 그 리소스의 `404 *_NOT_FOUND` 를 준다 (403/404 차이로 남의 id 가 있는지 알아낼 수 없게). 다른 기기에서 지운 항목을 열 때도 같은 404 다.
@@ -170,15 +171,13 @@
 | 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수, 필수 약관 동의 필수. `204` |
 | 이메일 가입 여부 확인 | `/auth/check-email` | `POST` | 2단계 로그인용, 인증 레이트 리밋 |
 | 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환. 웹 앱은 refresh token 을 쿠키로 ([웹 앱 refresh 쿠키](#web-refresh-cookie)) |
-| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환. 웹 앱은 refresh 쿠키 |
-| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환. 웹 앱은 refresh 쿠키 |
-| Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
+| Google 로그인 | `/oauth2/google/token` | `POST` | Google ID 토큰 교환 ([Google 로그인](#google-login)). 처음이면 가입. 웹 앱은 refresh 쿠키 |
 | 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지). 웹 앱은 본문 없이 쿠키로 → 새 쿠키 |
 | 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401). `204`. 웹 앱이면 refresh 쿠키도 지움 |
-| 회원 탈퇴 | `/auth/account` | `DELETE` | `204`. 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기. **유예 중에는 로그인 불가 (403)** |
+| 회원 탈퇴 | `/auth/account` | `DELETE` | `204`. 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. **유예 중에는 로그인 불가 (403)** |
 | 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답. 웹 앱은 refresh 쿠키 |
 | refresh token 으로 로그아웃 | `/auth/logout/refresh-token` | `POST` | 인증 불필요, 본문 `{"refreshToken"}` (웹 앱은 본문 없이 쿠키로 → 쿠키 지움). 그 토큰의 세션 종료 (access token 만료 뒤에도). 항상 `204` |
-| CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL. **운영(prod)은 꺼짐 (404)** — 쿠키 인증 웹 흐름 전용 |
+| CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL. **운영(prod)은 꺼짐 (404)** — 쿠키(`auth_token`) 인증 흐름 전용 (그 쿠키를 주던 웹 카카오 로그인은 2026-12 제거) |
 | CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | 개발·디버깅용. **운영(prod)은 꺼짐 (404)** |
 | 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
 | 로그인한 기기(세션) 조회 | `/auth/sessions` | `GET` | `isCurrentSession`(이 기기) 맨 위, `deviceName` |
@@ -186,14 +185,13 @@
 | 다른 기기에서 모두 로그아웃 | `/auth/sessions?exceptCurrent=true` | `DELETE` | `204`. **이 기기는 유지** |
 | 모든 기기에서 로그아웃 | `/auth/sessions` | `DELETE` | `204`. 이 기기 포함 전부 |
 
-> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout`, `/auth/logout/refresh-token`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
-> - **인증이 필요한 모든 API 레이트 리밋** (2026-11-30 부터, `/member/**`·`/auth/sessions` 등 포함): access token 의 **회원 당** 분 120회·시간 3000회 (토큰이 없거나 서명이 틀리면 IP 당). 여기에 더해 건강 기록 쓰기(`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`)는 분 60회·시간 1000회, 무거운 조회(`/export/**`, `/report`, `/medication-stats/**`, `/home/calendar`)는 분 30회·시간 300회를 함께 센다. 응답 헤더 `X-RateLimit-Limit-Minute`·`X-RateLimit-Limit-Hour` 는 그 경로의 가장 좁은 한도. 세지 않는 경로: `/auth/refresh`, 웹 OAuth2 흐름(`/oauth2/authorization/**`, `/login/oauth2/**`), `/error`, 문서·헬스체크.
+> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/google/token`, `/auth/logout`, `/auth/logout/refresh-token`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
+> - **인증이 필요한 모든 API 레이트 리밋** (2026-11-30 부터, `/member/**`·`/auth/sessions` 등 포함): access token 의 **회원 당** 분 120회·시간 3000회 (토큰이 없거나 서명이 틀리면 IP 당). 여기에 더해 건강 기록 쓰기(`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`)는 분 60회·시간 1000회, 무거운 조회(`/export/**`, `/report`, `/medication-stats/**`, `/home/calendar`)는 분 30회·시간 300회를 함께 센다. 응답 헤더 `X-RateLimit-Limit-Minute`·`X-RateLimit-Limit-Hour` 는 그 경로의 가장 좁은 한도. 세지 않는 경로: `/auth/refresh`, `/error`, 문서·헬스체크 (예전 웹 OAuth2 흐름 `/oauth2/authorization/**`·`/login/oauth2/**` 는 2026-12 제거 — 이제 다른 경로처럼 센다).
 > - IP 로 세는 한도에서 IPv6 주소는 앞 64비트(/64)로 묶는다 (주소 끝만 바꿔 가며 새 한도를 받지 못하게). 운영 nginx 의 요청 제한도 같은 기준이다.
 > - **로그인 실패 잠금** (이메일 로그인, IP 와 무관): 같은 계정으로 15분 안에 **10번** 틀리면 15분 동안 `429 LOGIN_TEMPORARILY_LOCKED` (잠그는 그 10번째 실패부터). 잠긴 동안은 맞는 비밀번호도 429. 횟수는 서버가 찾은 **회원 단위**로 세므로 대소문자·앞뒤 공백만 다른 이메일도 같은 계정이다. **없는 이메일도 같은 방식·같은 응답**이라 응답으로 가입 여부를 알 수 없다. 맞는 비밀번호로 로그인하면 실패 횟수는 0 으로.
 > - **비밀번호 변경 잠금** (`PUT /member/password`): 현재 비밀번호를 회원별로 15분 안에 **5번** 틀리면 15분 동안 `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`. 잠그는 응답과 함께 **그 요청의 세션이 끝난다** (아래 [비밀번호 변경 요청](#password-change)).
 > - 경로는 서버가 디코딩해서 판단한다. `%2F`·`%2E`·`%5C`·`%25` 처럼 구분자·점·퍼센트를 인코딩한 경로는 `400 INVALID_REQUEST_PATH` (앱은 쓸 일이 없다).
-> - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
-> - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
+> - **카카오·Apple 로그인 제거 (2026-12, 소유자 결정 → Google 로그인)**: `POST /oauth2/kakao/token`, `POST /oauth2/apple/token`, `POST /oauth2/apple/notifications`, 웹 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`, `auth_token` 쿠키), 예전 RN 리다이렉트(`GET /oauth2/auth/kakao…`)는 모두 없다. `/oauth2/**` 아래의 없는 경로는 `404 RESOURCE_NOT_FOUND`, `/login/oauth2/code/kakao` 는 공개 경로가 아니라 `401`. 탈퇴 때 Apple 토큰 폐기도 없앴다. 남아 있는 `KAKAO`·`APPLE` 회원(로컬·개발 DB)은 읽히고 이미 받은 세션은 만료까지 쓸 수 있지만 **새로 로그인할 수 없다** (비밀번호 로그인도 안 된다).
 > - 앱은 모든 요청에 `X-Client: hamalog-app/{버전} ({iOS|Android|Web})` 헤더를 붙인다 (예: `hamalog-app/1.0 (iOS)`). 서버가 로그인한 기기 이름("iPhone · 하마로그 앱")을 만드는 데 쓴다 (CORS 허용 헤더). `Web` 이면 브라우저 · 운영체제("Chrome · Mac")로 만든다.
 
 <a id="web-refresh-cookie"></a>
@@ -206,7 +204,7 @@
   - `Domain` 없음 → `api.hamalog.shop` 에만 붙는 호스트 전용 쿠키. `Path=/auth` → `/auth/**` 요청에만 붙는다.
   - `Max-Age` = refresh token 수명(7일). 갱신할 때마다 새 쿠키로 다시 7일.
   - hamalog.shop 과 api.hamalog.shop 은 **같은 사이트**라 `SameSite=Strict` 여도 웹 앱의 `fetch` 에는 붙고, 다른 사이트에서 시작한 요청에는 붙지 않는다.
-- **쿠키를 주는 응답** (웹 앱일 때): `POST /auth/login`, `POST /oauth2/kakao/token`, `POST /oauth2/apple/token`, `POST /auth/account/restore`, `POST /auth/refresh`. 본문 형식은 같고 **`refresh_token` 만 `null`** (키는 그대로 — 파서가 깨지지 않게). `access_token`·`expires_in`·`member_id`·`terms_consent_required` 는 그대로.
+- **쿠키를 주는 응답** (웹 앱일 때): `POST /auth/login`, `POST /oauth2/google/token`, `POST /auth/account/restore`, `POST /auth/refresh`. 본문 형식은 같고 **`refresh_token` 만 `null`** (키는 그대로 — 파서가 깨지지 않게). `access_token`·`expires_in`·`member_id`·`terms_consent_required` 는 그대로.
 - **쿠키를 읽는 요청**: `POST /auth/refresh`, `POST /auth/logout/refresh-token` — 본문에 `refreshToken` 이 **없을 때만** 쿠키를 쓴다 (본문에 있으면 예전처럼 본문 토큰).
 - **쿠키를 지우는 응답** (`Set-Cookie: hamalog_refresh=; Path=/auth; Max-Age=0; …` — 같은 Path·속성): `POST /auth/logout/refresh-token`, `POST /auth/logout`, `DELETE /auth/account`, `DELETE /auth/sessions/{이 기기 sessionId}`, `DELETE /auth/sessions` (`exceptCurrent` 없이·`false`). 다른 기기 세션만 끝내는 호출(`DELETE /auth/sessions/{다른 sessionId}`, `exceptCurrent=true`)은 쿠키를 건드리지 않는다.
 - **갱신이 실패해도 쿠키는 건드리지 않는다** (지우지 않음). 동시에 갱신한 다른 탭이 방금 받은 새 쿠키를 지우지 않기 위해서다. 남은 쿠키는 이미 쓸 수 없는 값이고 다음 로그인이 덮어쓴다.
@@ -242,7 +240,7 @@
 
 **로그인 세션 (기기별 로그아웃)**
 
-- 로그인할 때마다(이메일·카카오·Apple·웹) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
+- 로그인할 때마다(이메일·Google) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
 - `POST /auth/refresh` 는 **사용한 refresh token 만** 폐기하고 같은 세션의 새 토큰을 준다. 다른 기기의 세션은 영향을 받지 않는다.
   - 같은 refresh token 으로 **동시에 두 번** 갱신해도 새 토큰은 하나만 나온다: 진 쪽은 `401 REFRESH_TOKEN_REVOKED`(세션은 유지, 이긴 쪽이 받은 새 토큰으로 계속)이거나, 이긴 쪽이 끝난 뒤에 처리됐으면 **같은 새 토큰**을 `200` 으로 받는다. 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
   - **10초 재사용 유예** (2026-11-30, 예전 30초): 갱신한 지 10초 안에 같은 옛 refresh token 이 **같은 클라이언트**(IP — IPv6 는 /64 — · User-Agent · `X-Client`)에서 다시 오면 그때 준 새 refresh token 을 그대로 다시 준다 (응답을 못 받고 재시도한 앱이 로그아웃되지 않게). **다른 클라이언트**에서 오면 탈취로 보고 그 세션을 끝낸다. 서버를 다시 띄운 직후 등 기록이 없으면 `401 REFRESH_TOKEN_REVOKED`(세션 유지).
@@ -251,7 +249,7 @@
   - 탈퇴 유예 중인 회원의 refresh 는 `403 ACCOUNT_DELETION_SCHEDULED`(`details.deletionDueAt` 만, 복구 토큰 없음) 이고 그 세션은 끝난다. 앱은 시작 화면 → 로그인하면 복구 안내를 받는다.
   - 서버는 refresh token 원문을 저장하지 않는다 (SHA-256 해시만). 앱이 받은 값만 유효하다.
 - **refresh token 으로 로그아웃** (`POST /auth/logout/refresh-token`, 인증 헤더 불필요): `{"refreshToken": "…"}` 의 세션을 끝낸다 (웹 앱은 본문 없이 쿠키로, 응답이 쿠키를 지운다). access token 이 만료돼 `POST /auth/logout` 이 401 이 되는 경우에도 서버 세션이 끝나므로 **앱 로그아웃은 이 API 를 권장**한다. 로테이션으로 이미 폐기된 같은 세션의 옛 토큰이어도 그 세션을 끝낸다. 없는·이미 끝난 토큰도 `204` (토큰이 유효한지 알려 주지 않음), `refreshToken` 누락은 `400`. 인증 레이트 리밋(IP 당) 대상.
-- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제, 비밀번호 변경 잠금) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
+- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, 비밀번호 변경 잠금) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
 - 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
 - **비밀번호를 바꾸면**(`PUT /member/password`) 이 기기만 남기고 다른 기기의 세션은 모두 끝난다 (그 기기들은 다음 요청부터 401).
 - access token 은 모두 세션(`sid`)에 묶인다. `sid` 없는 토큰은 받지 않는다 (401). 토큰의 `memberId` 가 subject(로그인 ID)로 찾은 회원과 다르면(탈퇴 뒤 같은 이메일로 다시 가입한 회원 등) 역시 401.
@@ -309,7 +307,7 @@
 }
 ```
 
-**로그인 응답** (`/auth/login`, `/oauth2/kakao/token`, `/oauth2/apple/token` 공통)
+**로그인 응답** (`/auth/login`, `/oauth2/google/token`, `/auth/account/restore` 공통)
 
 ```json
 {
@@ -322,10 +320,10 @@
 }
 ```
 
-- `terms_consent_required: true` = 약관 동의 기록이 없거나(카카오·Apple 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
+- `terms_consent_required: true` = 약관 동의 기록이 없거나(Google 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
 - 웹 앱(`X-Client: hamalog-app/… (Web)`)은 `"refresh_token": null` 이고 refresh token 은 `Set-Cookie: hamalog_refresh` 로 온다 ([웹 앱 refresh 쿠키](#web-refresh-cookie)). `/auth/account/restore`·`/auth/refresh` 응답도 같다.
 
-**로그인 오류 (이메일·카카오·Apple 공통)**
+**로그인 오류 (이메일·Google 공통)**
 
 | 상황 | 응답 | 앱 처리 |
 | --- | --- | --- |
@@ -333,7 +331,7 @@
 | 이메일·비밀번호 불일치 (없는 이메일 포함) | `401 UNAUTHORIZED` "아이디 또는 비밀번호가 올바르지 않습니다." | 다시 입력 |
 | 같은 계정으로 15분 안에 10번 실패 | `429 LOGIN_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초) | "N분 뒤 다시 시도해 주세요" |
 | 탈퇴 유예 중 (본인 확인은 성공) | `403 ACCOUNT_DELETION_SCHEDULED` + `details.{deletionDueAt, restoreToken, restoreTokenExpiresIn}` | "탈퇴를 취소할까요?" → 예: `POST /auth/account/restore` |
-| 소셜 계정이 같은 내부 ID 의 다른 계정과 겹침 (카카오·Apple) | `409 SOCIAL_ACCOUNT_CONFLICT` | 고객센터 안내 |
+| 소셜 계정이 같은 내부 ID 의 다른 계정과 겹침 (Google) | `409 SOCIAL_ACCOUNT_CONFLICT` | 고객센터 안내 |
 
 ```json
 {
@@ -363,7 +361,7 @@
 }
 ```
 
-- 이메일은 **비밀번호가 맞을 때만** 403 이다 (틀리면 계속 401 → 비밀번호를 모르면 탈퇴 여부를 알 수 없다). 카카오·Apple 은 토큰 검증이 끝난 뒤 403.
+- 이메일은 **비밀번호가 맞을 때만** 403 이다 (틀리면 계속 401 → 비밀번호를 모르면 탈퇴 여부를 알 수 없다). Google 은 ID 토큰 검증이 끝난 뒤 403.
 - `refresh`·기존 access token 으로 오는 요청에는 `restoreToken` 이 없다 (`details.deletionDueAt` 만). 복구는 다시 로그인해서 받은 토큰으로 한다.
 
 **탈퇴 취소 (계정 복구)** (`POST /auth/account/restore`, 인증 불필요)
@@ -376,7 +374,6 @@
 - `restoreToken` 은 로그인 403 을 받은 뒤 **5분 동안 한 번만** 쓸 수 있고, 그 회원에게만 묶인다. 만료·이미 사용·위조, 또는 이미 복구한 계정(같은 회원의 다른 복구 토큰): `401 RESTORE_TOKEN_INVALID` → 앱은 "다시 로그인해 주세요" (다시 로그인하면 새 토큰이 나온다). 누락: `400`.
 - 복구한 계정은 예정 시각이 지났어도 최종 삭제되지 않는다 (서버가 삭제 직전에 탈퇴 예약을 다시 확인한다).
 - 인증 레이트 리밋 대상 (IP 당 분 30회).
-- Apple 계정은 탈퇴 접수 때 Apple 토큰을 이미 폐기했으므로, 복구 뒤 다음 Apple 로그인 때 새로 받은 `authorizationCode` 로 다시 보관한다.
 
 **이메일 가입 여부 확인** (`POST /auth/check-email`, 인증 불필요)
 
@@ -392,51 +389,39 @@
 - 소셜 로그인 내부 주소(`…@oauth2.internal`)는 `400 RESERVED_EMAIL_DOMAIN`.
 - **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 인증 레이트 리밋(IP + loginId 당 분 5회·시간 20회, IP 당 분 30회)으로 대량 조회를 막는다. 로그인 실패 메시지·로그인 잠금은 계속 "이메일 또는 비밀번호" 를 구분하지 않는다 (없는 이메일도 같은 응답).
 
-**카카오 앱 로그인** (`POST /oauth2/kakao/token`, 인증 불필요)
+<a id="google-login"></a>
+**Google 로그인** (`POST /oauth2/google/token`, 인증 불필요, 2026-12)
 
 ```json
-{ "kakaoAccessToken": "카카오 SDK 로그인 결과의 accessToken" }
+{ "idToken": "eyJhbGciOiJSUzI1NiIsImtpZCI6Ij..." }
 ```
 
-- 응답: 위 **로그인 응답**과 같다. 처음 보는 카카오 사용자는 자동 가입된다 (`terms_consent_required: true`).
-- 서버는 카카오 `GET /v1/user/access_token_info` 로 토큰을 발급한 **앱 ID 가 하마로그 카카오 앱인지** 확인한 뒤 `GET /v2/user/me` 로 사용자 정보를 읽는다 (다른 앱에서 받은 토큰 재사용 차단).
-- 카카오 가입자는 이름·휴대폰·생년월일이 `null` 이다 (가짜 값 저장 안 함). 닉네임은 카카오 닉네임이 닉네임 규칙에 맞으면 그 값, 아니면 **`"카카오유저"`** → 앱은 이 값이면 닉네임 설정 화면을 띄운다.
-- 오류: `400`(토큰 누락) · `401 KAKAO_TOKEN_INVALID`(만료·무효 토큰, 다른 앱 토큰) · `403 ACCOUNT_DELETION_SCHEDULED`(탈퇴 유예 중, 위 **로그인 오류** 참고) · `409 SOCIAL_ACCOUNT_CONFLICT`(같은 내부 ID 로 만들어진 비밀번호 계정이 있음 — 이어받지 않는다) · `502 KAKAO_API_ERROR` · `504 EXTERNAL_API_TIMEOUT` · `503 KAKAO_LOGIN_NOT_CONFIGURED`(서버에 카카오 앱 ID 미설정).
-- 같은 사용자의 첫 로그인이 동시에 두 번 와도 둘 다 `200` 이고 회원은 하나만 생긴다.
+- `idToken`: 클라이언트가 Google 에서 받은 **ID 토큰(JWT)** 원문. 필수, 4096자 이하 (누락·빈 값·초과는 `400 INVALID_INPUT` + `violations.idToken`). 다른 필드는 없다 (이름·이메일은 서버가 토큰에서 읽는다).
+- 응답: 위 **로그인 응답**과 같다 (`200`). **웹 앱**(`X-Client: hamalog-app/… (Web)`)이면 `"refresh_token": null` + `Set-Cookie: hamalog_refresh=…` ([웹 앱 refresh 쿠키](#web-refresh-cookie), `/auth/login` 과 같은 계약 — `credentials: 'include'` 필수). 그 밖의 클라이언트는 본문에 `refresh_token`.
+- **ID 토큰 받는 법 (클라이언트)**:
+  - 웹: [Google Identity Services](https://developers.google.com/identity/gsi/web/guides/overview) 의 "Google 계정으로 로그인" 버튼·One Tap. `google.accounts.id.initialize({ client_id: <웹 클라이언트 ID>, callback })` 의 콜백 응답 `credential` 이 ID 토큰이다. 웹 클라이언트의 **승인된 JavaScript 원본**에 `https://hamalog.shop` (로컬은 `http://localhost`, `http://localhost:8081`) 이 있어야 한다. 웹 CSP 는 GIS 경로를 연다 (`deploy/nginx/web.conf`).
+  - 네이티브(iOS·Android): 나중 (지금은 웹만 운영). 붙일 때 그 클라이언트 ID(또는 ID 토큰의 `aud`)를 `GOOGLE_CLIENT_IDS` 에 더한다.
+- **서버 검증** (Google 문서 [Verify the Google ID token on your server side](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) 그대로, Google 의 tokeninfo API 는 부르지 않는다):
+  - 서명: Google 공개키 `https://www.googleapis.com/oauth2/v3/certs` (JWK) 의 RSA 키, `alg = RS256`, 헤더 `kid` 로 고름. 공개키는 응답 `Cache-Control: max-age` 동안 캐시(헤더가 없으면 1시간, 최소 1분·최대 1일)하고, 모르는 `kid` 가 오면 한 번 다시 받는다(1분에 한 번까지).
+  - `iss` = `accounts.google.com` 또는 `https://accounts.google.com`.
+  - `aud`: 모든 값이 서버 설정 `GOOGLE_CLIENT_IDS`(쉼표 구분) 중 하나 — 지금은 **웹 클라이언트 ID**. 다른 앱용으로 발급된 토큰·믿지 않는 `aud` 가 섞인 토큰은 거부.
+  - `exp`·`iat` 필수, 서버 시계와 60초 허용 오차 (만료·미래 발급 거부).
+  - `email_verified == true` (`"true"` 문자열도 받음). 아니면 거부.
+- **회원 식별 = `sub`** (Google: 바뀌지 않고 재사용되지 않는 계정 ID — 이메일은 바뀔 수 있어 식별에 쓰지 않는다). 내부 로그인 ID 는 `google_<sub>@oauth2.internal` (화면에 보여주지 않는다, 이메일 가입·`check-email` 에는 `400 RESERVED_EMAIL_DOMAIN`).
+- **처음이면 가입** (`terms_consent_required: true` → 약관 화면 → `POST /member/terms`): `accountType: "GOOGLE"`, 닉네임 **`"구글유저"`** (앱은 이 값이면 닉네임 화면 — 기본값으로 `name` 을 제안), `name` = 토큰의 `name`(공백 정리·15자), `email` = 토큰의 `email`, 휴대폰·생년월일 `null` (받지 않는다, 이메일 가입의 '본인 정보' 단계는 없다 — 카카오·Apple 과 같음). 다음 로그인부터 이름·이메일은 **비어 있을 때만** 채운다 (앱에서 고친 이름을 덮지 않는다).
+- **계정 연결 규칙 (이메일로 잇지 않는다)**: Google 이메일이 기존 **이메일 가입 계정과 같아도 그 계정으로 로그인되지 않고 별도의 GOOGLE 회원**이 생긴다 (`200`, 다른 `member_id`). 기존 계정은 그대로 비밀번호로 로그인한다. 이메일만 같다는 이유로 남의 계정에 들어가거나, 남이 미리 만들어 둔 계정을 떠안지 않기 위해서다 (카카오·Apple 때와 같은 규칙). 같은 내부 ID(`google_<sub>@oauth2.internal`)에 비밀번호 계정·다른 종류 계정이 있으면 `409 SOCIAL_ACCOUNT_CONFLICT` (이어받지 않음).
+- 같은 Google 계정의 첫 로그인이 동시에 여러 번 와도 모두 `200` 이고 회원은 하나만 생긴다.
+- 탈퇴 유예 중이면 토큰 검증 뒤 `403 ACCOUNT_DELETION_SCHEDULED` + `restoreToken` (위 **로그인 오류**, 복구는 `POST /auth/account/restore`).
+- 인증 레이트 리밋 대상 (IP 당 분 30회·시간 300회, 운영 nginx `auth_limit`).
 
-**Apple로 로그인** (`POST /oauth2/apple/token`, iOS, 인증 불필요)
-
-```json
-{
-  "identityToken": "eyJraWQiOiJXNldjT0tC...",
-  "authorizationCode": "c1a2b3...",
-  "fullName": { "givenName": "하마", "familyName": "김" },
-  "nonce": "앱이 만든 원문 nonce (Apple 요청에는 이 값의 SHA-256 hex)"
-}
-```
-
-- `identityToken`·`nonce` 필수. `fullName` 은 Apple 이 **첫 인증 때만** 주므로 그때만 보내면 된다 (이후 요청 값은 무시).
-- **nonce (필수)**: 앱이 로그인마다 무작위 원문 nonce 를 만들고, `ASAuthorizationAppleIDRequest.nonce` 에는 **그 SHA-256 hex(소문자)** 를, 이 API 에는 **원문**을 보낸다. 서버는 identity token 의 `nonce` 클레임이 SHA-256(원문) 인지 확인한다. 원문을 그대로 Apple 에 넣거나(클레임 = 원문), 토큰의 클레임 값을 그대로 보내면 `401 APPLE_TOKEN_INVALID` (토큰을 가로챈 사람이 재사용하지 못하게). 누락은 `400`(`violations.nonce`).
-- 서버 검증: Apple 공개키(`https://appleid.apple.com/auth/keys`, kid 로 선택·캐시)로 서명, `iss = https://appleid.apple.com`, `aud = 번들 ID`, `exp`, `nonce`.
-- 회원은 Apple `sub` 로 식별한다. 첫 인증의 이름(`"김하마"`, 영문은 `"John Appleseed"`)과 이메일(이메일 가리기면 `…@privaterelay.appleid.com`)을 저장하고, 이후엔 비어 있을 때만 채운다. 휴대폰·생년월일은 받지 않는다. 닉네임은 **`"애플유저"`** → 앱은 이 값이면 닉네임 화면을 띄운다 (Apple 이 준 이름을 기본값으로).
-- `authorizationCode` 는 탈퇴 때 Apple 토큰을 폐기하려고 Apple refresh token 으로 교환·보관하는 데 쓴다 (서버에 Apple 팀 키가 설정되기 전에는 교환하지 않음, 로그인에는 영향 없음).
-- 응답: **로그인 응답**과 같다. 오류: `400`(identityToken·nonce 누락) · `401 APPLE_TOKEN_INVALID`(서명·iss·aud·exp·nonce 불일치) · `403 ACCOUNT_DELETION_SCHEDULED`(탈퇴 유예 중) · `409 SOCIAL_ACCOUNT_CONFLICT` · `502 APPLE_API_ERROR`(공개키 조회 실패) · `503 APPLE_LOGIN_NOT_CONFIGURED`(서버에 번들 ID 미설정).
-
-**Apple 서버 간 알림** (`POST /oauth2/apple/notifications`, Apple 서버 전용)
-
-Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification Endpoint 에 `https://api.hamalog.shop/oauth2/apple/notifications` 를 등록한다.
-
-```json
-{ "payload": "Apple 이 서명한 JWT (events 클레임에 type·sub)" }
-```
-
-| **events.type** | **서버 처리** |
+| 상황 | 응답 |
 | --- | --- |
-| `email-disabled` / `email-enabled` | 이메일 전달 중단/재개 기록 (우리 서버는 아직 이메일을 보내지 않음) |
-| `consent-revoked` | 사용자가 Apple 설정에서 하마로그 사용 중단 → 이 회원의 모든 세션 종료 (refresh token 폐기, 발급된 access token 도 즉시 401) |
-| `account-delete` | Apple 계정 삭제 → 모든 세션 종료 + 회원 탈퇴 예약 (`DELETE /auth/account` 와 같은 30일 유예) |
-
-- 응답: 처리 `200`(본문 없음), 모르는 sub·이벤트도 `200`(무시), 서명·형식 검증 실패 `400 APPLE_NOTIFICATION_INVALID`.
+| `idToken` 누락·빈 값·4096자 초과 | `400 INVALID_INPUT` + `violations.idToken` |
+| 서명·`kid`·`alg`·`iss`·`aud`·`exp`·`iat`·`email_verified`·`sub` 검증 실패 | `401 GOOGLE_TOKEN_INVALID` → 다시 Google 로그인 |
+| 탈퇴 유예 중 | `403 ACCOUNT_DELETION_SCHEDULED` + `details.restoreToken` |
+| 같은 내부 ID 의 이어받을 수 없는 계정 | `409 SOCIAL_ACCOUNT_CONFLICT` → 고객센터 안내 |
+| Google 공개키 조회 실패 | `502 GOOGLE_API_ERROR` · 연결 시간 초과 `504 EXTERNAL_API_TIMEOUT` → 잠시 뒤 다시 |
+| 서버에 `GOOGLE_CLIENT_IDS` 가 없음 | `503 GOOGLE_LOGIN_NOT_CONFIGURED` (토큰을 보지 않는다) → Google 버튼 숨김·안내 |
 
 **로그인 기록 응답** (`GET /auth/login-history?page=0&size=20`)
 
@@ -478,7 +463,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 ```
 
 - 최신순, **최근 90일**(`retentionDays`)만 보여 주고 그보다 오래된 기록은 매일 지운다 (아직 로그인돼 있는 세션의 기록은 남김).
-- 실패 기록 = 이메일 로그인에서 비밀번호가 틀린 경우 (없는 이메일은 남기지 않음). 카카오·Apple 은 실패 기록이 생기지 않는다.
+- 실패 기록 = 이메일 로그인에서 비밀번호가 틀린 경우 (없는 이메일은 남기지 않음). Google 로그인은 실패 기록이 생기지 않는다.
 - `recentFailedCount` = 최근 7일 실패 횟수. 앱은 3 이상이면 "최근 7일 동안 로그인 실패가 N번 있었어요" 배너를 띄운다.
 - `deviceType` = 아이콘용 `MOBILE`·`TABLET`·`DESKTOP`·`UNKNOWN`, `deviceName` = 서버가 User-Agent·`X-Client` 로 만든 이름 ("iPhone · 하마로그 앱", "Android · 하마로그 앱", "Chrome · Mac", 못 읽으면 "알 수 없는 기기"). IP 는 화면에 표시하지 않는다.
 - `isActive` = 아직 로그인된 세션인지, `logoutTime` = 그 세션이 끝난 시각.
@@ -539,7 +524,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 내 정보 조회 | `/member/profile` | `GET` | 계정 종류·약관 동의 상태 포함 |
 | 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 (생략·null = 그대로). 휴대폰 번호는 빈 문자열 `""` 이면 지운다 |
 | 비밀번호 변경 | `/member/password` | `PUT` | 이메일 계정만, 현재 비밀번호 확인 필요. `204` |
-| 약관 동의 | `/member/terms` | `POST` | 카카오·Apple 가입 후, 약관 개정 후 |
+| 약관 동의 | `/member/terms` | `POST` | Google 가입 후, 약관 개정 후 |
 | 선택 동의 변경 | `/member/consents` | `PUT` | 야간 알림·마케팅 동의 켜기/끄기 |
 
 **회원 프로필 데이터 구조**
@@ -570,26 +555,26 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 | **필드** | **설명** |
 | --- | --- |
-| `accountType` | `EMAIL` · `KAKAO` · `APPLE`. 마이 > 로그인 정보의 계정 종류, 비밀번호 변경 행은 `EMAIL` 만 |
-| `loginId` | 이메일 계정은 이메일. 카카오·Apple 은 내부 식별자(`kakao_…@oauth2.internal`)라 화면에 보여주지 않는다 |
-| `email` | `EMAIL` = loginId, `APPLE` = Apple 이 준 이메일(가리기면 `…@privaterelay.appleid.com` → "이메일 가림" 표시, 없으면 null), `KAKAO` = null |
-| `name` · `phoneNumber` · `birth` | 이메일 가입은 필수값. 카카오는 셋 다 null, Apple 은 이름만 첫 인증 때 받고 나머지 null |
+| `accountType` | `EMAIL` · `GOOGLE` (2026-12 추가) · `KAKAO` · `APPLE`(제거된 예전 소셜 로그인 — 옛 회원 행만, 새로 생기지 않음). 마이 > 로그인 정보의 계정 종류, 비밀번호 변경 행은 `EMAIL` 만 |
+| `loginId` | 이메일 계정은 이메일. 소셜 계정은 내부 식별자(`google_…@oauth2.internal`, 예전 `kakao_…`·`apple_…`)라 화면에 보여주지 않는다 |
+| `email` | `EMAIL` = loginId, `GOOGLE` = Google 계정 이메일(가입 때 값, `email_verified` 확인), `APPLE` = Apple 이 준 이메일(없으면 null), `KAKAO` = null |
+| `name` · `phoneNumber` · `birth` | 이메일 가입은 필수값. `GOOGLE` 은 이름만 Google 이 준 값(없으면 null)이고 휴대폰·생년월일은 null (예전 카카오는 셋 다 null, Apple 은 이름만) |
 | `termsAgreedAt` | 필수 약관 동의 시각. **null 이면 동의한 적 없음** → 앱이 첫 진입 때 약관 화면을 띄운다 |
 | `termsConsentRequired` | 동의한 적 없거나 약관이 개정됨(동의한 버전 ≠ 서버 현재 버전) → 약관 화면 필요 |
 | `currentTermsVersion` | 서버 현재 필수 약관 버전 — 동의 요청의 `version` 에 그대로 쓴다 |
 | `missingConsents` | 새로 동의받아야 하는 필수 항목(`ageOver14`·`termsOfService`·`privacyPolicy`·`sensitiveInfo`). 동의한 적 없으면 4개 전부, v1 회원이면 `["sensitiveInfo"]`, 최신이면 `[]`. 재동의 화면은 이 항목만 보여주고, `POST /member/terms` 의 `required` 에는 **이 항목만 true 로** 보내면 된다(나머지는 생략 가능 — 보내도 기존 동의 시각을 유지). 항목별 동의 시각은 실제로 체크한 시점만 남는다. 재동의 전 API 접근은 약관 가드와 같다(조회·삭제·로그아웃 허용, 기록 저장 차단) |
 | `optionalConsents` | 선택 동의 3개, 항목마다 동의 여부와 동의 시각 (광고성 정보 수신 동의 일시 기록) |
 
-카카오 계정 예:
+Google 계정 예 (가입 직후, 약관 동의 전):
 
 ```json
 {
   "memberId": 7,
-  "loginId": "kakao_123456789@oauth2.internal",
-  "accountType": "KAKAO",
-  "email": null,
-  "name": null,
-  "nickName": "카카오유저",
+  "loginId": "google_109876543210987654321@oauth2.internal",
+  "accountType": "GOOGLE",
+  "email": "hama@gmail.com",
+  "name": "김하마",
+  "nickName": "구글유저",
   "phoneNumber": null,
   "birth": null,
   "createdAt": "2026-11-29T10:00:00",
@@ -636,13 +621,13 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 }
 ```
 
-- 회원가입의 `agreements` 와 같은 모양·규칙 (`version` = 서버 현재 버전). 단 `required` 는 **새로 동의받아야 하는 항목(`missingConsents`)만** 있으면 된다 — 동의한 적 없는 회원(카카오·Apple 첫 가입)은 4개 모두, v1 회원의 재동의는 `{"sensitiveInfo": true}` 만. 그 항목이 false 거나 빠지면 `400 INVALID_INPUT` + `violations["required.<항목>"]` (예: `"required.sensitiveInfo": "건강 정보 처리에 동의해 주세요."`, 예전에는 빠진 항목이 violations 없는 `TERMS_REQUIRED_NOT_AGREED` 였다). 이미 동의한 항목을 false 로 보내도 `400 INVALID_INPUT`(요청 검증).
+- 회원가입의 `agreements` 와 같은 모양·규칙 (`version` = 서버 현재 버전). 단 `required` 는 **새로 동의받아야 하는 항목(`missingConsents`)만** 있으면 된다 — 동의한 적 없는 회원(Google 첫 가입)은 4개 모두, v1 회원의 재동의는 `{"sensitiveInfo": true}` 만. 그 항목이 false 거나 빠지면 `400 INVALID_INPUT` + `violations["required.<항목>"]` (예: `"required.sensitiveInfo": "건강 정보 처리에 동의해 주세요."`, 예전에는 빠진 항목이 violations 없는 `TERMS_REQUIRED_NOT_AGREED` 였다). 이미 동의한 항목을 false 로 보내도 `400 INVALID_INPUT`(요청 검증).
 - `optional` 을 생략하면 기존 선택 동의를 그대로 둔다 (처음 동의면 모두 미동의). 보내면 그 값으로 바꾼다.
 - 여러 번 보내도 된다 (약관 개정 후 재동의 시 버전·동의 시각이 갱신됨).
 
 **약관 동의 전 건강 기록 저장 차단** (G3 — 개인정보 수집·이용 동의 없이 건강정보를 저장하지 않음)
 
-`termsConsentRequired: true` 인 회원(카카오·Apple 첫 가입, 예전 회원, 약관 개정 후)이 아래 경로에 **POST·PUT·PATCH** 를 보내면 저장하지 않고 `403 TERMS_CONSENT_REQUIRED` 를 준다. `POST /member/terms` 가 성공하면 바로 풀린다.
+`termsConsentRequired: true` 인 회원(Google 첫 가입, 예전 회원, 약관 개정 후)이 아래 경로에 **POST·PUT·PATCH** 를 보내면 저장하지 않고 `403 TERMS_CONSENT_REQUIRED` 를 준다. `POST /member/terms` 가 성공하면 바로 풀린다.
 
 | 막는 경로 (하위 경로 포함) | 막지 않는 것 |
 | --- | --- |
@@ -2373,17 +2358,13 @@ curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOK
 | `NO_CONSENT_UPDATE_DATA` | 변경할 동의 항목이 없습니다. | 400 |
 | `TERMS_CONSENT_REQUIRED` | 약관에 동의한 뒤 건강 기록을 저장할 수 있어요. (약관 미동의 회원의 건강 기록 POST·PUT·PATCH) | 403 |
 
-**소셜 로그인 관련**
+**소셜 로그인 관련** (2026-12: `KAKAO_*`·`APPLE_*` 코드는 로그인 제거와 함께 없어졌다)
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `KAKAO_TOKEN_INVALID` | 카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. | 401 |
-| `KAKAO_API_ERROR` | 카카오 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
-| `KAKAO_LOGIN_NOT_CONFIGURED` | 카카오 로그인 설정이 완료되지 않았습니다. | 503 |
-| `APPLE_TOKEN_INVALID` | Apple 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. | 401 |
-| `APPLE_API_ERROR` | Apple 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. | 502 |
-| `APPLE_LOGIN_NOT_CONFIGURED` | Apple 로그인 설정이 완료되지 않았습니다. | 503 |
-| `APPLE_NOTIFICATION_INVALID` | Apple 알림을 검증하지 못했습니다. | 400 |
+| `GOOGLE_TOKEN_INVALID` | Google 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요. (ID 토큰 서명·iss·aud·exp·iat·email_verified 검증 실패) | 401 |
+| `GOOGLE_API_ERROR` | Google 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요. (Google 공개키 조회 실패) | 502 |
+| `GOOGLE_LOGIN_NOT_CONFIGURED` | Google 로그인 설정이 완료되지 않았습니다. (서버에 `GOOGLE_CLIENT_IDS` 없음) | 503 |
 | `SOCIAL_ACCOUNT_CONFLICT` | 이 소셜 계정으로는 로그인할 수 없어요. 고객센터에 문의해 주세요. (같은 내부 ID 의 비밀번호 계정·다른 종류 계정을 이어받지 않음) | 409 |
 | `EXTERNAL_API_TIMEOUT` | 외부 API 응답 시간이 초과되었습니다. | 504 |
 

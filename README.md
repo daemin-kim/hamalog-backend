@@ -118,9 +118,7 @@ Hamalog는 높은 코드 품질을 위해 1,300개 이상의 테스트 케이스
 | `JWT_EXPIRY` | `1800000` | 액세스 토큰 만료(ms, 30분) |
 | `JWT_REFRESH_TOKEN_EXPIRY` | `604800000` | 리프레시 토큰 만료(ms) |
 | `HAMALOG_ENCRYPTION_KEY` | (필수) | AES-256 암호화 키 (Base64) |
-| `KAKAO_CLIENT_ID` / `KAKAO_CLIENT_SECRET` | (필수) | 카카오 OAuth2 앱 크레덴셜 |
-| `KAKAO_REDIRECT_URI` | - | 카카오 OAuth2 리다이렉트 URI |
-| `FRONTEND_URL` | - | 프런트엔드 베이스 URL |
+| `GOOGLE_CLIENT_IDS` | (비면 Google 로그인 503) | Google 로그인 ID 토큰 `aud` 로 받을 OAuth 클라이언트 ID (쉼표 구분, 지금은 웹 클라이언트) |
 | `ALLOWED_ORIGINS` | `https://api.hamalog.shop,http://localhost:3000` | CORS 허용 Origin |
 | `SPRING_DATA_REDIS_HOST` / `SPRING_DATA_REDIS_PORT` | `localhost` / `6379` | Redis 호스트/포트 |
 | `SPRING_DATA_REDIS_PASSWORD` | (선택) | Redis 비밀번호 |

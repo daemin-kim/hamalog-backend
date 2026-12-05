@@ -11,11 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.auth.response.LoginResponse;
-import com.Hamalog.service.oauth2.KakaoApiClient;
-import com.Hamalog.service.oauth2.KakaoTokenInfo;
-import com.Hamalog.service.oauth2.KakaoUserInfo;
+import com.Hamalog.service.oauth2.GooglePublicKeyClient;
+import com.Hamalog.service.oauth2.GoogleTestTokens;
 import java.time.LocalDateTime;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +34,7 @@ import tools.jackson.databind.JsonNode;
 class AccountRestoreE2ETest extends BaseE2ETest {
 
     @MockitoBean
-    private KakaoApiClient kakaoApiClient;
+    private GooglePublicKeyClient googlePublicKeyClient;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -209,27 +207,27 @@ class AccountRestoreE2ETest extends BaseE2ETest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    @DisplayName("카카오: 탈퇴 신청 뒤 카카오 로그인은 403 + 복구 토큰, 복구하면 같은 회원으로 로그인")
-    void kakaoLoginBlockedThenRestored() throws Exception {
-        long kakaoId = ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_000_000_000L);
-        given(kakaoApiClient.fetchTokenInfo("kakao-token")).willReturn(new KakaoTokenInfo(kakaoId, 1234567L, 3600));
-        given(kakaoApiClient.fetchUserInfo("kakao-token")).willReturn(new KakaoUserInfo(kakaoId, "하마"));
-        JsonNode first = body(mockMvc.perform(post("/oauth2/kakao/token").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"kakaoAccessToken\":\"kakao-token\"}")).andExpect(status().isOk()));
+    @DisplayName("Google: 탈퇴 신청 뒤 Google 로그인은 403 + 복구 토큰, 복구하면 같은 회원으로 로그인")
+    void googleLoginBlockedThenRestored() throws Exception {
+        given(googlePublicKeyClient.fetchPublicKeys()).willReturn(GoogleTestTokens.jwks());
+        String googleLogin = "{\"idToken\":\"" + GoogleTestTokens.idToken(GoogleTestTokens.newSub(), "restore@gmail.com", "하마")
+                + "\"}";
+        JsonNode first = body(mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON)
+                .content(googleLogin)).andExpect(status().isOk()));
         mockMvc.perform(delete("/auth/account")
                         .header("Authorization", "Bearer " + first.get("access_token").asString()))
                 .andExpect(status().isNoContent());
 
-        String restoreToken = body(mockMvc.perform(post("/oauth2/kakao/token").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kakaoAccessToken\":\"kakao-token\"}"))
+        String restoreToken = body(mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON)
+                        .content(googleLogin))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_DELETION_SCHEDULED"))).at("/details/restoreToken").asString();
 
         restore(restoreToken)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.member_id").value(first.get("member_id").asLong()));
-        mockMvc.perform(post("/oauth2/kakao/token").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kakaoAccessToken\":\"kakao-token\"}"))
+        mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON)
+                        .content(googleLogin))
                 .andExpect(status().isOk());
     }
 }

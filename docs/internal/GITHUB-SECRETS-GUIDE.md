@@ -10,7 +10,7 @@
 
 ## 원칙
 
-- **앱 비밀값(DB·Redis 비밀번호, JWT_SECRET, HAMALOG_ENCRYPTION_KEY, 터널 토큰, 카카오·Apple 값)은 GitHub 에 두지 않는다.**
+- **앱 비밀값(DB·Redis 비밀번호, JWT_SECRET, HAMALOG_ENCRYPTION_KEY, 터널 토큰, Google 클라이언트 ID)은 GitHub 에 두지 않는다.**
   운영 서버 `/opt/hamalog/.env` 에만 있다 (템플릿: [deploy/.env.example](../../deploy/.env.example)).
 - GitHub 에는 서버에 SSH 로 접속해 배포하는 데 필요한 값만 둔다.
 - 이미지 푸시(GHCR)와 서버의 이미지 pull 은 워크플로의 `GITHUB_TOKEN` 으로 한다 (별도 토큰 불필요).

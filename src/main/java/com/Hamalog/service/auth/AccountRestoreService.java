@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 탈퇴 취소 (유예 기간 중 계정 복구)
  *
  * <p>정책 (hamalog-app ux/screens/auth.md §2-1, D11/G6): 탈퇴를 신청한 회원은 유예 기간(30일) 동안 로그인할 수 없다
- * (403 ACCOUNT_DELETION_SCHEDULED). 본인 확인을 마친 로그인(이메일 비밀번호·카카오·Apple 토큰)에는 1회용 복구 토큰
+ * (403 ACCOUNT_DELETION_SCHEDULED). 본인 확인을 마친 로그인(이메일 비밀번호·Google ID 토큰)에는 1회용 복구 토큰
  * (5분, {@link AccountRestoreTokenStore})을 주고, 앱이 그 토큰으로 이 API 를 부르면 탈퇴 예약을 취소하고
  * 로그인 응답(새 세션)을 준다. 토큰만으로 복구하므로 비밀번호·소셜 토큰을 다시 받지 않는다.
  */

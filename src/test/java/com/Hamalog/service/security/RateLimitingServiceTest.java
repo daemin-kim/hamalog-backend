@@ -113,7 +113,7 @@ class RateLimitingServiceTest {
         }
 
         @Test
-        @DisplayName("loginId 가 없으면(카카오·Apple·로그아웃·탈퇴 취소) IP 버킷만, 초과면 Retry-After 초를 올림")
+        @DisplayName("loginId 가 없으면(Google 토큰 로그인·로그아웃·탈퇴 취소) IP 버킷만, 초과면 Retry-After 초를 올림")
         @SuppressWarnings("unchecked")
         void ipOnlyAndBlocked() {
             scriptReturns(List.of(0L, 0L, 1_500L));

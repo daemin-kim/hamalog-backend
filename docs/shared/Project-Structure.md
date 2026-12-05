@@ -139,7 +139,7 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `MedicationStatsController.java` | 복약 통계 (이행률, 요약) |
 | | `MedicationTimeController.java` | 복약 알림 시간 CRUD |
 | | `MedicationScheduleGroupController.java` | 복약 스케줄 그룹 관리 |
-| `controller/oauth2/` | `OAuth2Controller.java` | 카카오 OAuth2 로그인 처리 |
+| `controller/oauth2/` | `OAuth2Controller.java` | Google 로그인 (`POST /oauth2/google/token`, ID 토큰 교환) |
 | `controller/sideEffect/` | `SideEffectController.java` | 부작용 기록 CRUD, 목록 조회 |
 | `controller/export/` | `ExportController.java` | 데이터 내보내기 (JSON/CSV) |
 | `controller/notification/` | `NotificationController.java` | 알림 설정 조회·수정 (발송은 앱 기기 로컬 알림) |
@@ -156,10 +156,7 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `AuthenticationService.java` | 로그인/로그아웃/토큰 관리 (로그인 응답 발급 공통) |
 | | `MemberDeletionService.java` | 회원 탈퇴 및 관련 데이터 삭제 |
 | | `MemberConsentService.java` | 약관 동의 기록·선택 동의 변경·동의 필요 여부 |
-| | `KakaoOAuth2AuthService.java` | 카카오 앱 로그인 (SDK 토큰 → 하마로그 토큰) |
-| | `AppleOAuth2AuthService.java` | Apple로 로그인 (identity token → 하마로그 토큰) |
-| | `AppleNotificationService.java` | Apple 서버 간 알림 처리 |
-| | `AppleTokenRevocationHandler.java` | 탈퇴 접수 시 Apple 토큰 폐기 |
+| | `GoogleOAuth2AuthService.java` | Google 로그인 (ID 토큰 → 하마로그 토큰) |
 | | `MemberProfileService.java` | 회원 프로필 조회/수정, 비밀번호 변경 |
 | | `LoginHistoryService.java` | 로그인 이력 및 세션 관리 **(신규)** |
 | `service/diary/` | `MoodDiaryService.java` | 마음 일기 비즈니스 로직 |
@@ -175,13 +172,10 @@ HTTP 요청을 처리하는 REST API 컨트롤러 계층입니다.
 | | `RecentSideEffectService.java` | 최근 & MY 증상 (14일), 최근에서 숨기기 |
 | | `SideEffectMasterDataService.java` | 시스템 증상 마스터 동기화 (시작 시 `SideEffectMasterDataInitializer`) |
 | `service/sleep/` | `SleepRecordService.java` | 수면 기록 CRUD (기상 날짜당 1건) |
-| `service/oauth2/` | `KakaoOAuth2UserService.java` | 웹 카카오 OAuth2 사용자 서비스 |
-| | `KakaoMemberService.java` | 카카오 회원 조회·생성 (웹·앱 공통) |
-| | `KakaoApiClient.java` / `RestTemplateKakaoApiClient.java` | 카카오 API (토큰 정보·사용자 정보) |
-| | `AppleTokenVerifier.java` | Apple JWT(identity token·알림) 서명·클레임 검증, 공개키 캐시 |
-| | `ApplePublicKeyClient.java` / `RestTemplateApplePublicKeyClient.java` | Apple JWKS 조회 |
-| | `AppleAuthClient.java` / `UnconfiguredAppleAuthClient.java` | Apple 토큰 교환·폐기 (팀 키 설정 전엔 미동작) |
-| | `AppleMemberService.java` | Apple 회원 조회·생성·상태 변경 |
+| `service/oauth2/` | `GoogleIdTokenVerifier.java` | Google ID 토큰 서명·iss·aud·exp·iat·email_verified 검증, 공개키 캐시(max-age) |
+| | `GooglePublicKeyClient.java` / `RestTemplateGooglePublicKeyClient.java` | Google JWKS 조회 (+ Cache-Control max-age) |
+| | `GoogleMemberService.java` | Google 회원 조회·생성 (sub 로 식별, 이메일로 잇지 않음) |
+| | `SocialMemberResolver.java` | 소셜 회원 찾기·만들기 공통 규칙 (이어받기 금지·첫 로그인 동시 요청) |
 | `service/security/` | `RateLimitingService.java` | 요청 제한 서비스 |
 | | `RefreshTokenService.java` | 리프레시 토큰 관리 |
 | `service/export/` | `ExportService.java` | 데이터 내보내기 서비스 |
@@ -216,7 +210,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | `domain/notification/` | `NotificationSettings.java` | 알림 설정 엔티티 **(신규)** |
 | | `DeviceType.java` | 디바이스 타입 Enum **(신규)** |
 | | `NotificationType.java` | 알림 타입 Enum **(신규)** |
-| `domain/events/member/` | `MemberDeletedEvent.java` | 탈퇴 접수 이벤트 (커밋 후 Apple 토큰 폐기용, 회원 ID 만) |
 | `domain/idClass/` | `MedicationScheduleMedicationScheduleGroupId.java` | 복합 키 클래스 |
 | | `SideEffectSideEffectRecordId.java` | 복합 키 클래스 |
 
@@ -302,7 +295,6 @@ JPA 엔티티 및 도메인 모델을 정의합니다.
 | | `BotProtectionFilter.java` | 봇 차단 필터 |
 | | `RequestSizeMonitoringFilter.java` | 요청 크기 모니터링 필터 |
 | | `TrustedProxyService.java` | 신뢰 프록시 서비스 |
-| `security/oauth2/` | `OAuth2AuthenticationSuccessHandler.java` | OAuth2 인증 성공 핸들러 |
 | `security/csrf/` | `CsrfTokenProvider.java` | CSRF 토큰 제공자 |
 | `security/encryption/` | `DataEncryptionUtil.java` | 데이터 암호화 유틸리티 |
 | | `EncryptedStringConverter.java` | 암호화된 문자열 변환기 |
@@ -422,7 +414,7 @@ Aspect 는 없습니다. 예전 `aop/` 패키지(로깅·성능·감사·재시�
 | JPA | Hibernate 설정 |
 | Security | JWT 시크릿, 만료 시간 |
 | Redis | 캐시 및 세션 저장소 설정 |
-| OAuth2 | 카카오 OAuth2 설정 |
+| Google 로그인 | `hamalog.oauth2.google.client-ids` (`GOOGLE_CLIENT_IDS`) |
 | Logging | 로그 레벨 설정 |
 | Actuator | 모니터링 엔드포인트 설정 |
 
@@ -513,10 +505,9 @@ AWS Lightsail 서울 · Ubuntu 24.04 · 2 GB RAM · 2 vCPU   /opt/hamalog (docke
 | **Core** | `spring-boot-starter-webmvc` | Spring MVC 웹 애플리케이션 (Jackson 3 포함) |
 | | `spring-boot-starter-data-jpa` | JPA/Hibernate |
 | | `spring-boot-starter-validation` | Bean Validation |
-| | `spring-boot-starter-restclient` | RestTemplateBuilder (카카오·Apple API 호출) |
+| | `spring-boot-starter-restclient` | RestTemplateBuilder (Google 공개키·Discord 알림 호출) |
 | | `spring-boot-starter-flyway`, `flyway-mysql` | DB 마이그레이션 (스타터가 없으면 Boot 4 는 Flyway 를 실행하지 않음) |
 | **Security** | `spring-boot-starter-security` | Spring Security |
-| | `spring-boot-starter-security-oauth2-client` | OAuth2 클라이언트 (웹 카카오 로그인) |
 | | `jjwt-api`, `jjwt-impl`, `jjwt-jackson` | JWT 토큰 처리 |
 | **Database** | `mysql-connector-j` | MySQL 드라이버 |
 | | `h2` | H2 인메모리 DB (개발용) |

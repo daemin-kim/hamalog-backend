@@ -15,7 +15,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 소셜(카카오·Apple) 회원 찾기·만들기 공통 규칙
+ * 소셜(Google) 회원 찾기·만들기 공통 규칙 (카카오·Apple 때 만든 규칙을 그대로 쓴다)
  *
  * <ul>
  *   <li><b>남의 계정을 이어받지 않는다</b>: 같은 내부 loginId 의 회원이 있어도 계정 종류가 그 소셜 종류가 아니거나
@@ -28,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       트랜잭션 시작 시점 스냅샷이라 방금 커밋된 행을 못 본다. 커넥션을 쥔 채 REQUIRES_NEW 를 열면 동시 요청이 몰릴 때
  *       커넥션 풀이 바닥나 서로 기다리므로 그것도 쓰지 않는다.)</li>
  * </ul>
- * 호출하는 쪽은 트랜잭션 밖이어야 각 단계가 따로 커밋된다 (카카오·Apple 서비스의 findOrCreate 는 트랜잭션을 열지 않는다).
+ * 호출하는 쪽은 트랜잭션 밖이어야 각 단계가 따로 커밋된다 ({@link GoogleMemberService#findOrCreate} 는 트랜잭션을 열지 않는다).
  */
 @Slf4j
 @Component
@@ -49,7 +49,7 @@ public class SocialMemberResolver {
      * 소셜 회원을 찾고, 없으면 만든다.
      *
      * @param loginId     소셜 내부 loginId
-     * @param accountType 기대하는 계정 종류 (KAKAO / APPLE)
+     * @param accountType 기대하는 계정 종류 (GOOGLE)
      * @param newMember   없을 때 저장할 회원
      * @param onAdopted   이어받은 회원에 적용할 변경 (같은 트랜잭션에서 저장된다)
      * @return 이 소셜 계정의 회원

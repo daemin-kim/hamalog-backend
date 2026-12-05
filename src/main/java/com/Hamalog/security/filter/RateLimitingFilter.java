@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  *       인코딩된 구분자 등 뜻이 모호한 경로는 여기서 400 INVALID_REQUEST_PATH 로 끝낸다.</li>
  *   <li>키: 인증 API 는 IP + 본문의 loginId (+ IP 전체), 그 밖의 API 는 access token 의 회원 ID
  *       (서명이 맞는 토큰이 없으면 IP). 통신사 CGNAT 처럼 여러 사용자가 한 IP 를 쓸 때 서로의 한도를 쓰지 않는다.</li>
- *   <li>인증 없이 부르는 경로({@link #UNLIMITED_PREFIXES}: 토큰 갱신·OAuth2 웹 흐름·문서·헬스체크)는 세지 않는다.
+ *   <li>인증 없이 부르는 경로({@link #UNLIMITED_PREFIXES}: 토큰 갱신·문서·헬스체크)는 세지 않는다.
  *       나머지(인증이 필요한 모든 경로, {@code /member/**} 포함)는 회원 기본 버킷을 쓰고, 건강 기록 쓰기와 무거운 조회
  *       ({@code /export/**}·{@code /report}·{@code /medication-stats/**}·{@code /home/calendar})는 더 좁은 버킷도 함께 쓴다.
  *       예전에는 건강 기록 4개 경로만 셌다.</li>
@@ -71,8 +71,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "/auth/logout",
         "/auth/logout/refresh-token",
         "/auth/account/restore",
-        "/oauth2/kakao/token",
-        "/oauth2/apple/token"
+        "/oauth2/google/token"
     );
 
     /**
@@ -102,13 +101,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     /**
      * 세지 않는 경로 (인증 없이 부르거나 운영 도구). 토큰 갱신은 refresh token(256비트) 자체가 비밀이라 IP 한도로 묶지 않는다
-     * (공유 IP 의 많은 사용자가 같이 갱신한다). OAuth2 웹 흐름·Apple 서버 알림은 외부가 부른다. 그 밖의 경로는 모두 센다.
+     * (공유 IP 의 많은 사용자가 같이 갱신한다). 그 밖의 경로는 모두 센다 — 예전 웹 OAuth2 흐름({@code /oauth2/**}·
+     * {@code /login/oauth2/**})·Apple 서버 알림을 위해 비워 두던 자리는 그 흐름을 없애며 뺐다 (지금 /oauth2 아래는 인증 레이트 리밋을
+     * 쓰는 {@code /oauth2/google/token} 뿐).
      */
     static final Set<String> UNLIMITED_PREFIXES = Set.of(
         "/auth/refresh",
         "/error",
-        "/oauth2",
-        "/login/oauth2",
         "/v3/api-docs",
         "/swagger-ui",
         "/swagger-ui.html",

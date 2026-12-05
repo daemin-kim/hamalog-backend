@@ -50,7 +50,7 @@ class BusinessClockRulesTest {
             Map.entry("com.Hamalog.service.security.RateLimitingService", "요청 제한 창"),
             Map.entry("com.Hamalog.service.auth.AccountRestoreTokenStore", "탈퇴 복구 토큰 TTL"),
             Map.entry("com.Hamalog.service.alert.DiscordAlertService", "장애 알림 시각·알림 제한"),
-            Map.entry("com.Hamalog.service.oauth2.AppleTokenVerifier", "Apple identity token exp/iat 검증·공개키 재조회 간격"),
+            Map.entry("com.Hamalog.service.oauth2.GoogleIdTokenVerifier", "Google ID 토큰 exp/iat 검증·공개키 캐시(max-age)·재조회 간격"),
             Map.entry("com.Hamalog.controller.auth.CsrfController", "CSRF 토큰 응답의 서버 시각 (토큰 만료와 같은 실제 시각)"));
 
     private static final Set<String> TIME_TYPES = Set.of(

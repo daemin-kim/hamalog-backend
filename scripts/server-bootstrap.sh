@@ -193,7 +193,7 @@ if [[ -n "$MISSING" ]]; then
 else
   echo "  1) $ENV_FILE 의 값이 모두 채워져 있습니다."
 fi
-echo "     그 밖에 KAKAO_APP_ID, APPLE_CLIENT_ID 도 확인하세요."
+echo "     그 밖에 GOOGLE_CLIENT_IDS(Google 웹 클라이언트 ID)도 확인하세요."
 echo "  2) .env 를 서버 밖 안전한 곳(비밀번호 관리자)에도 보관하세요. 특히 HAMALOG_ENCRYPTION_KEY."
 echo "  3) GitHub → Actions → Deploy to server → Run workflow 로 첫 배포 (docs/deploy/DEPLOY.md)"
 echo "     웹(hamalog.shop)은 앱 저장소 CI 가 $APP_DIR/scripts/deploy-web.sh 로 올린다 (DEPLOY.md 15장)"

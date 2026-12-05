@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  */
 public final class LoginIds {
 
-    /** 소셜 로그인 회원의 내부 loginId 도메인 ({@code kakao_<회원번호>@oauth2.internal}, {@code apple_<sub>@oauth2.internal}) */
+    /** 소셜 로그인 회원의 내부 loginId 도메인 ({@code google_<sub>@oauth2.internal}, 예전 {@code kakao_<회원번호>@…}·{@code apple_<sub>@…}) */
     public static final String SOCIAL_INTERNAL_DOMAIN = "oauth2.internal";
 
     /** 로그인 ID 최대 길이 (member.login_id VARCHAR(100)) */

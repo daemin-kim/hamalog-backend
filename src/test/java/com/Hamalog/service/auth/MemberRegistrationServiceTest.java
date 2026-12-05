@@ -213,7 +213,7 @@ class MemberRegistrationServiceTest {
     }
 
     @Nested
-    @DisplayName("소셜 로그인 내부 도메인 가입 차단 (카카오·Apple 계정 가로채기 방지)")
+    @DisplayName("소셜 로그인 내부 도메인 가입 차단 (Google·예전 카카오·Apple 계정 가로채기 방지)")
     class ReservedSocialDomainTest {
 
         @org.junit.jupiter.params.ParameterizedTest(name = "[{index}] {0}")
@@ -221,6 +221,8 @@ class MemberRegistrationServiceTest {
                 "kakao_123@oauth2.internal",
                 "KAKAO_123@OAUTH2.INTERNAL",
                 "apple_001.abc.0123@oauth2.internal",
+                "google_109876543210987654321@oauth2.internal",
+                "GOOGLE_109876543210987654321@OAuth2.Internal",
                 "x@sub.oauth2.internal",
                 "kakao_123@oauth2.internal.",
                 "kakao_123@oauth2.ínternal",          // 악센트 (MySQL unicode_ci 는 같은 값으로 본다)

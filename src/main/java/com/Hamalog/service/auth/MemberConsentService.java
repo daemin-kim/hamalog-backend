@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 회원 약관 동의 서비스
  *
- * <p>회원가입·약관 동의(카카오 가입 후, 약관 개정 후)·선택 동의 변경을 처리하고,
+ * <p>회원가입·약관 동의(소셜 가입 후, 약관 개정 후)·선택 동의 변경을 처리하고,
  * 로그인·프로필 응답에 들어갈 동의 상태를 계산한다.
  *
  * @see MemberConsent
@@ -62,7 +62,7 @@ public class MemberConsentService {
     }
 
     /**
-     * 약관 동의 기록 (POST /member/terms). 카카오 가입 후 첫 동의, 약관 개정 후 재동의에 쓴다.
+     * 약관 동의 기록 (POST /member/terms). 소셜(Google) 가입 후 첫 동의, 약관 개정 후 재동의에 쓴다.
      *
      * @throws CustomException TERMS_REQUIRED_NOT_AGREED, TERMS_VERSION_MISMATCH
      */

@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
-import com.Hamalog.domain.events.member.MemberDeletedEvent;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
@@ -22,12 +21,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MemberDeletionService 테스트")
@@ -41,9 +38,6 @@ class MemberDeletionServiceTest {
 
     @Mock
     private LoginSessionService loginSessionService;
-
-    @Mock
-    private ApplicationEventPublisher eventPublisher;
 
     /** 업무 시각은 주입받은 Clock 으로 읽는다 */
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
@@ -89,7 +83,6 @@ class MemberDeletionServiceTest {
             // then
             verify(authenticationService).blacklistToken(token);
             verify(memberRepository, never()).delete(testMember);
-            verify(eventPublisher).publishEvent(any(MemberDeletedEvent.class));
             // 탈퇴를 접수하면 모든 기기에서 로그아웃
             verify(loginSessionService).endAllSessions(testMember.getMemberId());
             assertThat(testMember.isDeletionScheduled()).isTrue();
@@ -113,7 +106,7 @@ class MemberDeletionServiceTest {
                 .hasMessage(ErrorCode.MEMBER_NOT_FOUND.getMessage());
 
             verify(memberRepository, never()).delete(any());
-            verify(eventPublisher, never()).publishEvent(any());
+            verify(loginSessionService, never()).endAllSessions(any());
         }
 
         @Test
@@ -131,7 +124,6 @@ class MemberDeletionServiceTest {
             // then
             verify(authenticationService, never()).blacklistToken(anyString());
             verify(memberRepository, never()).delete(testMember);
-            verify(eventPublisher).publishEvent(any(MemberDeletedEvent.class));
             assertThat(testMember.isDeletionScheduled()).isTrue();
         }
 
@@ -205,53 +197,6 @@ class MemberDeletionServiceTest {
 
             // then
             verify(authenticationService, never()).blacklistToken(anyString());
-        }
-    }
-
-    @Nested
-    @DisplayName("이벤트 발행 테스트")
-    class EventPublishingTest {
-
-        @Test
-        @DisplayName("회원 탈퇴 시 MemberDeletedEvent가 회원 ID만 담아 발행된다")
-        void deleteMember_EventPublishedWithMemberIdOnly() {
-            // given
-            String loginId = "test@example.com";
-            String token = "valid-jwt-token";
-
-            given(authenticationService.isValidTokenFormat(token)).willReturn(true);
-            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
-
-            // when
-            memberDeletionService.deleteMember(1L, token);
-
-            // then
-            ArgumentCaptor<MemberDeletedEvent> eventCaptor = ArgumentCaptor.forClass(MemberDeletedEvent.class);
-            verify(eventPublisher).publishEvent(eventCaptor.capture());
-
-            MemberDeletedEvent event = eventCaptor.getValue();
-            assertThat(event.getMemberId()).isEqualTo(testMember.getMemberId());
-            // 이벤트에는 토큰·로그인 ID 를 싣지 않는다 (예전에는 이벤트 저장소에 액세스 토큰이 남았다)
-            assertThat(event.toString()).doesNotContain(token).doesNotContain(loginId);
-        }
-
-        @Test
-        @DisplayName("토큰이 없어도 탈퇴 이벤트는 발행된다")
-        void deleteMember_EventPublishedWithoutToken() {
-            // given
-            String token = null;
-
-            given(authenticationService.isValidTokenFormat(token)).willReturn(false);
-            given(memberRepository.findById(1L)).willReturn(Optional.of(testMember));
-
-            // when
-            memberDeletionService.deleteMember(1L, token);
-
-            // then
-            ArgumentCaptor<MemberDeletedEvent> eventCaptor = ArgumentCaptor.forClass(MemberDeletedEvent.class);
-            verify(eventPublisher).publishEvent(eventCaptor.capture());
-
-            assertThat(eventCaptor.getValue().getMemberId()).isEqualTo(testMember.getMemberId());
         }
     }
 }

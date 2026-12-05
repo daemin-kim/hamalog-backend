@@ -10,8 +10,6 @@ import com.Hamalog.security.filter.RateLimitingFilter;
 import com.Hamalog.security.filter.RequestSizeMonitoringFilter;
 import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.JwtTokenProvider;
-import com.Hamalog.security.oauth2.OAuth2AuthenticationSuccessHandler;
-import com.Hamalog.service.oauth2.KakaoOAuth2UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,13 +32,7 @@ class SecurityConfigTest {
     private CustomUserDetailsService customUserDetailsService;
 
     @Mock
-    private KakaoOAuth2UserService kakaoOAuth2UserService;
-
-    @Mock
     private JwtTokenProvider jwtTokenProvider;
-
-    @Mock
-    private OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
 
     @Mock
     private RateLimitingFilter rateLimitingFilter;
@@ -72,9 +64,7 @@ class SecurityConfigTest {
     void setUp() {
         securityConfig = new SecurityConfig(
                 customUserDetailsService,
-                kakaoOAuth2UserService,
                 jwtTokenProvider,
-                oAuth2AuthenticationSuccessHandler,
                 rateLimitingFilter,
                 requestSizeMonitoringFilter,
                 csrfValidationFilter,
@@ -97,9 +87,7 @@ class SecurityConfigTest {
         // when
         SecurityConfig configWithNullFilter = new SecurityConfig(
                 customUserDetailsService,
-                kakaoOAuth2UserService,
                 jwtTokenProvider,
-                oAuth2AuthenticationSuccessHandler,
                 null, // rateLimitingFilter can be null
                 requestSizeMonitoringFilter,
                 csrfValidationFilter,

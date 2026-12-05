@@ -90,7 +90,7 @@ public class MemberController {
     }
 
     @Operation(summary = "약관 동의",
-            description = "필수 약관(새로 동의받을 항목 = missingConsents, 처음이면 4개 모두 true)과 선택 동의를 기록합니다. 카카오·Apple 가입 직후, 약관 개정 후 재동의에 사용합니다. "
+            description = "필수 약관(새로 동의받을 항목 = missingConsents, 처음이면 4개 모두 true)과 선택 동의를 기록합니다. Google(소셜) 가입 직후, 약관 개정 후 재동의에 사용합니다. "
                     + "optional 을 생략하면 기존 선택 동의를 유지합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "동의 기록 성공",

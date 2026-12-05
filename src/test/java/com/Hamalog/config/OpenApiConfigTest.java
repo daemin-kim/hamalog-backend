@@ -53,7 +53,7 @@ class OpenApiConfigTest {
 
         // then
         assertThat(info.getTitle()).isEqualTo("Hamalog API");
-        assertThat(info.getDescription()).isEqualTo("복약 관리 시스템 API 문서입니다. JWT 토큰 기반 인증과 OAuth2(카카오) 로그인을 지원하며, 복약 스케줄링, 복약 기록, 부작용 추적 기능을 제공합니다.");
+        assertThat(info.getDescription()).isEqualTo("복약 관리 시스템 API 문서입니다. JWT 토큰 기반 인증과 Google 로그인(OAuth2 ID 토큰)을 지원하며, 복약 스케줄링, 복약 기록, 부작용 추적 기능을 제공합니다.");
         assertThat(info.getVersion()).isEqualTo("v1.0.0");
     }
 
@@ -239,7 +239,7 @@ class OpenApiConfigTest {
         assertThat(description).contains("복약 관리");
         assertThat(description).contains("JWT 토큰");
         assertThat(description).contains("OAuth2");
-        assertThat(description).contains("카카오");
+        assertThat(description).contains("Google");
         assertThat(description).contains("복약 스케줄링");
         assertThat(description).contains("부작용 추적");
 

@@ -1,6 +1,5 @@
 package com.Hamalog.service.auth;
 
-import com.Hamalog.domain.events.member.MemberDeletedEvent;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
@@ -10,7 +9,6 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +25,6 @@ public class MemberDeletionService {
     private final MemberRepository memberRepository;
     private final AuthenticationService authenticationService;
     private final LoginSessionService loginSessionService;
-    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     /**
@@ -68,8 +65,5 @@ public class MemberDeletionService {
             SensitiveDataMasker.maskEmail(loginId),
             SensitiveDataMasker.maskUserId(memberId),
             member.getDeletionDueAt());
-
-        // 4. 커밋 후 처리용 이벤트 (Apple 토큰 폐기 - AppleTokenRevocationHandler)
-        eventPublisher.publishEvent(new MemberDeletedEvent(memberId));
     }
 }

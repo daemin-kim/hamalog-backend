@@ -31,7 +31,6 @@ public class EncryptedValueSampleRepository {
     public static final List<EncryptedColumn> ENCRYPTED_COLUMNS = List.of(
             new EncryptedColumn("member", "member_id", "phone_number"),
             new EncryptedColumn("member", "member_id", "birthday"),
-            new EncryptedColumn("member", "member_id", "apple_refresh_token"),
             new EncryptedColumn("mood_diary", "mood_diary_id", "template_answer1"),
             new EncryptedColumn("mood_diary", "mood_diary_id", "template_answer2"),
             new EncryptedColumn("mood_diary", "mood_diary_id", "template_answer3"),

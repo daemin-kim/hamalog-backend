@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
  *   <li>DB({@code app_setting})에 키 지문({@link DataEncryptionUtil#keyFingerprint()}, 백업 덤프 첫 줄의 {@code key-sha256} 과 같은 계산)을
  *       기록해 두고 기동마다 비교한다. 같으면 통과, 다르면 {@link EncryptionKeyMismatchException} 으로 기동 실패
  *       (설명·조치는 {@link EncryptionKeyMismatchFailureAnalyzer}).</li>
- *   <li>기록이 없으면(빈 DB, 이 확인이 생기기 전의 DB·백업) 지금 지문을 기록한다. 단 암호화 컬럼(회원 휴대폰·생년월일·Apple 토큰,
+ *   <li>기록이 없으면(빈 DB, 이 확인이 생기기 전의 DB·백업) 지금 지문을 기록한다. 단 암호화 컬럼(회원 휴대폰·생년월일,
  *       마음일기 본문, 증상 메모)마다 최근 값 {@value #SAMPLES_PER_COLUMN}개를 지금 키로 풀어 보고, 암호문이 있는데 <b>하나도</b>
  *       풀리지 않으면(GCM 태그 불일치) 기록하지 않고 멈춘다 — 지문이 없는 예전 백업을 다른 키로 복원한 경우. 하나라도 풀리면 이 키로 보고
  *       기록한다 (풀리지 않는 것이 섞여 있으면 WARN - 예전에 틀린 키로 저장된 행). 예전에는 회원 테이블의 아무 암호문 하나만 봐서

@@ -86,8 +86,7 @@ class ErrorCodeTest {
         assertThat(serverErrors).containsExactlyInAnyOrder(
                 ErrorCode.INTERNAL_SERVER_ERROR, ErrorCode.DATABASE_ERROR, ErrorCode.CACHE_ERROR,
                 ErrorCode.FILE_SAVE_FAIL, ErrorCode.EXTERNAL_API_TIMEOUT,
-                ErrorCode.KAKAO_API_ERROR, ErrorCode.KAKAO_LOGIN_NOT_CONFIGURED,
-                ErrorCode.APPLE_API_ERROR, ErrorCode.APPLE_LOGIN_NOT_CONFIGURED,
+                ErrorCode.GOOGLE_API_ERROR, ErrorCode.GOOGLE_LOGIN_NOT_CONFIGURED,
                 // 인증 확인 중 DB·Redis 장애 (JwtAuthenticationFilter 가 401 대신 503)
                 ErrorCode.SERVICE_UNAVAILABLE);
         assertThat(ErrorCode.INVALID_FILE_TYPE.getHttpStatus().value()).isEqualTo(400);

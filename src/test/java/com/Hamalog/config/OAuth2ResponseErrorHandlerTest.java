@@ -17,7 +17,7 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestTemplate;
 
 @ExtendWith(OutputCaptureExtension.class)
-@DisplayName("RestTemplateConfig.OAuth2ResponseErrorHandler - 카카오·Apple API 오류 응답")
+@DisplayName("RestTemplateConfig.OAuth2ResponseErrorHandler - 외부 API(Google 공개키 등) 오류 응답")
 class OAuth2ResponseErrorHandlerTest {
 
     private final RestTemplate restTemplate = new RestTemplate();
@@ -30,21 +30,21 @@ class OAuth2ResponseErrorHandlerTest {
     @Test
     @DisplayName("4xx 는 로그를 남기고 HttpClientErrorException (RestTemplate 이 이 핸들러를 실제로 부른다)")
     void clientErrorIsLoggedAndThrown(CapturedOutput output) {
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/access_token_info"))
+        server.expect(requestTo("https://www.googleapis.com/oauth2/v3/certs"))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
 
-        assertThatThrownBy(() -> restTemplate.getForObject("https://kapi.kakao.com/v1/user/access_token_info", String.class))
+        assertThatThrownBy(() -> restTemplate.getForObject("https://www.googleapis.com/oauth2/v3/certs", String.class))
                 .isInstanceOf(HttpClientErrorException.Unauthorized.class);
-        assertThat(output).contains("[OAUTH2_HTTP] Upstream error method=GET uri=https://kapi.kakao.com/v1/user/access_token_info status=401");
+        assertThat(output).contains("[OAUTH2_HTTP] Upstream error method=GET uri=https://www.googleapis.com/oauth2/v3/certs status=401");
     }
 
     @Test
     @DisplayName("5xx 는 HttpServerErrorException")
     void serverErrorIsThrown() {
-        server.expect(requestTo("https://appleid.apple.com/auth/keys"))
+        server.expect(requestTo("https://www.googleapis.com/oauth2/v3/certs"))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
-        assertThatThrownBy(() -> restTemplate.getForObject("https://appleid.apple.com/auth/keys", String.class))
+        assertThatThrownBy(() -> restTemplate.getForObject("https://www.googleapis.com/oauth2/v3/certs", String.class))
                 .isInstanceOf(HttpServerErrorException.ServiceUnavailable.class);
     }
 }

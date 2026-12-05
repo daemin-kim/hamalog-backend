@@ -141,7 +141,7 @@ class RateLimitingFilterTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"/oauth2/kakao/token", "/oauth2/apple/token", "/auth/logout", "/auth/account/restore"})
+        @ValueSource(strings = {"/oauth2/google/token", "/auth/logout", "/auth/account/restore"})
         @DisplayName("loginId 가 없는 인증 API 는 본문을 읽지 않고 IP 버킷만")
         void loginIdlessEndpoints(String uri) throws Exception {
             when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
@@ -249,10 +249,9 @@ class RateLimitingFilterTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"/auth/refresh", "/oauth2/authorization/kakao", "/oauth2/apple/notifications",
-                "/login/oauth2/code/kakao", "/v3/api-docs", "/swagger-ui/index.html", "/swagger-ui.html", "/error",
+        @ValueSource(strings = {"/auth/refresh", "/v3/api-docs", "/swagger-ui/index.html", "/swagger-ui.html", "/error",
                 "/actuator/prometheus"})
-        @DisplayName("인증 없이 부르는 경로(토큰 갱신·OAuth2 웹 흐름·문서·에러)는 세지 않는다")
+        @DisplayName("인증 없이 부르는 경로(토큰 갱신·문서·에러)는 세지 않는다")
         void unlimitedPaths(String path) throws Exception {
             filter.doFilterInternal(request("POST", path), response, chain);
 

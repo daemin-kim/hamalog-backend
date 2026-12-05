@@ -210,7 +210,7 @@ public class AuthController {
 
     @PostMapping("/account/restore")
     @Operation(summary = "탈퇴 취소 (계정 복구)",
-            description = "탈퇴 유예 중인 회원이 로그인(이메일·카카오·Apple)하면 403 ACCOUNT_DELETION_SCHEDULED 와 함께 "
+            description = "탈퇴 유예 중인 회원이 로그인(이메일·Google)하면 403 ACCOUNT_DELETION_SCHEDULED 와 함께 "
                     + "details.restoreToken(5분, 1회용)을 받는다. 그 토큰을 보내면 탈퇴 예약을 취소하고 로그인 응답(새 세션)을 준다. "
                     + "인증 헤더 없이 부른다." + WEB_COOKIE_NOTE)
     @ApiResponses({

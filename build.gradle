@@ -40,12 +40,11 @@ repositories {
 
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
-	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
-	// RestTemplateBuilder (카카오·Apple API 호출, RestTemplateConfig) - Boot 4 에서 별도 모듈
+	// RestTemplateBuilder (Google 공개키·Discord 알림 호출, RestTemplateConfig) - Boot 4 에서 별도 모듈
 	implementation 'org.springframework.boot:spring-boot-starter-restclient'
 	// Micrometer Prometheus registry for metrics scraping
 	implementation 'io.micrometer:micrometer-registry-prometheus'

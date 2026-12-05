@@ -33,7 +33,7 @@ class RestTemplateConfigTest {
     @DisplayName("RestTemplate 빈이 정상적으로 생성되는지 확인 (자체 커넥션 풀·타임아웃, 느린 요청 로그, 오류 핸들러)")
     void restTemplateBean_ShouldBeCreated() {
         assertThat(restTemplate).isNotNull();
-        // Spring Boot 4.1 은 ClientHttpRequestFactory 빈을 따로 만들지만, 카카오·Apple 호출은 RestTemplateConfig 의
+        // Spring Boot 4.1 은 ClientHttpRequestFactory 빈을 따로 만들지만, Google 공개키 호출은 RestTemplateConfig 의
         // 커넥션 풀·타임아웃을 쓴다
         assertThat(restTemplate.getInterceptors())
                 .hasExactlyElementsOfTypes(RestTemplateConfig.TimingLoggingInterceptor.class);

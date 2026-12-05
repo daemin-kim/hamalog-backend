@@ -148,7 +148,7 @@ class AuthenticationServiceTest {
         }
 
         @Test
-        @DisplayName("카카오·Apple: issueLoginTokens 에 온 탈퇴 예약 회원은 세션 없이 403 + 복구 토큰")
+        @DisplayName("Google: issueLoginTokens 에 온 탈퇴 예약 회원은 세션 없이 403 + 복구 토큰")
         void socialLogin() {
             Member member = scheduledMember();
             given(accountRestoreTokenStore.issue(1L)).willReturn("restore-token");

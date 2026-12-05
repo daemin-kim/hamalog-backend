@@ -4,7 +4,7 @@
 #
 # 베이스 이미지는 digest 로 고정한다 (같은 커밋이면 같은 JRE). JRE·Alpine 보안 패치를 받으려면 한 달에 한 번쯤 갱신:
 #   docker buildx imagetools inspect eclipse-temurin:21-jre-alpine | grep -m1 Digest   → 아래 @sha256: 값 교체
-FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
 
 # curl: 헬스체크, tzdata: 컨테이너 시간대
 # 앱 계정(hamalog)은 로그·업로드 폴더에만 쓸 수 있다. /app 과 jar 는 root 소유·읽기 전용 (앱이 털려도 jar 를 바꿔치기 못 함)

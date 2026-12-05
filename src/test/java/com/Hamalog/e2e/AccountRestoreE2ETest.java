@@ -5,6 +5,7 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -125,6 +126,38 @@ class AccountRestoreE2ETest extends BaseE2ETest {
         assertThat(memberDataPurgeService.purgeIfStillDue(testMember.getMemberId(), LocalDateTime.now().plusDays(31)))
                 .isFalse();
         assertThat(memberRepository.findById(testMember.getMemberId())).isPresent();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("웹 앱(X-Client (Web)) 복구: refresh token 은 hamalog_refresh 쿠키로, 본문은 null - 그 쿠키로 갱신된다")
+    void webRestoreSetsRefreshCookie() throws Exception {
+        loginAsTestMember();
+        requestDeletion();
+        String restoreToken = body(loginRequest(testLoginId, TEST_PASSWORD).andExpect(status().isForbidden()))
+                .at("/details/restoreToken").asString();
+
+        var response = mockMvc.perform(post("/auth/account/restore")
+                        .header("X-Client", "hamalog-app/1.0 (Web)")
+                        .header("Origin", "http://localhost:3000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"restoreToken\":\"" + restoreToken + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").isNotEmpty())
+                .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                .andExpect(cookie().secure("hamalog_refresh", true))
+                .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                .andExpect(cookie().path("hamalog_refresh", "/auth"))
+                .andReturn().getResponse();
+
+        mockMvc.perform(post("/auth/refresh")
+                        .header("X-Client", "hamalog-app/1.0 (Web)")
+                        .header("Origin", "http://localhost:3000")
+                        .cookie(new jakarta.servlet.http.Cookie("hamalog_refresh",
+                                response.getCookie("hamalog_refresh").getValue())))
+                .andExpect(status().isOk())
+                .andExpect(cookie().exists("hamalog_refresh"));
     }
 
     @Test

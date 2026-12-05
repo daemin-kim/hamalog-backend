@@ -5,15 +5,18 @@ import com.Hamalog.dto.auth.request.AppleNotificationRequest;
 import com.Hamalog.dto.auth.request.AppleTokenLoginRequest;
 import com.Hamalog.dto.auth.request.KakaoTokenLoginRequest;
 import com.Hamalog.dto.auth.response.LoginResponse;
+import com.Hamalog.security.RefreshTokenCookies;
 import com.Hamalog.service.auth.AppleNotificationService;
 import com.Hamalog.service.auth.AppleOAuth2AuthService;
 import com.Hamalog.service.auth.KakaoOAuth2AuthService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +35,9 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>예전 RN 리다이렉트 흐름({@code GET /oauth2/auth/kakao}, {@code /oauth2/auth/kakao/callback} →
  * {@code hamalog-rn://auth?token=...})은 제거했다. JWT 를 URL 에 실어 로그·브라우저 기록에 남기고
  * RefreshToken 도 주지 않았으며, 이를 쓰는 클라이언트가 없었다.
+ *
+ * <p>웹 앱({@code X-Client: hamalog-app/… (Web)})이 토큰 로그인을 부르면 refresh token 은 본문(null) 대신 HttpOnly 쿠키
+ * {@code hamalog_refresh} 로 준다 ({@link RefreshTokenCookies}, /auth/login 과 같다).
  */
 @Tag(name = "OAuth2 Authentication API", description = "소셜 로그인 API (카카오·Apple)")
 @RestController
@@ -42,14 +48,17 @@ public class OAuth2Controller {
     private final KakaoOAuth2AuthService kakaoOAuth2AuthService;
     private final AppleOAuth2AuthService appleOAuth2AuthService;
     private final AppleNotificationService appleNotificationService;
+    private final RefreshTokenCookies refreshTokenCookies;
 
     @Operation(
             summary = "카카오 앱 로그인 (토큰 교환)",
             description = "네이티브 카카오 SDK 로 받은 카카오 액세스 토큰을 하마로그 토큰으로 교환합니다. "
-                    + "처음 로그인하는 카카오 사용자는 회원으로 자동 가입됩니다. 응답 형식은 /auth/login 과 같습니다."
+                    + "처음 로그인하는 카카오 사용자는 회원으로 자동 가입됩니다. 응답 형식은 /auth/login 과 같습니다 "
+                    + "(웹 앱이면 refresh token 을 Set-Cookie: hamalog_refresh 로, 본문은 null)."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "로그인 성공",
+                    headers = @Header(name = "Set-Cookie", description = "웹 앱만: hamalog_refresh (refresh token)"),
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = LoginResponse.class))),
             @ApiResponse(responseCode = "400", description = "kakaoAccessToken 누락",
@@ -66,18 +75,22 @@ public class OAuth2Controller {
                             schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     @PostMapping("/kakao/token")
-    public ResponseEntity<LoginResponse> loginWithKakaoToken(@Valid @RequestBody KakaoTokenLoginRequest request) {
-        return ResponseEntity.ok(kakaoOAuth2AuthService.loginWithKakaoAccessToken(request.kakaoAccessToken()));
+    public ResponseEntity<LoginResponse> loginWithKakaoToken(@Valid @RequestBody KakaoTokenLoginRequest request,
+                                                             HttpServletRequest httpRequest) {
+        return refreshTokenCookies.loginResponse(httpRequest,
+                kakaoOAuth2AuthService.loginWithKakaoAccessToken(request.kakaoAccessToken()));
     }
 
     @Operation(
             summary = "Apple로 로그인 (iOS, 토큰 교환)",
             description = "iOS Sign in with Apple 의 identity token 을 검증(Apple 공개키 서명, iss, aud=번들 ID, exp, nonce)하고 "
                     + "하마로그 토큰으로 교환합니다. 처음이면 회원으로 자동 가입됩니다. 이름·이메일은 Apple 이 첫 인증 때만 주므로 "
-                    + "그때 저장하고 이후 요청의 fullName 은 무시합니다. 응답 형식은 /auth/login 과 같습니다."
+                    + "그때 저장하고 이후 요청의 fullName 은 무시합니다. 응답 형식은 /auth/login 과 같습니다 "
+                    + "(웹 앱이면 refresh token 을 Set-Cookie: hamalog_refresh 로, 본문은 null)."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "로그인 성공",
+                    headers = @Header(name = "Set-Cookie", description = "웹 앱만: hamalog_refresh (refresh token)"),
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = LoginResponse.class))),
             @ApiResponse(responseCode = "400", description = "identityToken 누락",
@@ -94,8 +107,9 @@ public class OAuth2Controller {
                             schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
     })
     @PostMapping("/apple/token")
-    public ResponseEntity<LoginResponse> loginWithAppleToken(@Valid @RequestBody AppleTokenLoginRequest request) {
-        return ResponseEntity.ok(appleOAuth2AuthService.login(request));
+    public ResponseEntity<LoginResponse> loginWithAppleToken(@Valid @RequestBody AppleTokenLoginRequest request,
+                                                             HttpServletRequest httpRequest) {
+        return refreshTokenCookies.loginResponse(httpRequest, appleOAuth2AuthService.login(request));
     }
 
     @Operation(

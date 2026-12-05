@@ -79,6 +79,10 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "유효하지 않은 Refresh Token입니다."),
     REFRESH_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_EXPIRED", "Refresh Token이 만료되었습니다."),
     REFRESH_TOKEN_REVOKED(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_REVOKED", "폐기된 Refresh Token입니다."),
+    /** 웹(X-Client (Web))이 본문 토큰도 refresh 쿠키도 없이 갱신을 요청 — 첫 방문·로그아웃 뒤·credentials 누락 */
+    REFRESH_TOKEN_MISSING(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_MISSING", "로그인 정보가 없습니다. 다시 로그인해 주세요."),
+    /** refresh 쿠키로 온 요청인데 웹 앱 X-Client 헤더가 없거나 Origin 이 허용 목록 밖 (교차 사이트 요청 차단, RefreshTokenCookies) */
+    REFRESH_COOKIE_REJECTED(HttpStatus.FORBIDDEN, "REFRESH_COOKIE_REJECTED", "허용되지 않은 요청입니다."),
 
     // ===== 계정·약관 동의·카카오 앱 로그인 (2026-11 추가) =====
     KAKAO_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "KAKAO_TOKEN_INVALID", "카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),

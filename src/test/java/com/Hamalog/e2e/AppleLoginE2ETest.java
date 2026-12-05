@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -103,6 +104,24 @@ class AppleLoginE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.birth").doesNotExist())
                     .andExpect(jsonPath("$.termsAgreedAt").doesNotExist())
                     .andExpect(jsonPath("$.termsConsentRequired").value(true));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("웹 앱(X-Client (Web)) Apple 토큰 로그인: refresh token 은 hamalog_refresh 쿠키로, 본문은 null")
+        void webAppleLoginSetsRefreshCookie() throws Exception {
+            String token = AppleTestTokens.identityToken(newSub(), null, AppleTestTokens.NONCE_HASH);
+
+            mockMvc.perform(post("/oauth2/apple/token")
+                            .header("X-Client", "hamalog-app/1.0 (Web)")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(String.format("{\"identityToken\":\"%s\",\"nonce\":\"%s\"}", token, AppleTestTokens.NONCE)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").isNotEmpty())
+                    .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                    .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                    .andExpect(cookie().path("hamalog_refresh", "/auth"));
         }
 
         @Test

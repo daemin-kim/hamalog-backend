@@ -1,30 +1,34 @@
-# 운영 배포 가이드 (AWS Lightsail + Cloudflare Tunnel)
+# 운영 배포 가이드 (AWS EC2 t4g.small + Cloudflare Tunnel, API·웹 한 대)
 
 > 대상: 서버를 처음부터 다시 세우는 사람. 위에서부터 순서대로 따라 하면 된다.
 > 구성 파일: `deploy/` (서버의 `/opt/hamalog` 와 같은 구조), 서버 초기 설정: `scripts/server-bootstrap.sh`,
-> 배포 워크플로: `.github/workflows/deploy-main.yml`
+> 배포 워크플로: `.github/workflows/deploy-main.yml` (API), 웹은 앱 저장소(hamalog-app) CI → `deploy/scripts/deploy-web.sh` (15장)
 
 ---
 
 ## 0. 구성 한눈에
 
 ```
-앱(iOS·Android)
-   │ HTTPS  https://api.hamalog.shop
-   ▼
-Cloudflare (TLS·WAF·DDoS)
+앱(iOS·Android) ── https://api.hamalog.shop ──┐
+브라우저 ───────── https://hamalog.shop ───────┤   (https://www.hamalog.shop → 301 → https://hamalog.shop)
+                                              ▼
+Cloudflare (TLS·WAF·DDoS·정적 파일 엣지 캐시)
    │ Cloudflare Tunnel (서버가 바깥으로 연결 - 서버에 열린 웹 포트 없음)
    ▼
-Lightsail 서울 · Ubuntu 24.04 · 2 GB ─ /opt/hamalog (docker compose, 프로젝트 이름 hamalog)
-   cloudflared ──► nginx:80 ──► app:8080 (Spring Boot, prod 프로파일)
-                                   ├─► mysql:3306 (MySQL 8.4, 볼륨 mysql-data)
-                                   └─► redis:6379 (Redis 7.4, 볼륨 redis-data)
-   업로드 이미지: 볼륨 uploads · 앱 로그: 볼륨 app-logs · 백업: /opt/hamalog/backups
+AWS EC2 t4g.small 서울 · Ubuntu 24.04 arm64 · 2 GiB ─ /opt/hamalog (docker compose, 프로젝트 이름 hamalog)
+   cloudflared ──► nginx:80 ─┬─ Host api.hamalog.shop ─► app:8080 (Spring Boot, prod 프로파일)
+                             │                            ├─► mysql:3306 (MySQL 8.4, 볼륨 mysql-data)
+                             │                            └─► redis:6379 (Redis 7.4, 볼륨 redis-data)
+                             ├─ Host hamalog.shop ──────► /opt/hamalog/web/current (웹 정적 파일, 15장)
+                             ├─ Host www.hamalog.shop ──► 301 https://hamalog.shop
+                             └─ 그 밖(127.0.0.1 등) ────► 헬스체크만, 나머지 404
+   업로드 이미지: 볼륨 uploads · 앱 로그: 볼륨 app-logs · 백업: /opt/hamalog/backups · 웹 릴리스: /opt/hamalog/web/releases
 ```
 
-- 비밀값은 **서버의 `/opt/hamalog/.env` 에만** 있다. GitHub 에는 SSH 접속 정보만 둔다.
+- 비밀값은 **서버의 `/opt/hamalog/.env` 에만** 있다. GitHub 에는 SSH 접속 정보만 둔다 (백엔드·앱 저장소 같은 값).
 - main 에 push 하면 GitHub Actions 가 테스트 → 이미지 빌드(`ghcr.io/daemin-kim/hamalog-backend:<커밋 SHA>`, `latest`) →
   SSH 로 서버에서 `/opt/hamalog/scripts/deploy.sh <SHA>` 실행 → 헬스체크, 실패하면 **이전 이미지로 자동 롤백**.
+- 웹(hamalog.shop)은 앱 저장소 CI 가 Expo 웹 export 를 tarball 로 올려 `deploy-web.sh` 로 바꾼다 (15장). API 배포와 서로 독립.
 - DB 스키마는 Flyway(`src/main/resources/db/migration`)만 바꾼다. 앱은 `ddl-auto=validate` 로 검증만 한다.
 - **시간대는 Asia/Seoul 하나**: JVM 기본 시간대·Clock 은 `HAMALOG_TIME_ZONE`(= `hamalog.time-zone`, 기본 Asia/Seoul),
   JDBC URL 은 `connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true`, MySQL 은 `default-time-zone='+09:00'`.
@@ -32,16 +36,19 @@ Lightsail 서울 · Ubuntu 24.04 · 2 GB ─ /opt/hamalog (docker compose, 프�
   9시간 밀려 저장되므로 앱이 기동 때 DB 시각과 JVM 시각을 비교해 30분 이상 다르면 **기동을 멈춘다**
   (`DatabaseTimeZoneVerifier`). 로그에 "DB 시각 … JVM 시각 … 다릅니다" 가 보이면 URL 의 시간대를 고친다.
 
-### 서버 후보 (2026-12 메모 - 운영 서버는 아직 정하지 않음, 당분간 로컬)
+### 서버 (2026-12 결정: AWS EC2 t4g.small)
 
-앱 이미지는 **amd64·arm64 멀티 아키텍처**로 올라가므로(`deploy-main.yml`) 아래 어느 서버든 이 문서의 절차·compose 설정(2 GB 기준)을
-그대로 쓴다. arm64 이미지는 2026-12-01 로컬(Apple Silicon)에서 이 compose 스택으로 기동·health UP 을 확인했다.
+기존 AWS 계정·서울 리전의 **EC2 t4g.small** (Graviton arm64, 2 vCPU·2 GiB, Ubuntu 24.04, gp3 20 GB, 보안 그룹 SSH 만,
+CPU 크레딧 **표준**) 한 대에 API 와 웹을 같이 둔다. 앱 이미지는 **amd64·arm64 멀티 아키텍처**로 올라가므로(`deploy-main.yml`)
+compose 설정(2 GB 기준)을 그대로 쓴다. arm64 로 이 스택을 로컬(Apple Silicon)에서 확인했다: 2026-12-01 API 기동·health UP,
+2026-12-05 API + 웹 한 스택(15장 '리허설').
 멀티 아키텍처 빌드가 main 에 들어가기 **전** 커밋의 이미지(와 지금 GHCR 의 `latest`)는 amd64 뿐이라 arm64 서버에서는 받을 수 없다
-(`deploy.sh` 가 pull 에서 멈추고 아무것도 바꾸지 않는다) → arm64 서버의 첫 배포·롤백은 그 뒤 커밋으로만.
-- **AWS EC2 t4g.small** (Graviton arm64, 2 vCPU·2 GiB, 서울): 1장의 Lightsail 과 거의 같다 (Ubuntu 24.04 arm64 AMI, 보안 그룹은 SSH 22 만,
-  `server-bootstrap.sh` 가 ufw 로 SSH 만 허용). T 계열은 기본이 크레딧 **unlimited**(초과 사용 과금)라 시작할 때 고급 세부 정보의
-  크레딧 사양을 **표준**으로 바꾼다. 공인 IPv4 는 탄력적 IP 여부와 관계없이 시간당 요금이 붙는다. 탄력적 IP 가 없으면 중지·시작 때 IP 가
-  바뀌어 `DEPLOY_HOST` 를 고쳐야 한다 (호스트 키는 디스크에 있어 `DEPLOY_SSH_FINGERPRINT` 는 그대로). 예산 알림을 켜 둔다.
+(`deploy.sh` 가 pull 에서 멈추고 아무것도 바꾸지 않는다) → 첫 배포·롤백은 그 뒤 커밋으로만.
+
+다른 서버로 할 때 (같은 compose·스크립트, 1장만 다르다):
+- **AWS Lightsail 2 GB** (amd64 플랜, 서울): 블루프린트 OS 전용 → Ubuntu 24.04, 네트워크 **듀얼 스택**(IPv6 전용은 GHCR 에서 이미지를 못 받음).
+  만든 뒤 고정 IP 연결(연결된 동안 무료), 인스턴스 방화벽에서 **HTTP(80) 규칙 삭제**(SSH 22 만, IPv6 도), 자동 스냅샷 켜기.
+  SSH 키는 리전 기본 키 `LightsailDefaultKey-ap-northeast-2.pem`.
 - **OCI Always Free Ampere A1** (arm64, 최대 2 OCPU·12 GB 무료, 홈 리전 서울로 가입 - 가입 뒤 못 바꿈): A1 은 "Out of host capacity" 로
   만들기가 자주 실패하고(서울은 가용 영역 1개 → 잠시 뒤 재시도), 7일 동안 CPU·네트워크·메모리 사용률(95 백분위)이 모두 20% 미만이면
   유휴로 보고 회수될 수 있다 (유료 계정 전환 시 Always Free 한도 안은 계속 무료). OCI Ubuntu 이미지에는 SSH 22 만 여는 iptables 규칙이
@@ -51,33 +58,45 @@ Lightsail 서울 · Ubuntu 24.04 · 2 GB ─ /opt/hamalog (docker compose, 프�
 
 ---
 
-## 1. Lightsail 인스턴스 만들기
+## 1. EC2 인스턴스 만들기 (AWS 콘솔, 소유자)
 
-[Lightsail 콘솔](https://lightsail.aws.amazon.com/) → **인스턴스 생성**
+콘솔 오른쪽 위 리전을 **아시아 태평양(서울) ap-northeast-2** 로 바꾼 뒤 **EC2 → 인스턴스 → 인스턴스 시작** (메뉴 이름은 바뀔 수 있음)
 
 | 항목 | 선택 |
 |------|------|
-| 리전 | **서울 (ap-northeast-2)**, 가용 영역 아무거나 (a) |
-| 플랫폼 | Linux/Unix |
-| 블루프린트 | **OS 전용 → Ubuntu 24.04 LTS** |
-| SSH 키 | 기본 키(리전별 `LightsailDefaultKey-ap-northeast-2`)를 쓰거나 내 공개 키 업로드. 기본 키는 "SSH 키 페어 관리"에서 `.pem` 다운로드 |
-| 네트워크 | **듀얼 스택 (IPv4 포함)** - IPv6 전용 플랜은 GitHub(GHCR)에서 이미지를 받지 못한다 |
-| 요금제 | **2 GB RAM · 2 vCPU · 60 GB SSD** |
 | 이름 | `hamalog-prod` |
+| AMI | 빠른 시작 → **Ubuntu** → **Ubuntu Server 24.04 LTS (HVM), SSD Volume Type**, 아키텍처 **64비트(Arm)** |
+| 인스턴스 유형 | **t4g.small** (2 vCPU · 2 GiB). 아키텍처가 Arm 이어야 목록에 나온다 |
+| 키 페어 | **새 키 페어 생성**: 이름 `hamalog-prod`, 유형 **ED25519**, 형식 **.pem** → 내려받은 `hamalog-prod.pem` 을 잃지 않게 보관 (다시 받을 수 없다) |
+| 네트워크 설정 → 편집 | VPC·서브넷 기본값, **퍼블릭 IP 자동 할당: 활성화** |
+| 방화벽(보안 그룹) | **보안 그룹 생성**, 이름 `hamalog-prod-ssh`. 규칙은 **SSH · TCP 22 · 소스 유형 '위치 무관'(0.0.0.0/0)** 하나만. "인터넷에서 HTTPS/HTTP 트래픽 허용" 체크는 **둘 다 끈다** |
+| 스토리지 | **20 GiB · gp3** (IOPS 3000 · 처리량 125 그대로). 고급 → 암호화됨 **예** (기본 키 `aws/ebs`) |
+| 고급 세부 정보 → **크레딧 사양** | **표준(Standard)**. T 계열 기본값 '무제한(Unlimited)'은 기준선을 넘겨 쓴 CPU 를 과금한다 |
+| 고급 세부 정보 → 종료 방지 | **활성화** (실수로 '종료'하면 디스크째 사라진다) |
+| 고급 세부 정보 → 메타데이터 | 기본값 그대로 (V2 only, 토큰 필요) |
+
+- 웹 트래픽은 터널(서버가 바깥으로 여는 연결)로만 들어오므로 80/443 을 열지 않는다. SSH 는 GitHub Actions(백엔드·앱 저장소)가
+  배포에 쓰므로 '위치 무관'으로 둔다 (Ubuntu AMI 는 비밀번호 로그인이 꺼져 있고 키로만 접속된다).
+- **CPU 크레딧(표준)**: t4g.small 기준선은 vCPU 당 20% (둘 합쳐 CPU 0.4개 분). 크레딧이 남아 있으면 그 위로 올라가고, 바닥나면 기준선으로
+  떨어진다 (과금 없음). 새 인스턴스는 크레딧이 거의 없이 시작해 시간이 지나며 쌓이므로 **첫 설치·첫 배포는 느릴 수 있다**
+  (헬스체크 유예 300초는 리허설의 0.4 CPU 기동 164초를 받도록 잡은 값, 9장). 잔액: 인스턴스 → 모니터링 → `CPUCreditBalance`.
 
 만든 뒤:
 
-1. **고정 IP**: 네트워킹 → 고정 IP 생성 → `hamalog-prod` 에 연결. (연결된 동안 무료) 이 IP 를 아래 `<서버IP>` 로 쓴다.
-2. **방화벽**: 인스턴스 → 네트워킹 → IPv4 방화벽에서 **SSH(22)만 남기고 HTTP(80) 규칙 삭제**. IPv6 방화벽도 같게.
-   웹 트래픽은 터널로만 들어오므로 80/443 을 열 필요가 없다. SSH 는 GitHub Actions 가 배포에 쓰므로 "모든 IP" 로 둔다
-   (Lightsail Ubuntu 는 비밀번호 로그인이 꺼져 있고 키로만 접속된다).
-3. **자동 스냅샷**: 인스턴스 → 스냅샷 → **자동 스냅샷 켜기** (매일, 최근 7개 보관, 용량만큼 과금). 디스크째 복구용.
+1. **(선택) 탄력적 IP**: EC2 → 네트워크 및 보안 → 탄력적 IP → **탄력적 IP 주소 할당** → 작업 → **연결** → 인스턴스 `hamalog-prod`.
+   없으면 인스턴스를 **중지 → 시작**할 때 공인 IP 가 바뀐다 (재부팅은 그대로) → 두 저장소의 `DEPLOY_HOST` 를 고쳐야 한다
+   (호스트 키는 디스크에 있어 `DEPLOY_SSH_FINGERPRINT` 는 그대로). 공인 IPv4 는 탄력적 IP 든 자동 할당이든 시간당 요금이 붙는다
+   (탄력적 IP 를 연결하면 자동 할당 IP 를 대신하므로 하나 분). 이 IP 를 아래 `<서버IP>` 로 쓴다.
+2. **예산 알림**: 결제 및 비용 관리 → 예산(Budgets) → **예산 생성** → 템플릿 사용(간소화) → **월별 비용 예산** → 금액(예: 30 USD)·알림 받을
+   이메일 → 생성. 실제·예상 비용이 기준을 넘으면 메일이 온다. 요금은 콘솔 가격표·Cost Explorer 로 확인한다 (여기 적지 않는다 - 바뀐다).
+3. **(선택) 디스크 스냅샷**: EC2 → Elastic Block Store → **수명 주기 관리자** → 정책 생성 → EBS 스냅샷 정책, 대상 리소스 **인스턴스**,
+   대상 태그 `Name = hamalog-prod`, 매일 1회 · 7개 보관. 서버째 되살리는 용도 (용량만큼 과금). 앱 데이터 백업은 10장이 따로 한다.
 
 접속 확인 (Mac):
 
 ```bash
-chmod 600 ~/Downloads/LightsailDefaultKey-ap-northeast-2.pem
-ssh -i ~/Downloads/LightsailDefaultKey-ap-northeast-2.pem ubuntu@<서버IP>
+chmod 600 ~/Downloads/hamalog-prod.pem
+ssh -i ~/Downloads/hamalog-prod.pem ubuntu@<서버IP>
 ```
 
 ---
@@ -94,10 +113,14 @@ exit   # docker 그룹 적용을 위해 한 번 나갔다가 다시 접속
 ```
 
 스크립트가 하는 일: 시간대 Asia/Seoul · 스왑 2 GB · Docker Engine + compose 플러그인 · `/opt/hamalog` 에 `deploy/` 복사 ·
+웹 릴리스 폴더 `/opt/hamalog/web/releases` (배포 계정 `ubuntu` 소유 - 웹 배포가 sudo 없이 쓴다) ·
 `.env` 생성(DB·Redis 비밀번호는 무작위로 채움) · 자동 보안 업데이트(필요 시 04:30 재부팅) · ufw(SSH 만) · 매일 03:30 백업 cron.
-(이미지에 iptables 규칙이 있는 OCI Ubuntu 에서는 ufw 대신 그 규칙을 그대로 둔다 - 0장 '서버 후보')
+(이미지에 iptables 규칙이 있는 OCI Ubuntu 에서는 ufw 대신 그 규칙을 그대로 둔다 - 0장 '다른 서버로 할 때')
 
 끝나면 채워야 할 `.env` 항목을 출력한다. 다음 단계에서 채운다.
+
+> 이 변경(웹) 전에 부트스트랩한 서버라면 저장소를 `git pull` 하고 한 번 더 실행한다 (`/opt/hamalog/web` 을 배포 계정 소유로 만든다).
+> 그 전에 compose 가 먼저 뜨면 Docker 가 `/opt/hamalog/web` 을 root 소유로 만들어 `deploy-web.sh` 가 "쓸 수 없습니다" 로 멈춘다.
 
 ---
 
@@ -108,13 +131,28 @@ exit   # docker 그룹 적용을 위해 한 번 나갔다가 다시 접속
 **기존 터널을 그대로 쓰는 경우** (예전 서버에서 쓰던 터널)
 1. 터널 선택 → 편집(Configure) → 커넥터 설치 화면의 명령에서 `--token` 뒤 긴 문자열(`eyJ...`)을 복사.
    (예전 서버의 커넥터는 죽어 있으므로 새 서버의 커넥터가 대신 붙는다.)
-2. **Public Hostname** 탭에서 `api.hamalog.shop` 의 서비스가 **`HTTP` · `nginx:80`** 인지 확인, 다르면 고친다.
+2. **Public Hostname** 탭(화면에 따라 'Published application routes')에서 아래 표의 세 이름이 모두 **`HTTP` · `nginx:80`** 인지 확인,
+   없으면 추가하고 다르면 고친다.
 
 **새로 만드는 경우**
 1. **Create a tunnel** → 종류 **Cloudflared** → 이름 `hamalog-prod` → 저장.
 2. 설치 환경 선택 화면에서 **Docker** 를 고르면 `docker run ... --token eyJ...` 명령이 나온다. **토큰만 복사** (명령은 실행하지 않음 - 컨테이너는 compose 가 띄운다).
-3. **Public Hostname 추가**: Subdomain `api`, Domain `hamalog.shop`, Path 비움, Service Type **HTTP**, URL **`nginx:80`** → 저장.
-   - `api.hamalog.shop` 에 예전 A/CNAME 레코드가 남아 있으면 "이미 레코드가 있음" 오류가 난다. DNS 에서 그 레코드를 지우고 다시 저장.
+3. **Public Hostname 추가** - 아래 세 개 (Path 는 모두 비움):
+
+| Subdomain | Domain | Service Type | URL | 용도 |
+|-----------|--------|--------------|-----|------|
+| `api` | `hamalog.shop` | HTTP | `nginx:80` | API (앱·웹이 부른다) |
+| (비움) | `hamalog.shop` | HTTP | `nginx:80` | 웹 |
+| `www` | `hamalog.shop` | HTTP | `nginx:80` | nginx 가 https://hamalog.shop 으로 301 |
+
+- 저장하면 Cloudflare 가 DNS 에 터널 CNAME(프록시 켜짐)을 만든다. 같은 이름의 A·AAAA·CNAME 레코드가 이미 있으면
+  "이미 레코드가 있음" 오류가 난다 → DNS 에서 그 레코드를 지우고 다시 저장. apex(`hamalog.shop`)도 CNAME 평탄화로 된다.
+- 추가 설정(Additional application settings)의 **HTTP Host Header 는 비워 둔다**. nginx 가 원래 Host 로 API·웹을 나눈다
+  (모르는 Host 는 404 JSON - 이름을 하나 더 붙이면 `deploy/nginx/*.conf` 에도 넣어야 한다).
+- Cloudflare 대시보드 → `hamalog.shop` → SSL/TLS → Edge Certificates → **Always Use HTTPS 켬**. nginx 는 터널에서 http 로만 받으므로
+  http:// 로 온 요청을 https 로 돌리는 일은 Cloudflare 가 한다.
+- 캐시는 기본 설정 그대로 둔다: Cloudflare 는 js·css·woff2·png 등을 nginx 가 준 `Cache-Control`(해시 파일 1년 immutable)대로 엣지에
+  두고 HTML 은 두지 않는다 → 웹 배포 뒤 캐시 비우기(Purge)는 필요 없다.
 
 토큰은 서버 `.env` 의 `CLOUDFLARE_TUNNEL_TOKEN` 에만 넣는다 (GitHub 에 넣지 않음).
 
@@ -143,6 +181,7 @@ nano /opt/hamalog/.env
 | `KAKAO_APP_ID` | Kakao Developers → 내 애플리케이션 → 앱 키의 **앱 ID**(숫자) |
 | `APPLE_CLIENT_ID` | iOS 앱 번들 ID `shop.hamalog.app` (앱 app.json ios.bundleIdentifier 와 같아야 함) |
 | `TERMS_VERSION` | `v2` (앱의 약관 상수와 같아야 함) |
+| `ALLOWED_ORIGINS` | 기본 `https://hamalog.shop,https://api.hamalog.shop` 그대로 (웹 앱이 API 를 부르는 Origin. 빼면 웹의 모든 API 호출이 CORS 403) |
 | `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD` | 부트스트랩이 이미 무작위로 채움 - 그대로 |
 | 나머지 | `deploy/.env.example` 의 설명대로. 기본값 그대로 써도 된다 |
 
@@ -165,27 +204,28 @@ Mac 에서:
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/hamalog_deploy -C "github-actions@hamalog" -N ""
 # 공개 키를 서버에 등록
-cat ~/.ssh/hamalog_deploy.pub | ssh -i ~/Downloads/LightsailDefaultKey-ap-northeast-2.pem ubuntu@<서버IP> 'cat >> ~/.ssh/authorized_keys'
+cat ~/.ssh/hamalog_deploy.pub | ssh -i ~/Downloads/hamalog-prod.pem ubuntu@<서버IP> 'cat >> ~/.ssh/authorized_keys'
 # 새 키로 접속되는지 확인
 ssh -i ~/.ssh/hamalog_deploy ubuntu@<서버IP> 'docker compose version'
 ```
 
 ### 5-2. Repository Secrets
 
-GitHub 저장소 → Settings → Secrets and variables → Actions → **New repository secret**
+백엔드 저장소(hamalog-backend) → Settings → Secrets and variables → Actions → **New repository secret**.
+앱 저장소(hamalog-app)의 웹 배포도 **같은 네 값**(`DEPLOY_*`)을 쓴다 (15장).
 
 | 이름 | 값 | 필수 |
 |------|-----|------|
-| `DEPLOY_HOST` | `<서버IP>` (고정 IP) | ✅ |
+| `DEPLOY_HOST` | `<서버IP>` (탄력적 IP. 없으면 퍼블릭 IPv4 - 중지·시작하면 바뀜) | ✅ |
 | `DEPLOY_USER` | `ubuntu` | ✅ |
 | `DEPLOY_SSH_KEY` | `cat ~/.ssh/hamalog_deploy` 의 **전체 내용** (`-----BEGIN OPENSSH PRIVATE KEY-----` 부터 끝까지) | ✅ |
 | `DEPLOY_SSH_FINGERPRINT` | 서버 **ECDSA** 호스트 키 지문 `SHA256:...` (아래 명령) | 선택 (넣으면 중간자 공격 방지) |
 | `CODECOV_TOKEN` | (기존 그대로, CI 커버리지 업로드용) | CI |
 
-지문은 이미 믿을 수 있는 접속(1장의 Lightsail 키)으로 **서버 안에서** 읽는다:
+지문은 이미 믿을 수 있는 접속(1장의 키 페어)으로 **서버 안에서** 읽는다:
 
 ```bash
-ssh -i ~/Downloads/LightsailDefaultKey-ap-northeast-2.pem ubuntu@<서버IP> \
+ssh -i ~/Downloads/hamalog-prod.pem ubuntu@<서버IP> \
   'ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub' | awk '{print $2}'
 ```
 
@@ -218,6 +258,8 @@ ECDSA → RSA → ED25519 순으로 고르고, Ubuntu 24.04 는 세 가지를 �
    - 그 패키지의 `latest` 는 첫 배포 전까지 **예전 서버 시절 이미지**다. 첫 배포 전에 서버에서 손으로
      `docker compose up -d` 하지 말고, 꼭 워크플로(또는 `./scripts/deploy.sh <SHA>`)로 띄운다.
 
+웹(hamalog.shop)은 이 워크플로가 올리지 않는다 - 앱 저장소 CI 또는 손으로 `deploy-web.sh` (15장). 올리기 전까지 hamalog.shop 은 404.
+
 서버에서 상태 보기:
 
 ```bash
@@ -233,6 +275,8 @@ docker compose logs -f app        # Ctrl+C 로 빠져나옴
 ```bash
 curl https://api.hamalog.shop/actuator/health
 # {"status":"UP"}
+curl -sI https://hamalog.shop/ | grep -iE '^(HTTP|cache-control)'      # 200 · no-cache (웹 릴리스를 올린 뒤, 15장)
+curl -sI https://www.hamalog.shop/login | grep -i '^location'          # https://hamalog.shop/login
 ```
 
 - 그 밖의 API 는 앱 봇 차단 때문에 curl 기본 User-Agent 로는 403 이 나온다 (정상). 앱이나 `-A "Mozilla/5.0"` 로 확인.
@@ -265,9 +309,10 @@ docker stats --no-stream                   # 컨테이너별 메모리
 약 25초 만에 감지해 45초 안에 복구. 떠 있지만 헬스체크가 계속 실패하는 이미지는 헬스체크 유예 + 4회 실패(약 50초) 뒤 감지
 (유예 180초였던 리허설에서 231초, 지금 유예 300초면 약 6분). 그동안 앱 요청은 503 JSON (`SERVICE_UNAVAILABLE`, `Retry-After: 10`).
 
-> **CPU 크레딧**: Lightsail 은 버스트형이라 CPU 크레딧이 바닥나면 기준선 속도로 떨어진다. 리허설에서 앱 기동이 CPU 1개 40초,
-> 0.4개 164초였다. 배포가 "healthy 가 되지 않았습니다" 로 실패하는데 앱 로그에 오류가 없으면 콘솔 → 인스턴스 → 지표 →
-> **CPU 버스트 용량**을 보고, 바닥이면 회복된 뒤 다시 배포한다 (헬스체크 유예 300초는 0.4 CPU 기동도 받도록 잡은 값).
+> **CPU 크레딧**: t4g.small(크레딧 표준)은 버스트형이라 CPU 크레딧이 바닥나면 기준선(CPU 0.4개 분)으로 떨어진다. 리허설에서 앱 기동이
+> CPU 1개 40초, 0.4개 164초였다. 배포가 "healthy 가 되지 않았습니다" 로 실패하는데 앱 로그에 오류가 없으면 EC2 콘솔 → 인스턴스 →
+> 모니터링 → **CPU 크레딧 잔액(CPUCreditBalance)** 을 보고, 바닥이면 회복된 뒤 다시 배포한다 (헬스체크 유예 300초는 0.4 CPU 기동도
+> 받도록 잡은 값. Lightsail 은 지표 → CPU 버스트 용량).
 
 **수동 (권장)**: GitHub → Actions → Deploy to server → Run workflow → `image_tag` 에 되돌릴 커밋의 **전체 SHA**
 (40자, 커밋 화면에서 복사) → 빌드 없이 그 이미지로 배포된다. 이때 서버로 복사되는 `deploy/` 설정(compose·nginx)은
@@ -309,7 +354,9 @@ docker image ls ghcr.io/daemin-kim/hamalog-backend   # 서버에 남아 있는 �
 두고, `.env`(암호화 키)와 같은 곳에 두지 않는다.
 
 **서버 밖 사본**: 서버 안 백업은 서버 디스크와 같이 사라진다.
-- Lightsail 자동 스냅샷 (1장, 매일 · 7개) - 인스턴스째 되살린다. **켜져 있는지 콘솔에서 확인**
+- EC2 수명 주기 관리자 스냅샷 (1장 '만든 뒤' 3, 켰다면 매일 · 7개) - 서버째 되살린다. **켜져 있는지 콘솔에서 확인**
+  (Lightsail 이면 자동 스냅샷)
+- 웹 릴리스(`/opt/hamalog/web`)는 백업하지 않는다 - 앱 저장소 CI 를 다시 돌리면 다시 올라간다 (15장)
 - 가끔(일주일에 한 번쯤) Mac 으로 DB·사진 둘 다:
 
 ```bash
@@ -537,12 +584,13 @@ docker compose exec -T redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redi
 
 ### 서버를 통째로 다시 만들 때
 
-- **스냅샷이 있으면**: Lightsail 스냅샷에서 새 인스턴스를 만들고 고정 IP 를 옮기면 끝.
+- **스냅샷이 있으면**: EC2 스냅샷에서 이미지(AMI)를 만들어 새 인스턴스를 시작하고(1장 설정 그대로) 탄력적 IP 를 옮기면 끝
+  (Lightsail 이면 스냅샷에서 새 인스턴스 + 고정 IP 옮기기).
   스냅샷 시각보다 새 백업이 Mac 에 있으면 아래 3~4 로 그 시점까지 올린다.
 - **스냅샷이 없으면** (훈련에서 검증한 순서):
   1. 1~3장을 다시 하고 `.env` 는 **보관해 둔 것을 그대로** 넣는다 (특히 `HAMALOG_ENCRYPTION_KEY`. DB·Redis 비밀번호는 새 볼륨이라 새 값이어도 된다).
      키를 잘못 넣으면 빈 DB 라 첫 배포는 그 키로 뜨지만, restore.sh 가 덤프의 키 지문으로 막고, 넘겨도 덤프에 든 지문 때문에 앱이 뜨지 않는다
-  2. 첫 배포 (6장). 빈 DB 에 Flyway 가 스키마를 만든다 - 그대로 둔다
+  2. 첫 배포 (6장). 빈 DB 에 Flyway 가 스키마를 만든다 - 그대로 둔다. 웹은 앱 저장소 CI 를 다시 돌린다 (15장)
   3. 백업을 서버로: `scp -i ~/.ssh/hamalog_deploy ~/Backups/hamalog/{mysql,uploads}-20261201-0330.* ubuntu@<서버IP>:/opt/hamalog/backups/`
   4. `./scripts/restore.sh --yes backups/mysql-… backups/uploads-…` → '복원 뒤 확인'
 
@@ -586,7 +634,7 @@ docker compose exec -T redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redi
 | app (Spring Boot) | 900M | 힙 60% ≈ 540M, SerialGC, Metaspace ≤ 256M, Tomcat 스레드 50, Hikari 8, /tmp tmpfs ≤ 64M | 약 430~530M |
 | mysql 8.4 | 640M | buffer pool 256M, performance_schema 끔, max_connections 40, binlog 끔 | 약 230~280M |
 | redis 7.4 | 160M | maxmemory 128mb, **noeviction**, AOF (아래) | 데이터 약 1MB (컨테이너 표시 약 40M 은 파일 캐시 포함) |
-| nginx | 64M | | 약 8~17M |
+| nginx | 64M | 웹 정적 파일(릴리스 하나 약 7 MB)도 서빙 | 약 8~17M |
 | cloudflared | 96M | | 약 30M |
 | OS · Docker | - | | 약 300M |
 | **합계** | 상한 ≈ 1.86 G | 스왑 2 GB (swappiness 10) 가 넘칠 때 받침 | **약 1.1~1.2 G** |
@@ -619,9 +667,10 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 - **앱 컨테이너 하드닝**: 루트 파일시스템 읽기 전용(`read_only`, 쓰기는 uploads·app-logs 볼륨과 `/tmp` tmpfs 64M 만),
   capability 전부 제거, `no-new-privileges`. jar 는 root 소유 읽기 전용이라 앱 계정으로는 바꿀 수 없다.
 - **디스크**: `df -h /`, `docker system df`. 오래된 앱 이미지는 배포 때 최근 몇 개만 남기고 지운다.
-- **백업**: 한 달에 한 번 `ls -lt /opt/hamalog/backups | head -5` 로 매일 생기는지 보고, Lightsail 스냅샷이 쌓이는지 확인.
+- **백업**: 한 달에 한 번 `ls -lt /opt/hamalog/backups | head -5` 로 매일 생기는지 보고, EC2 스냅샷(켰다면)이 쌓이는지 확인.
   가끔 서버 밖(Mac)으로 복사 (10장). 큰 배포(마이그레이션) 직전에는 `./scripts/backup.sh` 를 손으로 한 번.
 - **compose·nginx 설정 변경**: 저장소 `deploy/` 를 고쳐 main 에 머지하면 다음 배포 때 서버로 복사되고 nginx 가 다시 읽는다.
+  (`deploy/nginx/web.conf` 의 웹 규칙·CSP 도 백엔드 배포로 바뀐다 - 웹 배포는 파일만 바꾼다)
   (`mysql/conf.d` 변경은 `docker compose restart mysql` 이 필요)
 - **마이그레이션 추가 전**: 로컬에서 `./scripts/verify-mysql-migrations.sh` (Docker 필요) - 실제 MySQL 에서
   Flyway 적용 · 엔티티 검증 · E2E 를 돌린다. CI(`ci.yml` 의 MySQL Migration Verification)도 같은 검사를 한다.
@@ -642,8 +691,182 @@ mysql 버퍼 풀을 줄이는 식으로 조정한다 (같이 올리면 2 GB 를 
 | 모든 요청이 429 | 같은 IP 에서 요청이 많음 (`RATE_LIMIT_*` 조정 후 `docker compose up -d app`) |
 | 맞는 비밀번호인데 이메일 로그인이 모두 401 "인증에 실패했습니다", 로그인돼 있던 사용자는 모든 API 503 | `HAMALOG_ENCRYPTION_KEY` 가 데이터를 만든 키와 다름. 보통은 앱이 기동을 멈추지만(위 줄), `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE=true` 로 띄웠거나 확인할 수 없던 경우. 로그에 `Decryption failed`·`Tag mismatch` → 10장 '암호화 키' |
 | 마음일기·데이터 내보내기만 500, 로그에 `Decryption failed` | 위와 같은 원인이거나, 틀린 키로 저장된 행이 섞임 (10장) |
-| SSH 배포 실패 `ssh: handshake failed` | `DEPLOY_SSH_KEY` 내용·`DEPLOY_USER`·Lightsail 방화벽 22 확인. `host key fingerprint mismatch` 면 지문을 ecdsa 키로 다시 계산 (5-2) |
+| SSH 배포 실패 `ssh: handshake failed` | `DEPLOY_SSH_KEY` 내용·`DEPLOY_USER`·보안 그룹(Lightsail 은 방화벽)의 22 확인. `host key fingerprint mismatch` 면 지문을 ecdsa 키로 다시 계산 (5-2). 탄력적 IP 없이 중지·시작했으면 `DEPLOY_HOST` 가 바뀜 (두 저장소 모두) |
 | app 로그에 `Read-only file system` | 앱이 볼륨·`/tmp` 밖에 쓰려 함 (하드닝, 13장). 그 경로를 볼륨/tmpfs 로 추가하거나 앱 설정을 고친다 |
 | 로그인·로그아웃이 500, app 로그에 `OOM command not allowed` | Redis 메모리가 꽉 참 (`noeviction`, 12장). `info memory` 확인 후 키가 왜 늘었는지 본다 |
 | app 로그에 `[SESSION] Redis 에 표식(session_revoked:__marker__)이 없습니다` | Redis 가 비었음 (재구성·볼륨 삭제·FLUSHDB, 또는 이 버전 첫 기동). 앱이 31분 동안 세션을 DB 로 확인한다 - 할 일 없음 (10장 Redis) |
 | app 로그에 `[ENCRYPTION_KEY] hamalog.encryption.accept-key-change=true 가 켜져 있습니다` | 키 교체 뒤 `.env` 의 `HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE` 를 지우지 않음 → 지우고 `docker compose up -d app` |
+| https://hamalog.shop 이 404 (nginx 기본 404 페이지) | 웹 릴리스가 없음 → `/opt/hamalog/scripts/deploy-web.sh --list`. 앱 저장소 CI 를 돌리거나 손으로 올린다 (15장) |
+| `api` 는 되는데 hamalog.shop·www 는 "사이트에 연결할 수 없음"(DNS 없음) 또는 Cloudflare 404 | 터널 Public Hostname 에 그 이름이 없음 (3장 표). 예전 A 레코드가 남아 있으면 지우고 다시 추가 |
+| hamalog.shop 이 `{"code":"RESOURCE_NOT_FOUND"…}` JSON 404 | 요청 Host 를 nginx 가 모름 - 터널 이름의 HTTP Host Header 덮어쓰기를 비우거나, 새 이름이면 `deploy/nginx/*.conf` 에 추가 |
+| `deploy-web.sh` 가 `… 에 쓸 수 없습니다` | `/opt/hamalog/web` 이 root 소유 (부트스트랩 전에 compose 가 만듦) → `sudo ./scripts/server-bootstrap.sh` 다시 실행 또는 `sudo chown -R ubuntu: /opt/hamalog/web` |
+| 웹에서 API 호출이 모두 실패, 브라우저 콘솔에 CORS 오류 | `.env` 의 `ALLOWED_ORIGINS` 에 `https://hamalog.shop` 이 없음 → 넣고 `docker compose up -d app` |
+| 웹 콘솔에 `Refused to connect … Content Security Policy` | 앱을 다른 API 주소로 빌드함 → `deploy/nginx/web.conf` 의 CSP `connect-src`·`img-src` 를 그 주소로 (15장) |
+| 배포 직후 웹의 몇몇 화면만 "불러오지 못함", 새로고침하면 정상 | 두 번 연달아 배포해 열어 둔 화면의 청크가 current·previous 둘 다에 없음 - 새로고침이면 된다 |
+
+---
+
+## 15. 웹 배포 (hamalog.shop)
+
+API 와 같은 서버·같은 nginx 가 hamalog-app 의 Expo Router 웹 export(정적 파일)를 서빙한다. 백엔드 배포와 따로 움직인다:
+앱 저장소 CI 가 tarball 을 올리고 `deploy-web.sh` 로 바꾼다. 서버 쪽 준비는 2장(부트스트랩)·3장(터널 이름 3개)·6장(백엔드 배포 -
+`deploy-web.sh`·`nginx/web.conf`·compose 의 웹 마운트가 이때 서버로 간다)으로 끝난다.
+
+### 서버 구조
+
+```
+/opt/hamalog/web                       (배포 계정 ubuntu 소유, nginx 컨테이너에는 /srv/hamalog/web 으로 읽기 전용 마운트)
+├── releases/
+│   ├── 20261205-120000-7344bc45ee6a/   export 하나 (index.html · _expo/static · assets · fonts · favicon.ico · metadata.json)
+│   └── 20261206-093000-a1b2c3d4e5f6/
+├── current  → releases/20261206-…     nginx 가 서빙하는 릴리스 (상대 경로 링크)
+└── previous → releases/20261205-…     바꾸기 직전 릴리스
+```
+
+- 링크는 rename 한 번으로 바뀐다 → 요청이 두 릴리스에 걸치지 않고 nginx reload 도 필요 없다 (리허설: 바꾸는 동안 745개 요청 모두 200).
+- 최근 3개 릴리스와 current·previous 가 가리키는 것만 남긴다.
+- **previous 의 용도**: 배포 전에 웹을 열어 둔 사람은 옛 index.html 을 들고 있어서, 아직 받지 않은 화면의 JS 청크(`_expo/static/js/web/<화면>-<해시>.js`)를
+  나중에 요청한다. 새 릴리스에 그 파일이 없으면 nginx 가 previous 에서 찾아 준다 (`_expo/`·`assets/`·`fonts/` 만). 새로고침하면 새 릴리스.
+
+nginx 규칙 (`deploy/nginx/web.conf`):
+
+| 요청 | 응답 |
+|------|------|
+| `/`, `/login`, `/medication/12` 처럼 확장자 없는 경로 | 파일이 없으면 `index.html` (200, SPA - 화면은 클라이언트 라우터가 고르고, 없는 화면은 앱의 +not-found) |
+| 확장자 있는 없는 파일 (`/missing.js`), 없는 해시 파일 | **404** (HTML 을 주지 않는다 - JS 자리에 HTML 이 가면 화면이 깨진다) |
+| 이름에 해시가 든 `/_expo/static/**`·`/assets/**`·`/fonts/**` | `Cache-Control: public, max-age=31536000, immutable` |
+| `index.html`·확장자 없는 경로 | `no-cache` (매번 ETag 로 확인 → 배포가 바로 보인다) |
+| `/favicon.ico`·`/metadata.json` | `public, max-age=3600` |
+| `/.env`·`/.git/…`·`*.php` 등 스캔 경로, 숨김 파일 | 404 (`/.well-known/` 은 파일이 있으면 그대로) |
+| `www.hamalog.shop/…` | 301 `https://hamalog.shop/…` |
+
+gzip: html·js·css·json·svg·ico. 보안 헤더: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`X-Frame-Options: DENY`, `Permissions-Policy`(위치·마이크·결제·USB·블루투스·시리얼·MIDI 끔 - 카메라·클립보드·공유는 앱이 써서 둔다),
+**`Content-Security-Policy` 적용** (Report-Only 아님 - 운영 번들로 위반 0 확인):
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self';
+img-src 'self' data: blob: https://api.hamalog.shop; connect-src 'self' https://api.hamalog.shop; worker-src 'self' blob:;
+object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+> **API 주소를 바꿔 빌드하면** CSP 의 `connect-src`·`img-src` 도 같이 바꿔야 한다 (안 바꾸면 브라우저가 API 호출을 막는다 - 콘솔에
+> `Refused to connect`). 외부 스크립트·글꼴·이미지 주소를 앱에 넣을 때도 마찬가지 (`deploy/nginx/web.conf` → 백엔드 배포).
+
+### 앱 저장소(hamalog-app)가 하는 일
+
+| 항목 | 값 |
+|------|-----|
+| 라우팅 | `app.json` `expo.web.output = "single"` (SPA - export 결과의 HTML 은 맨 위 `index.html` 하나) |
+| API 주소 | 빌드 때 `EXPO_PUBLIC_API_BASE_URL=https://api.hamalog.shop` (번들에 문자열로 박힌다, 비밀 아님) |
+| 빌드 | Node 22.13 이상 (`.node-version` 22.17): `npm ci` → `npx expo export --platform web` → `dist/` |
+| 묶기 | `tar -C dist -czf hamalog-web-<커밋 SHA 앞 12자>.tar.gz .` (dist 의 **내용** - 맨 위에 `index.html`) |
+| 올리기 | `scp` 로 서버 `/tmp/hamalog-web-<sha12>.tar.gz` |
+| 바꾸기 | `ssh … /opt/hamalog/scripts/deploy-web.sh /tmp/hamalog-web-<sha12>.tar.gz` (sudo 없이 `DEPLOY_USER` 로), 끝나면 `/tmp` 파일 삭제 |
+
+앱 저장소 → Settings → Secrets and variables → Actions 의 Repository secrets - **백엔드 저장소와 같은 값** (5장):
+
+| 이름 | 값 |
+|------|-----|
+| `DEPLOY_HOST` | `<서버IP>` |
+| `DEPLOY_USER` | `ubuntu` |
+| `DEPLOY_SSH_KEY` | `~/.ssh/hamalog_deploy` 개인 키 전체 |
+| `DEPLOY_SSH_FINGERPRINT` | 서버 ECDSA 호스트 키 지문 `SHA256:...` (5-2) |
+
+> 같은 키라 앱 저장소 CI 도 서버에 배포 계정(docker 그룹 = 사실상 root)으로 들어간다. 두 저장소의 쓰기 권한·Actions 를 같이 관리한다.
+
+워크플로 예시 (앱 저장소 `.github/workflows/deploy-web.yml` - 앱 저장소가 정한다, 액션 버전은 그쪽 기준으로):
+
+```yaml
+name: Deploy web
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+concurrency:
+  group: deploy-web-production
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production-web
+      url: https://hamalog.shop
+    env:
+      EXPO_PUBLIC_API_BASE_URL: https://api.hamalog.shop
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx expo export --platform web --output-dir dist
+      - name: Package
+        run: |
+          tarball="hamalog-web-${GITHUB_SHA::12}.tar.gz"
+          tar -C dist -czf "$tarball" .
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
+      - name: Upload
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_SSH_FINGERPRINT }}
+          source: ${{ env.TARBALL }}
+          target: /tmp
+      - name: Switch release
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_SSH_FINGERPRINT }}
+          envs: TARBALL
+          script: |
+            set -e
+            trap 'rm -f "/tmp/$TARBALL"' EXIT
+            /opt/hamalog/scripts/deploy-web.sh "/tmp/$TARBALL"
+      - name: Check https://hamalog.shop
+        run: |
+          html="$(curl -fsS https://hamalog.shop/)"
+          [[ "$html" == *'<div id="root">'* ]] || { echo "::error::hamalog.shop 이 앱 index.html 을 주지 않습니다"; exit 1; }
+```
+
+### 손으로 올리기 · 되돌리기
+
+```bash
+# 서버에서
+/opt/hamalog/scripts/deploy-web.sh --list        # 릴리스 목록 (* 지금, - 직전)
+/opt/hamalog/scripts/deploy-web.sh --rollback    # 지금보다 하나 이전 릴리스로 (한 번 더 하면 그 전으로)
+
+# Mac 에서 (hamalog-app 폴더, export 를 직접 만들어 올릴 때)
+EXPO_PUBLIC_API_BASE_URL=https://api.hamalog.shop npx expo export --platform web
+sha=$(git rev-parse --short=12 HEAD); tar -C dist -czf hamalog-web-$sha.tar.gz .
+scp -i ~/.ssh/hamalog_deploy hamalog-web-$sha.tar.gz ubuntu@<서버IP>:/tmp/
+ssh -i ~/.ssh/hamalog_deploy ubuntu@<서버IP> "/opt/hamalog/scripts/deploy-web.sh /tmp/hamalog-web-$sha.tar.gz; rm -f /tmp/hamalog-web-$sha.tar.gz"
+```
+
+`deploy-web.sh` 가 **아무것도 바꾸지 않고 거절**하는 tarball: 맨 위에 `index.html` 이 없음(`dist/` 폴더째 묶음 포함), 절대 경로·`..`,
+심볼릭·하드 링크·장치·FIFO (nginx 는 링크를 따라가므로 링크 하나로 서버의 다른 파일이 공개될 수 있다), 빈 파일·tar 아님,
+100 MB 초과(`MAX_TARBALL_MB`). 같은 웹 배포가 겹치면 잠금(`/opt/hamalog/web/.deploy-web.lock`)으로 차례를 기다린다.
+
+### 리허설 (2026-12-05, Apple Silicon = t4g 와 같은 arm64)
+
+이 compose 스택(cloudflared 만 빼고 nginx 를 임의 로컬 포트로) + 로컬에서 만든 백엔드 이미지 + hamalog-app `7344bc4` 의 웹 export
+(254개 파일, 7.0 MB, tarball 3.9 MB). `deploy-web.sh` 는 Ubuntu 24.04 컨테이너에서 uid 1000(배포 계정 역할)으로 실행.
+- Host `hamalog.shop`: `/` · `/medication/12` · `/login?…` · `/report/` → 200 index.html `no-cache` + 보안 헤더·CSP, gzip.
+  `entry-<해시>.js`·`[scheduleId]-<해시>.js`·`/fonts/*.woff2`·`.css`·`/assets/**.png|svg` → 200 `immutable` (JS `application/javascript`).
+  `favicon.ico`·`metadata.json` → `max-age=3600`. `/missing.js`·없는 해시 파일·`/fonts/` → 404, `/.env`·`/.git/config`·`/wp-login.php` → 404,
+  POST → 405, 스캐너 UA → 403. current 가 없으면 404 (첫 웹 배포 전).
+- 브라우저(Chromium): CSP 적용 상태로 시작 화면·`/login` 딥 링크 렌더, Pretendard 글꼴 로드, 콘솔 오류·CSP 위반 0. 로그인 시도가
+  `https://api.hamalog.shop/auth/login` 으로 가서 401 + `Access-Control-Allow-Origin: https://hamalog.shop`, 화면에 "이메일 또는 비밀번호가 맞지 않아요".
+- Host `www.hamalog.shop` → 301 `https://hamalog.shop/…` (경로·쿼리 유지).
+- Host `api.hamalog.shop`: health 200 UP, `/actuator`·`/actuator/info` 404, 프리플라이트 `Origin: https://hamalog.shop` → 200 +
+  허용 헤더, `https://www.hamalog.shop`·`https://evil.example` → 403. 접근 로그 IP = `CF-Connecting-IP`.
+- 모르는 Host(`unknown.example`·`127.0.0.1`·`hamalog.shop.evil.example`) → 404 JSON (`/actuator/health` 는 컨테이너 밖에서 403). nginx 컨테이너 안 `http://127.0.0.1/nginx-health`(compose 헬스체크)·`/actuator/health`(deploy.sh) 정상.
+- 릴리스 바꾸기 중 6개 병렬 요청 745개 모두 200, 바꾼 뒤 옛 청크는 previous 에서 200, `--rollback` 두 번·세 번째는 "이전 릴리스 없음"으로 실패,
+  정리 후 최근 3개 + current·previous 만 남음. 나쁜 tarball 10종(절대 경로·`..` 2종·심볼릭·하드 링크·FIFO·index 없음·dist 폴더째·tar 아님·빈 파일) 모두 거절.

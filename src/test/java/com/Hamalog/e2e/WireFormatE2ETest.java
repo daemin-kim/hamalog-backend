@@ -104,7 +104,7 @@ class WireFormatE2ETest extends BaseE2ETest {
                 .andExpect(jsonPath("$.access_token").isNotEmpty()));
 
         assertThat(json).matches("\\{\"access_token\":\"[^\"]+\",\"refresh_token\":\"[^\"]+\",\"expires_in\":\\d+,"
-                + "\"token_type\":\"Bearer\",\"member_id\":\\d+,\"terms_consent_required\":false}");
+                + "\"token_type\":\"Bearer\",\"member_id\":\\d+,\"terms_consent_required\":false,\"email_account_exists\":false}");
     }
 
     @Test

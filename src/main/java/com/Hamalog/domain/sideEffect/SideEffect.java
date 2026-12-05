@@ -1,5 +1,6 @@
 package com.Hamalog.domain.sideEffect;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
@@ -77,7 +78,7 @@ public class SideEffect {
         this.name = name;
         this.sortOrder = sortOrder;
         this.member = member;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
     }
 
     // ========== 생성 ==========
@@ -107,7 +108,7 @@ public class SideEffect {
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppClock.now();
         }
     }
 

@@ -1,0 +1,63 @@
+# 의존성 자동 업데이트 (Dependabot)
+#
+# - Dependabot 은 기본 브랜치(main)에 있는 이 파일을 읽는다. PR 은 개발 브랜치(revive/local-dev)로 보내서
+#   main 머지 = 배포 흐름을 거치게 한다.
+# - 베이스 이미지는 digest 로 고정돼 있다(Dockerfile). 이 설정이 없으면 JRE 보안 패치가 멈춘다 (배포 리허설 권고).
+# - 큰 버전 전환(Spring Boot 5, MySQL 9 innovation, Redis 8)은 따로 계획해서 올린다 - 여기서는 막는다.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    target-branch: revive/local-dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      gradle-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "org.springframework.boot"
+        update-types: [version-update:semver-major]
+      - dependency-name: "io.spring.dependency-management"
+        update-types: [version-update:semver-major]
+      # springdoc 메이저(4.x)는 Spring Boot 메이저와 같이 바뀐다 (3.x = Boot 4)
+      - dependency-name: "org.springdoc:*"
+        update-types: [version-update:semver-major]
+      # Flyway 메이저(13+)는 Boot 4.1 이 관리하는 12.x 에서 검증하지 않음 (flyway-mysql 은 Boot 관리 버전)
+      - dependency-name: "org.flywaydb:*"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker
+    directory: /
+    target-branch: revive/local-dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    target-branch: revive/local-dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    ignore:
+      - dependency-name: "mysql"
+        versions: [">= 9"]
+      - dependency-name: "redis"
+        versions: [">= 8"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: revive/local-dev
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

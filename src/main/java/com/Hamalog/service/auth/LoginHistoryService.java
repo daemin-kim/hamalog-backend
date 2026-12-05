@@ -10,11 +10,11 @@ import com.Hamalog.repository.security.LoginHistoryRepository;
 import com.Hamalog.security.DeviceNameParser;
 import com.Hamalog.security.DeviceNameParser.DeviceInfo;
 import com.Hamalog.security.LoginClient;
+import com.Hamalog.service.common.PageRequests;
 import java.time.LocalDateTime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -79,12 +79,9 @@ public class LoginHistoryService {
      * 로그인 기록 조회 (보관 기간 안, 최신순, 페이지네이션) + 최근 7일 실패 횟수
      */
     public LoginHistoryListResponse getLoginHistory(Long memberId, int page, int size) {
-        if (size > 100) size = 100;
-        if (size < 1) size = 10;
-        if (page < 0) page = 0;
-
+        // 다른 목록 API 와 같게: page < 0·size < 1 은 400, 100 넘는 size 는 100 (예전에는 조용히 0·10 으로 바꿨다)
+        Pageable pageable = PageRequests.of(page, size);
         LocalDateTime now = LocalDateTime.now();
-        Pageable pageable = PageRequest.of(page, size);
         Page<LoginHistory> historyPage = loginHistoryRepository
                 .findByMember_MemberIdAndLoginTimeGreaterThanEqualOrderByLoginTimeDescLoginHistoryIdDesc(
                         memberId, now.minusDays(retentionDays), pageable);

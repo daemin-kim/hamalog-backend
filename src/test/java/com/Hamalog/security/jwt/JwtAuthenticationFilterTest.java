@@ -636,6 +636,7 @@ class JwtAuthenticationFilterTest {
             member.scheduleDeletion(java.time.LocalDateTime.of(2026, 11, 29, 8, 30), 30);
             when(jwtTokenProvider.validateToken("scheduled-token")).thenReturn(true);
             when(jwtTokenProvider.getLoginIdFromToken("scheduled-token")).thenReturn("bye@example.com");
+            when(jwtTokenProvider.getMemberIdFromToken("scheduled-token")).thenReturn(3L);
             when(userDetailsService.loadUserByUsername("bye@example.com"))
                     .thenReturn(new com.Hamalog.security.CustomUserDetails(member));
         }
@@ -668,6 +669,29 @@ class JwtAuthenticationFilterTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(longs = {78L})
+    @DisplayName("토큰의 memberId 클레임이 subject 로 찾은 회원과 다르면(없으면) 인증하지 않는다 (탈퇴 후 같은 이메일로 다시 가입한 회원 등)")
+    void memberIdClaimMustMatchSubjectMember(Long claimMemberId) throws Exception {
+        com.Hamalog.domain.member.Member member = com.Hamalog.domain.member.Member.builder()
+                .memberId(77L).loginId("reused@example.com").nickName("하마").build();
+        org.springframework.mock.web.MockHttpServletRequest servletRequest =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/member/profile");
+        servletRequest.addHeader("Authorization", "Bearer old-account-token");
+        when(jwtTokenProvider.validateToken("old-account-token")).thenReturn(true);
+        when(jwtTokenProvider.getLoginIdFromToken("old-account-token")).thenReturn("reused@example.com");
+        when(jwtTokenProvider.getMemberIdFromToken("old-account-token")).thenReturn(claimMemberId);
+        when(userDetailsService.loadUserByUsername("reused@example.com"))
+                .thenReturn(new com.Hamalog.security.CustomUserDetails(member));
+
+        jwtAuthenticationFilter.doFilterInternal(servletRequest,
+                new org.springframework.mock.web.MockHttpServletResponse(), filterChain);
+
+        verify(securityContext, never()).setAuthentication(any());
+        verify(filterChain).doFilter(eq(servletRequest), any());
+    }
+
     @Test
     @DisplayName("인증 성공 로그(DEBUG 포함)에 이메일 원문을 남기지 않는다 — 회원 ID 로 남긴다")
     void doFilterInternal_DoesNotLogEmail() throws Exception {
@@ -687,6 +711,7 @@ class JwtAuthenticationFilterTest {
             servletRequest.addHeader("Authorization", "Bearer t");
             when(jwtTokenProvider.validateToken("t")).thenReturn(true);
             when(jwtTokenProvider.getLoginIdFromToken("t")).thenReturn("private.person@example.com");
+            when(jwtTokenProvider.getMemberIdFromToken("t")).thenReturn(77L);
             when(userDetailsService.loadUserByUsername("private.person@example.com"))
                     .thenReturn(new com.Hamalog.security.CustomUserDetails(member));
 

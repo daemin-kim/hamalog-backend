@@ -32,21 +32,16 @@ public interface SideEffectRecordRepository extends JpaRepository<SideEffectReco
     @EntityGraph(attributePaths = {"member"})
     Page<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtDesc(Long memberId, Pageable pageable);
 
-    // 내 데이터 내보내기: 회원의 증상 기록을 오래된 순으로 나눠 읽기
-    org.springframework.data.domain.Slice<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtAsc(
+    // 내 데이터 내보내기: 회원의 증상 기록을 오래된 순으로 나눠 읽기 (조각마다 트랜잭션이 따로라 같은 시각은 ID 순으로 고정)
+    org.springframework.data.domain.Slice<SideEffectRecord> findByMember_MemberIdOrderByCreatedAtAscSideEffectRecordIdAsc(
             Long memberId, Pageable pageable);
 
     // 부작용 기록 단건 조회 (회원 검증용)
+    // 회원의 증상 기록 하나 (회원 포함, 소유권 확인 겸 조회 - 쿼리 1번). 없거나 남의 기록이면 비어 있다 → SIDE_EFFECT_NOT_FOUND
     @Query("SELECT ser FROM SideEffectRecord ser " +
-           "JOIN FETCH ser.member " +
-           "WHERE ser.sideEffectRecordId = :recordId")
-    Optional<SideEffectRecord> findByIdWithMember(@Param("recordId") Long recordId);
-
-    // 부작용 기록이 특정 회원의 것인지 확인
-    @Query("SELECT CASE WHEN COUNT(ser) > 0 THEN true ELSE false END " +
-           "FROM SideEffectRecord ser " +
-           "WHERE ser.sideEffectRecordId = :recordId AND ser.member.memberId = :memberId")
-    boolean existsByIdAndMemberId(@Param("recordId") Long recordId, @Param("memberId") Long memberId);
+           "JOIN FETCH ser.member m " +
+           "WHERE ser.sideEffectRecordId = :recordId AND m.memberId = :memberId")
+    Optional<SideEffectRecord> findByIdAndMemberId(@Param("recordId") Long recordId, @Param("memberId") Long memberId);
 
     // 기간 내 증상 기록 시각 (홈 캘린더·연속 기록일. 논리적 날짜 변환은 서비스에서)
     @Query("SELECT ser.createdAt FROM SideEffectRecord ser " +

@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +50,7 @@ public class LoginSessionService {
     private final LoginHistoryRepository loginHistoryRepository;
     private final RefreshTokenService refreshTokenService;
     private final RevokedSessionRegistry revokedSessionRegistry;
+    private final RefreshRotationReplayCache replayCache;
     private final long accessTokenValidityMs;
     private final long reuseGraceSeconds;
 
@@ -56,11 +58,13 @@ public class LoginSessionService {
             LoginHistoryRepository loginHistoryRepository,
             RefreshTokenService refreshTokenService,
             RevokedSessionRegistry revokedSessionRegistry,
+            RefreshRotationReplayCache replayCache,
             @Value("${jwt.expiry:3600000}") long accessTokenValidityMs,
-            @Value("${hamalog.security.refresh-token.reuse-grace-seconds:30}") long reuseGraceSeconds) {
+            @Value("${hamalog.security.refresh-token.reuse-grace-seconds:10}") long reuseGraceSeconds) {
         this.loginHistoryRepository = loginHistoryRepository;
         this.refreshTokenService = refreshTokenService;
         this.revokedSessionRegistry = revokedSessionRegistry;
+        this.replayCache = replayCache;
         this.accessTokenValidityMs = accessTokenValidityMs;
         this.reuseGraceSeconds = reuseGraceSeconds;
     }
@@ -96,8 +100,12 @@ public class LoginSessionService {
      * RefreshToken 로테이션. 사용한 토큰만 폐기하고 같은 sid 로 새 토큰을 발급한다 (다른 기기 세션은 그대로).
      *
      * <ul>
-     *   <li>같은 토큰으로 거의 동시에 두 번 갱신하면 한 쪽만 성공하고 다른 쪽은 401 REFRESH_TOKEN_REVOKED.
-     *       폐기 후 {@code reuse-grace-seconds}(기본 30초) 안의 재사용은 경합으로 보고 세션을 살려 둔다.</li>
+     *   <li>로테이션으로 폐기된 지 {@code reuse-grace-seconds}(기본 10초) 안에 같은 옛 토큰이 다시 오면
+     *       ({@link RefreshRotationReplayCache}): 로테이션한 쪽과 같은 클라이언트(IP /64 + User-Agent + X-Client)면
+     *       <b>이미 발급한 새 refresh token 을 그대로</b> 돌려준다 (응답을 못 받고 다시 보낸 앱, 멱등).
+     *       다른 클라이언트면 탈취 의심 → 그 세션 종료. 기록이 없으면(다른 인스턴스·재시작) 401 REFRESH_TOKEN_REVOKED 로
+     *       세션은 살려 둔다. 예전에는 30초 안의 재사용을 모두 경합으로 보아 그 동안 탈취를 알아채지 못했다.</li>
+     *   <li>같은 토큰으로 정말 동시에 두 번 갱신하면 DB 에서 한 쪽만 이기고 진 쪽은 401 REFRESH_TOKEN_REVOKED.</li>
      *   <li>그보다 늦게 폐기된 토큰이 다시 오면 탈취 의심 → 그 세션(sid 계열)만 종료. 회원의 다른 세션은 건드리지 않는다.</li>
      *   <li>세션 도입 전 토큰(sid 없음)은 이번 갱신에서 새 세션으로 옮긴다.</li>
      * </ul>
@@ -116,11 +124,13 @@ public class LoginSessionService {
                 });
 
         if (token.isRevoked() || token.isReuseDetected()) {
-            if (token.isRevokedWithin(now, reuseGraceSeconds)) {
-                log.info("[SECURITY] 방금 로테이션된 refresh token 재요청(동시 갱신) - memberId: {}, sid: {}",
-                        token.getMemberId(), shortSid(token.getSessionId()));
-            } else {
+            if (!token.isRevokedWithin(now, reuseGraceSeconds)) {
                 handleReuse(token, client, now);
+                throw new CustomException(ErrorCode.REFRESH_TOKEN_REVOKED);
+            }
+            RotatedSession replay = replayOrDetectTheft(refreshTokenValue, token, client, now);
+            if (replay != null) {
+                return replay;
             }
             throw new CustomException(ErrorCode.REFRESH_TOKEN_REVOKED);
         }
@@ -165,7 +175,40 @@ public class LoginSessionService {
             session.extendSession(now, expiresAt);
         }
         IssuedRefreshToken newToken = refreshTokenService.createRefreshToken(member, sessionId, now);
+        replayCache.remember(refreshTokenValue, sessionId, newToken.value(), client);
         return new RotatedSession(member, sessionId, newToken);
+    }
+
+    /**
+     * 유예 시간 안에 다시 온 옛 토큰. 같은 클라이언트의 재요청이면 그때 발급한 새 토큰(아직 유효할 때)을 그대로 돌려주고,
+     * 다른 클라이언트면 탈취 의심으로 세션을 끝낸다. 기록이 없거나 새 토큰이 이미 쓸 수 없으면 null (→ 401, 세션은 그대로).
+     */
+    private RotatedSession replayOrDetectTheft(String refreshTokenValue, RefreshToken token, LoginClient client,
+                                               LocalDateTime now) {
+        RefreshRotationReplayCache.Rotation rotation = replayCache.find(refreshTokenValue).orElse(null);
+        if (rotation == null) {
+            log.info("[SECURITY] 방금 폐기된 refresh token 재요청(동시 갱신·기록 없음) - memberId: {}, sid: {}",
+                    token.getMemberId(), shortSid(token.getSessionId()));
+            return null;
+        }
+        if (!rotation.clientFingerprint().equals(RefreshRotationReplayCache.fingerprint(client))) {
+            replayCache.forget(refreshTokenValue);
+            handleReuse(token, client, now);
+            return null;
+        }
+        Member owner = token.getMember();
+        RefreshToken successor = refreshTokenService.findByTokenValue(rotation.newRefreshToken()).orElse(null);
+        boolean usable = successor != null && successor.isValid() && !owner.isDeletionScheduled()
+                && Objects.equals(successor.getSessionId(), rotation.sessionId());
+        if (!usable) {
+            log.info("[SECURITY] 방금 로테이션된 refresh token 재요청 - 새 토큰을 이미 쓸 수 없음 - memberId: {}, sid: {}",
+                    token.getMemberId(), shortSid(token.getSessionId()));
+            return null;
+        }
+        log.info("[SECURITY] 방금 로테이션된 refresh token 재요청(같은 클라이언트) - 같은 새 토큰을 다시 줌 - memberId: {}, sid: {}",
+                token.getMemberId(), shortSid(rotation.sessionId()));
+        return new RotatedSession(owner, rotation.sessionId(),
+                new IssuedRefreshToken(rotation.newRefreshToken(), successor));
     }
 
     /**
@@ -207,6 +250,39 @@ public class LoginSessionService {
         }
         loginHistoryRepository.findBySessionIdAndMember_MemberId(sessionId, memberId)
                 .ifPresent(session -> endSessions(List.of(sessionId)));
+    }
+
+    /**
+     * refresh token 으로 로그아웃: 그 토큰이 속한 세션을 끝낸다 (access token 이 만료된 뒤에도 로그아웃할 수 있게).
+     * 예전에는 로그아웃에 유효한 access token 이 필요해, 만료 뒤 로그아웃이 401 로 끝나면 refresh token 이 7일 동안 살아 있었다.
+     *
+     * <ul>
+     *   <li>로테이션으로 이미 폐기된 같은 세션의 옛 토큰이어도 그 세션을 끝낸다 (그 토큰을 가진 쪽은 그 세션을 쓰던 쪽이다 —
+     *       폐기된 토큰 재사용을 탈취로 보고 세션을 끝내는 갱신과 같은 판단).</li>
+     *   <li>세션 도입 전 토큰(sid 없음)은 그 토큰만 폐기한다.</li>
+     *   <li>없는 토큰·이미 끝난 세션은 아무것도 하지 않는다 (응답으로 토큰이 유효한지 알 수 없게 호출한 쪽은 항상 성공).</li>
+     * </ul>
+     *
+     * @return 끝낸 세션이 있으면 true
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public boolean endSessionByRefreshToken(String refreshTokenValue) {
+        RefreshToken token = refreshTokenService.findByTokenValue(refreshTokenValue).orElse(null);
+        if (token == null) {
+            return false;
+        }
+        String sessionId = token.getSessionId();
+        if (sessionId == null) {
+            return refreshTokenService.revokeForRotation(token, LocalDateTime.now());
+        }
+        boolean active = loginHistoryRepository.findBySessionId(sessionId)
+                .map(session -> Boolean.TRUE.equals(session.getIsActive()))
+                .orElse(false);
+        endSessions(List.of(sessionId));
+        if (active) {
+            log.info("[SESSION] refresh token 으로 로그아웃 - memberId: {}, sid: {}", token.getMemberId(), shortSid(sessionId));
+        }
+        return active;
     }
 
     /**

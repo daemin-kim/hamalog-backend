@@ -71,7 +71,7 @@
 
 | 항목 | 구현 내용 | 문서 |
 |------|-----------|------|
-| **선언적 보안** | `@RequireResourceOwnership` - 한 줄로 리소스 소유권 검증 | `docs/patterns/SECURITY-PATTERNS.md` |
+| **리소스 소유권** | 서비스의 회원 범위 조회 (`findBy…AndMember_MemberId`, 남의 ID = 없는 ID 와 같은 404), ArchUnit 으로 강제 | `docs/internal/patterns/SECURITY-PATTERNS.md` |
 | **선언적 로깅** | `@ServiceLogging`, `@ApiLogging` - AOP 기반 자동 로깅 | `docs/patterns/ANNOTATION-GUIDE.md` |
 | **선언적 재시도** | `@Retryable` - 실패 시 자동 재시도 | `docs/patterns/ANNOTATION-GUIDE.md` |
 | **선언적 캐싱** | `@Cacheable`, `@CacheEvict` - Redis 캐시 투명 적용 | `docs/patterns/CACHING-PATTERNS.md` |
@@ -121,7 +121,7 @@
 | 항목 | 도구 | 설명 |
 |------|------|------|
 | CHANGELOG 자동화 | `conventional-changelog` | Conventional Commits 기반 |
-| 의존성 취약점 검사 | `OWASP Dependency Check` | 이미 설정됨, CI 연동 필요 |
+| 의존성 취약점 검사 | OSV-Scanner (`.github/osv/`) | CI `security-scan` 에서 실행 (OWASP 플러그인은 지움) |
 | API 변경 감지 | OpenAPI diff | Breaking Change 자동 감지 |
 
 ### Phase 4: 코드 스캐폴딩 (2주)
@@ -150,12 +150,12 @@
 # Hamalog Project Context
 
 ## Project Overview
-Hamalog는 Spring Boot 3.4.5 기반의 헬스케어 백엔드 시스템입니다.
+Hamalog는 Spring Boot 4.1.3 기반의 헬스케어 백엔드 시스템입니다.
 복약 관리, 마음 일기, 부작용 기록 기능을 제공합니다.
 
 ## Tech Stack
-- Java 21, Spring Boot 3.4.5, Spring Data JPA, MySQL 8.0
-- Spring Security + JWT (jjwt 0.12.6)
+- Java 21, Spring Boot 4.1.3 (Jackson 3 `tools.jackson`), Spring Data JPA, MySQL 8.4
+- Spring Security + JWT (jjwt 0.13.0)
 - Redis 7 (캐시/세션), Flyway (DB 마이그레이션)
 - Docker, Cloudflare Tunnel
 
@@ -168,11 +168,11 @@ Hamalog는 Spring Boot 3.4.5 기반의 헬스케어 백엔드 시스템입니다
 1. DTO는 Java Record 사용
 2. 엔티티는 JPA @Entity + Lombok 최소화 (생성자 직접 정의)
 3. 서비스는 SRP 준수 (Auth → Registration/Authentication/Deletion 분리)
-4. 모든 API는 @RequireResourceOwnership으로 리소스 소유권 검증
+4. 리소스 ID 를 받는 API 는 서비스가 회원 범위로 찾는다 (findBy<Entity>IdAndMember_MemberId, 없거나 남의 것 → 같은 404)
 5. 에러는 ErrorCode Enum + CustomException 사용
 
 ## Key Patterns
-- @RequireResourceOwnership(resourceType, idParam) - 리소스 소유권 AOP 검증
+- repository.findBy<Entity>IdAndMember_MemberId(id, memberId) - 리소스 소유권 (회원 범위 조회, MemberScopedLookupRulesTest 가 강제)
 - @Retryable(maxAttempts, delay) - 재시도 AOP
 - ErrorCode.XXX.toException() - 표준 예외 생성
 
@@ -238,26 +238,19 @@ public XxxResponse createXxx(XxxRequest request) {
 
 ## 5. 선언적 패턴 가이드
 
-### 5.1 리소스 소유권 검증 (@RequireResourceOwnership)
+### 5.1 리소스 소유권 검증 (회원 범위 조회)
 
 ```java
-// 사용 전: 수동 검증
-@GetMapping("/{id}")
-public ResponseEntity<?> get(@PathVariable Long id) {
-    Resource resource = service.findById(id);
-    if (!resource.getMemberId().equals(getCurrentUserId())) {
-        throw ErrorCode.FORBIDDEN.toException();
-    }
-    return ResponseEntity.ok(resource);
-}
+// 하지 않는다: ID 로 읽고 비교 (쿼리 2번, 비교를 빠뜨리기 쉽다)
+MedicationSchedule schedule = scheduleRepository.findById(id).orElseThrow(MedicationScheduleNotFoundException::new);
+if (!schedule.getMember().getMemberId().equals(memberId)) { ... }
 
-// 사용 후: 선언적 검증
-@GetMapping("/{id}")
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
-public ResponseEntity<?> get(@PathVariable Long id) {
-    return ResponseEntity.ok(service.findById(id));
-}
+// 한다: 컨트롤러는 @CurrentMemberId 를 넘기고, 서비스가 회원 범위로 한 번에 (없거나 남의 것 → 같은 404)
+MedicationSchedule schedule = scheduleRepository.findByMedicationScheduleIdAndMember_MemberId(id, memberId)
+        .orElseThrow(MedicationScheduleNotFoundException::new);
 ```
+
+`@RequireResourceOwnership` 애스펙트는 2026-12 에 없앴다. `MemberScopedLookupRulesTest`(ArchUnit)가 회원 소유 엔티티를 ID 만으로 읽으면 실패시킨다.
 
 ### 5.2 재시도 패턴 (@Retryable)
 
@@ -365,7 +358,7 @@ jobs:
       - Test              # 1,400+ 테스트
       - JaCoCo Report     # 커버리지
       - ArchUnit          # 아키텍처 규칙
-      - OWASP Check       # 의존성 취약점
+      - OSV Scan          # 의존성 취약점
       - Docker Build      # 이미지 빌드
 ```
 

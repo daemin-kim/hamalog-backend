@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,11 +19,13 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.handler.ExceptionHandlerUtils;
 import com.Hamalog.handler.GlobalExceptionHandler;
 import com.Hamalog.logging.StructuredLogger;
+import com.Hamalog.security.RefreshTokenCookies;
 import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.validation.InputValidationUtil;
 import com.Hamalog.service.auth.AppleNotificationService;
 import com.Hamalog.service.auth.AppleOAuth2AuthService;
 import com.Hamalog.service.auth.KakaoOAuth2AuthService;
+import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -30,8 +33,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -59,6 +64,12 @@ class OAuth2ControllerTest {
 
     @Mock
     private InputValidationUtil inputValidationUtil;
+
+    /** 실제 쿠키 처리 (웹 앱이 아닌 요청은 예전과 같은 응답) */
+    @Spy
+    private RefreshTokenCookies refreshTokenCookies = new RefreshTokenCookies(
+            "http://localhost:3000", 604_800_000L, true, new MockEnvironment(),
+            Validation.buildDefaultValidatorFactory().getValidator());
 
     @InjectMocks
     private OAuth2Controller oAuth2Controller;
@@ -92,6 +103,23 @@ class OAuth2ControllerTest {
                     .andExpect(jsonPath("$.expires_in").value(1800))
                     .andExpect(jsonPath("$.token_type").value("Bearer"))
                     .andExpect(jsonPath("$.member_id").value(7));
+        }
+
+        @Test
+        @DisplayName("웹 앱(X-Client (Web)): refresh token 은 HttpOnly 쿠키로, 본문 refresh_token 은 null")
+        void webClient_setsRefreshCookie() throws Exception {
+            given(kakaoOAuth2AuthService.loginWithKakaoAccessToken("kakao-token"))
+                    .willReturn(new LoginResponse("access", "refresh", 1800L, 7L));
+
+            mockMvc.perform(post("/oauth2/kakao/token")
+                            .header("X-Client", "hamalog-app/1.0 (Web)")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"kakaoAccessToken\":\"kakao-token\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(cookie().value("hamalog_refresh", "refresh"))
+                    .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                    .andExpect(jsonPath("$.access_token").value("access"))
+                    .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()));
         }
 
         @Test

@@ -39,7 +39,7 @@ public class MemberConsent {
     @Column(name = "terms_version", nullable = false, length = 20)
     private String termsVersion;
 
-    /** 필수 약관 3개에 동의한 시각 */
+    /** 필수 약관에 (마지막으로) 동의한 시각 - 항목별 시각은 아래 *_agreed_at */
     @Column(name = "terms_agreed_at", nullable = false)
     private LocalDateTime termsAgreedAt;
 

@@ -15,7 +15,6 @@ import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.hama.MissionDefinition;
 import com.Hamalog.repository.hama.AvatarItemRepository;
 import com.Hamalog.repository.hama.MissionDefinitionRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("하마씨 카탈로그 동기화 테스트")

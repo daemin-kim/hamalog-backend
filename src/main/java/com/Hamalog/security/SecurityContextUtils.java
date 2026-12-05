@@ -4,8 +4,6 @@ import com.Hamalog.security.filter.TrustedProxyService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -19,20 +17,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class SecurityContextUtils {
 
     private final TrustedProxyService trustedProxyService;
-
-    /**
-     * 현재 인증된 사용자 ID를 반환합니다.
-     *
-     * @return 인증된 사용자 ID, 미인증 시 "anonymous"
-     */
-    public String getCurrentUserId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return "anonymous";
-        }
-        String name = auth.getName();
-        return "anonymousUser".equals(name) ? "anonymous" : name;
-    }
 
     /**
      * 현재 HTTP 요청을 반환합니다.

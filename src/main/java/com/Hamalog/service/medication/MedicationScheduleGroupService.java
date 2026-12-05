@@ -106,7 +106,9 @@ public class MedicationScheduleGroupService {
         String newDescription = request.description() != null ? request.description() : group.getDescription();
         MedicationGroupColor newColor = request.color() != null ? request.color() : group.getColor();
 
-        if (!newName.equals(group.getName()) && groupRepository.existsByMember_MemberIdAndName(memberId, newName)) {
+        // 자기 행은 빼고 찾는다 - DB 비교 규칙(대소문자·악센트 무시)으로 "vitamin" → "Vitamin" 이 자기 자신과 겹쳐 409 였다
+        if (!newName.equals(group.getName()) && groupRepository
+                .existsByMember_MemberIdAndNameAndMedicationScheduleGroupIdNot(memberId, newName, groupId)) {
             throw new CustomException(ErrorCode.DUPLICATE_GROUP_NAME);
         }
 
@@ -134,7 +136,7 @@ public class MedicationScheduleGroupService {
      * 약 하나의 그룹 지정 (PUT /medication-schedule/{id}/group). groupId 가 null 이면 그룹에서 뺀다.
      * 다른 그룹에 있던 약은 옮겨진다 (0~1개).
      *
-     * @throws CustomException MEDICATION_SCHEDULE_NOT_FOUND(404), FORBIDDEN(남의 약, 403),
+     * @throws CustomException MEDICATION_SCHEDULE_NOT_FOUND(없거나 남의 약, 404),
      *                         MEDICATION_GROUP_NOT_FOUND(없거나 남의 그룹, 404)
      */
     @Transactional(rollbackFor = {Exception.class})
@@ -206,20 +208,16 @@ public class MedicationScheduleGroupService {
     }
 
     /**
-     * 내 약인지 확인하며 조회 (없으면 404, 남의 약이면 403). 순서는 보장하지 않는다.
+     * 내 약들을 회원 범위로 한 번에 조회 (쿼리 1번). 하나라도 없거나 남의 약이면 같은 404 SCHEDULE_NOT_FOUND. 순서는 보장하지 않는다.
      */
     private List<MedicationSchedule> findOwnedSchedules(Long memberId, Collection<Long> scheduleIds) {
         if (scheduleIds.isEmpty()) {
             return List.of();
         }
-        List<MedicationSchedule> schedules = scheduleRepository.findAllById(scheduleIds);
-        if (schedules.size() != new HashSet<>(scheduleIds).size()) {
+        Set<Long> wanted = new HashSet<>(scheduleIds);
+        List<MedicationSchedule> schedules = scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(wanted, memberId);
+        if (schedules.size() != wanted.size()) {
             throw new CustomException(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
-        }
-        boolean allMine = schedules.stream().allMatch(schedule -> schedule.getMember().getMemberId().equals(memberId));
-        if (!allMine) {
-            log.warn("[SECURITY] 남의 약을 그룹에 넣으려는 요청 - memberId: {}, scheduleIds: {}", memberId, scheduleIds);
-            throw new CustomException(ErrorCode.FORBIDDEN);
         }
         return schedules;
     }

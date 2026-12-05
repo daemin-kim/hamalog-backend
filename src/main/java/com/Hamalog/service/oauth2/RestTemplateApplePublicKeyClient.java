@@ -3,8 +3,6 @@ package com.Hamalog.service.oauth2;
 import com.Hamalog.config.AppleLoginProperties;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigInteger;
 import java.security.KeyFactory;
 import java.security.PublicKey;
@@ -18,6 +16,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * RestTemplate 기반 Apple JWKS 조회. RSA(kty=RSA) 키만 쓴다.
@@ -51,12 +51,12 @@ public class RestTemplateApplePublicKeyClient implements ApplePublicKeyClient {
             JsonNode keys = objectMapper.readTree(body == null ? "" : body).path("keys");
             Map<String, PublicKey> result = new HashMap<>();
             for (JsonNode jwk : keys) {
-                if (!"RSA".equals(jwk.path("kty").asText()) || !jwk.hasNonNull("kid")) {
+                if (!"RSA".equals(jwk.path("kty").asString("")) || !jwk.hasNonNull("kid")) {
                     continue;
                 }
-                BigInteger modulus = new BigInteger(1, Base64.getUrlDecoder().decode(jwk.path("n").asText()));
-                BigInteger exponent = new BigInteger(1, Base64.getUrlDecoder().decode(jwk.path("e").asText()));
-                result.put(jwk.get("kid").asText(),
+                BigInteger modulus = new BigInteger(1, Base64.getUrlDecoder().decode(jwk.path("n").asString("")));
+                BigInteger exponent = new BigInteger(1, Base64.getUrlDecoder().decode(jwk.path("e").asString("")));
+                result.put(jwk.get("kid").asString(""),
                         KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent)));
             }
             if (result.isEmpty()) {

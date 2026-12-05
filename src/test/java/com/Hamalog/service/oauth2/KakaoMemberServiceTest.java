@@ -12,8 +12,10 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +37,9 @@ class KakaoMemberServiceTest {
 
     private static final long KAKAO_ID = 12345L;
     private static final String LOGIN_ID = "kakao_12345@oauth2.internal";
+    /** 가입 시각은 주입받은 Clock 으로 찍는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     @Mock
     private MemberRepository memberRepository;
@@ -46,7 +51,8 @@ class KakaoMemberServiceTest {
 
     @BeforeEach
     void setUp() {
-        kakaoMemberService = new KakaoMemberService(new SocialMemberResolver(memberRepository, transactionManager));
+        kakaoMemberService = new KakaoMemberService(new SocialMemberResolver(memberRepository, transactionManager),
+                Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE));
     }
 
     private static Member.MemberBuilder kakaoMember() {
@@ -79,7 +85,7 @@ class KakaoMemberServiceTest {
             assertThat(saved.getPhoneNumber()).isNull();
             assertThat(saved.getBirth()).isNull();
             assertThat(saved.getPassword()).isEqualTo("{oauth2}");
-            assertThat(saved.getCreatedAt()).isNotNull();
+            assertThat(saved.getCreatedAt()).isEqualTo(NOW);
         }
 
         @Test

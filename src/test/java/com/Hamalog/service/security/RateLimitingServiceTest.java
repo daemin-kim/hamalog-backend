@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.Hamalog.config.RateLimitProperties;
 import com.Hamalog.security.LoginIds;
+import com.Hamalog.service.security.RateLimitingService.ApiCategory;
 import com.Hamalog.service.security.RateLimitingService.Decision;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
@@ -132,23 +133,78 @@ class RateLimitingServiceTest {
     }
 
     @Nested
-    @DisplayName("건강 기록 API")
+    @DisplayName("인증이 필요한 API")
     class Api {
 
         @Test
-        @DisplayName("토큰의 회원 ID 로 센다 (공유 IP 의 다른 사용자와 한도를 나누지 않는다), 없으면 IP")
+        @DisplayName("건강 기록 쓰기: 회원 ID 로 기록 버킷(분 60·시간 1000)과 회원 기본 버킷(분 120·시간 3000)을 함께, 토큰이 없으면 IP")
         @SuppressWarnings("unchecked")
-        void memberKeyOrIp() {
+        void recordUsesMemberKeyOrIp() {
             scriptReturns(List.of(1L, 59L, 0L), List.of(1L, 59L, 0L));
             ArgumentCaptor<List<String>> keys = keysCaptor();
+            ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
 
-            service.consumeApi(42L, "100.64.0.1");
-            service.consumeApi(null, "100.64.0.1");
+            Decision decision = service.consumeApi(42L, "100.64.0.1", ApiCategory.RECORD);
+            service.consumeApi(null, "100.64.0.1", ApiCategory.RECORD);
+
+            verify(redisTemplate, times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                    any(RedisSerializer.class), keys.capture(), args.capture());
+            assertThat(keys.getAllValues().get(0)).containsExactly(
+                    "rate_limit:api:member:42:m", "rate_limit:api:member:42:h",
+                    "rate_limit:member-api:member:42:m", "rate_limit:member-api:member:42:h");
+            assertThat(keys.getAllValues().get(1)).containsExactly(
+                    "rate_limit:api:ip:100.64.0.1:m", "rate_limit:api:ip:100.64.0.1:h",
+                    "rate_limit:member-api:ip:100.64.0.1:m", "rate_limit:member-api:ip:100.64.0.1:h");
+            assertThat(decision.limitPerMinute()).isEqualTo(60);
+            assertThat(flatten(args.getAllValues()).subList(0, 6)).endsWith("60", "1000", "120", "3000");
+        }
+
+        @Test
+        @DisplayName("그 밖의 모든 경로는 회원 기본 버킷만, 무거운 조회는 무거운 버킷(분 30·시간 300)도")
+        @SuppressWarnings("unchecked")
+        void defaultAndHeavyBuckets() {
+            scriptReturns(List.of(1L, 119L, 0L), List.of(1L, 29L, 0L));
+            ArgumentCaptor<List<String>> keys = keysCaptor();
+
+            Decision basic = service.consumeApi(7L, "1.1.1.1", ApiCategory.DEFAULT);
+            Decision heavy = service.consumeApi(7L, "1.1.1.1", ApiCategory.HEAVY);
 
             verify(redisTemplate, times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
                     any(RedisSerializer.class), keys.capture(), any(Object[].class));
-            assertThat(keys.getAllValues().get(0)).containsExactly("rate_limit:api:member:42:m", "rate_limit:api:member:42:h");
-            assertThat(keys.getAllValues().get(1)).containsExactly("rate_limit:api:ip:100.64.0.1:m", "rate_limit:api:ip:100.64.0.1:h");
+            assertThat(keys.getAllValues().get(0)).containsExactly(
+                    "rate_limit:member-api:member:7:m", "rate_limit:member-api:member:7:h");
+            assertThat(keys.getAllValues().get(1)).containsExactly(
+                    "rate_limit:heavy:member:7:m", "rate_limit:heavy:member:7:h",
+                    "rate_limit:member-api:member:7:m", "rate_limit:member-api:member:7:h");
+            assertThat(basic.limitPerMinute()).isEqualTo(120);
+            assertThat(basic.limitPerHour()).isEqualTo(3000);
+            assertThat(heavy.limitPerMinute()).isEqualTo(30);
+            assertThat(heavy.limitPerHour()).isEqualTo(300);
+        }
+
+        @Test
+        @DisplayName("IP 키의 IPv6 는 /64 로 묶는다 (주소 끝을 바꿔 가며 새 한도를 받지 못한다)")
+        @SuppressWarnings("unchecked")
+        void ipv6KeyedByPrefix() {
+            scriptReturns(List.of(1L, 29L, 0L), List.of(1L, 28L, 0L));
+            ArgumentCaptor<List<String>> keys = keysCaptor();
+
+            service.consumeAuth("2001:db8:aa:bb:1111:2222:3333:4444", null);
+            service.consumeApi(null, "2001:db8:aa:bb::9", ApiCategory.DEFAULT);
+
+            verify(redisTemplate, times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                    any(RedisSerializer.class), keys.capture(), any(Object[].class));
+            assertThat(keys.getAllValues().get(0)).containsExactly(
+                    "rate_limit:auth-ip:2001:db8:aa:bb::/64:m", "rate_limit:auth-ip:2001:db8:aa:bb::/64:h");
+            assertThat(keys.getAllValues().get(1)).containsExactly(
+                    "rate_limit:member-api:ip:2001:db8:aa:bb::/64:m", "rate_limit:member-api:ip:2001:db8:aa:bb::/64:h");
+        }
+
+        private List<Object> flatten(List<Object[]> values) {
+            return values.stream()
+                    .flatMap(value -> value instanceof Object[] array ? java.util.Arrays.stream(array)
+                            : java.util.stream.Stream.of((Object) value))
+                    .toList();
         }
     }
 
@@ -165,15 +221,15 @@ class RateLimitingServiceTest {
                     .thenThrow(new RedisConnectionFailureException("down"))
                     .thenReturn(List.of(1L, 4L, 0L));
 
-            assertThat(service.consumeApi(1L, "1.1.1.1").allowed()).isTrue();
+            assertThat(service.consumeApi(1L, "1.1.1.1", ApiCategory.RECORD).allowed()).isTrue();
             assertThat(service.isDegraded()).isTrue();
-            assertThat(service.consumeApi(1L, "1.1.1.1").allowed()).isTrue();
+            assertThat(service.consumeApi(1L, "1.1.1.1", ApiCategory.RECORD).allowed()).isTrue();
             verify(redisTemplate, times(1)).execute(any(RedisScript.class), any(RedisSerializer.class),
                     any(RedisSerializer.class), anyList(), any(Object[].class));
 
             now.addAndGet(301_000);
             assertThat(service.isDegraded()).isFalse();
-            assertThat(service.consumeApi(1L, "1.1.1.1").remainingThisMinute()).isEqualTo(4);
+            assertThat(service.consumeApi(1L, "1.1.1.1", ApiCategory.RECORD).remainingThisMinute()).isEqualTo(4);
         }
 
         @Test

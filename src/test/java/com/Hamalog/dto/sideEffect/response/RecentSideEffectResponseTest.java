@@ -6,9 +6,6 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SideEffect;
 import com.Hamalog.domain.sideEffect.SideEffectCategory;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,13 +13,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @DisplayName("증상 응답 DTO 테스트")
 class RecentSideEffectResponseTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper()
-            .findAndRegisterModules()
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static SideEffect systemSideEffect(SystemSideEffect definition, long id) {
         SideEffect sideEffect = SideEffect.system(definition);
@@ -58,11 +55,11 @@ class RecentSideEffectResponseTest {
             // then
             assertThat(json.get("sideEffectId").asLong()).isEqualTo(41L);
             assertThat(json.get("code").isNull()).isTrue();
-            assertThat(json.get("name").asText()).isEqualTo("충동 조절 안됨");
+            assertThat(json.get("name").asString()).isEqualTo("충동 조절 안됨");
             assertThat(json.get("category").isNull()).isTrue();
             assertThat(json.get("isCustom").asBoolean()).isTrue();
             assertThat(json.has("custom")).isFalse();
-            assertThat(json.get("lastUsedAt").asText()).isEqualTo("2026-11-29T09:10:00");
+            assertThat(json.get("lastUsedAt").asString()).isEqualTo("2026-11-29T09:10:00");
         }
 
         @Test
@@ -103,11 +100,11 @@ class RecentSideEffectResponseTest {
                     .containsExactly(SideEffectCategory.EMOTION, SideEffectCategory.PHYSICAL,
                             SideEffectCategory.PHYSIOLOGICAL, SideEffectCategory.COGNITIVE);
             JsonNode physical = json.get("groups").get(1);
-            assertThat(physical.get("tabLabel").asText()).isEqualTo("신체");
-            assertThat(physical.get("sectionTitle").asText()).isEqualTo("신체 증상");
+            assertThat(physical.get("tabLabel").asString()).isEqualTo("신체");
+            assertThat(physical.get("sectionTitle").asString()).isEqualTo("신체 증상");
             assertThat(physical.get("items")).hasSize(2);
-            assertThat(physical.get("items").get(0).get("code").asText()).isEqualTo("NAUSEA");
-            assertThat(physical.get("items").get(1).get("name").asText()).isEqualTo("속쓰림");
+            assertThat(physical.get("items").get(0).get("code").asString()).isEqualTo("NAUSEA");
+            assertThat(physical.get("items").get(1).get("name").asString()).isEqualTo("속쓰림");
             assertThat(physical.get("items").get(1).get("isCustom").asBoolean()).isFalse();
             assertThat(json.get("groups").get(2).get("items")).isEmpty();
             assertThat(json.get("customItems").get(0).get("isCustom").asBoolean()).isTrue();

@@ -192,7 +192,7 @@ class SecurityConfigTest {
                 .contains("Retry-After", "Content-Disposition");
         
         assertThat(config).isNotNull();
-        assertThat(config.getAllowedOriginPatterns()).contains("http://localhost:3000");
+        assertThat(config.getAllowedOrigins()).contains("http://localhost:3000");
         assertThat(config.getAllowCredentials()).isTrue();
     }
 
@@ -212,7 +212,7 @@ class SecurityConfigTest {
         CorsConfiguration config = source.getCorsConfigurations().get("/**");
 
         assertThat(config).isNotNull();
-        assertThat(config.getAllowedOriginPatterns()).contains(
+        assertThat(config.getAllowedOrigins()).contains(
                 "http://localhost:3000",
                 "https://api.hamalog.com",
                 "https://hamalog.com"
@@ -236,7 +236,7 @@ class SecurityConfigTest {
 
         assertThat(config).isNotNull();
         // 기본값 localhost:3000이 설정됨
-        assertThat(config.getAllowedOriginPatterns()).containsExactly("http://localhost:3000");
+        assertThat(config.getAllowedOrigins()).containsExactly("http://localhost:3000");
     }
 
     @Test
@@ -253,7 +253,7 @@ class SecurityConfigTest {
 
         assertThat(config).isNotNull();
         // 기본값 localhost:3000이 설정됨
-        assertThat(config.getAllowedOriginPatterns()).containsExactly("http://localhost:3000");
+        assertThat(config.getAllowedOrigins()).containsExactly("http://localhost:3000");
     }
 
     @Test
@@ -302,12 +302,12 @@ class SecurityConfigTest {
         CorsConfiguration config = source.getCorsConfigurations().get("/**");
 
         assertThat(config).isNotNull();
-        assertThat(config.getAllowedOriginPatterns()).contains(
+        assertThat(config.getAllowedOrigins()).contains(
                 "http://localhost:3000",
                 "https://api.hamalog.com"
         );
         // Should not contain empty strings or whitespace-only strings
-        assertThat(config.getAllowedOriginPatterns()).doesNotContain("", " ");
+        assertThat(config.getAllowedOrigins()).doesNotContain("", " ");
     }
 
     @Test
@@ -353,6 +353,23 @@ class SecurityConfigTest {
     }
 
     @Test
+    @DisplayName("자격 증명 CORS 라 와일드카드·null 출처는 버리고 정확한 출처만 (패턴은 쓰지 않는다), 끝 / 는 지운다")
+    void corsConfigurationSource_DropsWildcardOrigins() {
+        CorsConfigurationSource corsConfigurationSource = securityConfig.corsConfigurationSource(
+                "*, https://*.hamalog.shop, null, https://hamalog.shop/, http://localhost:8081");
+
+        CorsConfiguration config = ((UrlBasedCorsConfigurationSource) corsConfigurationSource).getCorsConfigurations().get("/**");
+
+        assertThat(config.getAllowedOrigins()).containsExactly("https://hamalog.shop", "http://localhost:8081");
+        assertThat(config.getAllowedOriginPatterns()).isNull();
+        assertThat(config.getAllowCredentials()).isTrue();
+        assertThat(config.checkOrigin("https://evil.example")).isNull();
+        assertThat(config.checkOrigin("https://app.hamalog.shop")).isNull();
+        assertThat(config.checkOrigin("https://hamalog.shop")).isEqualTo("https://hamalog.shop");
+        assertThat(config.getAllowedHeaders()).contains("X-Client");
+    }
+
+    @Test
     @DisplayName("Should maintain consistent CORS configuration across multiple calls")
     void corsConfigurationSource_MultipleCalls_MaintainsConsistency() {
         // given
@@ -372,7 +389,7 @@ class SecurityConfigTest {
         CorsConfiguration config1 = source1.getCorsConfigurations().get("/**");
         CorsConfiguration config2 = source2.getCorsConfigurations().get("/**");
         
-        assertThat(config1.getAllowedOriginPatterns()).isEqualTo(config2.getAllowedOriginPatterns());
+        assertThat(config1.getAllowedOrigins()).isEqualTo(config2.getAllowedOrigins());
         assertThat(config1.getAllowedMethods()).isEqualTo(config2.getAllowedMethods());
         assertThat(config1.getAllowedHeaders()).isEqualTo(config2.getAllowedHeaders());
         assertThat(config1.getAllowCredentials()).isEqualTo(config2.getAllowCredentials());

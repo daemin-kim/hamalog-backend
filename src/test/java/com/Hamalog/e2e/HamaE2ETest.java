@@ -11,9 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.Hamalog.config.TestClockConfig;
-import com.Hamalog.domain.hama.MissionDefinition;
 import com.Hamalog.repository.hama.MissionDefinitionRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -27,6 +25,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 하마씨 꾸미기 · 코인 · 미션 E2E (고정 시각 2026-11-29 12:00)
@@ -90,7 +89,7 @@ class HamaE2ETest extends BaseE2ETest {
                 .andReturn().getResponse().getContentAsString();
         Map<String, Long> ids = new HashMap<>();
         for (JsonNode item : objectMapper.readTree(body)) {
-            ids.put(item.get("code").asText(), item.get("itemId").asLong());
+            ids.put(item.get("code").asString(), item.get("itemId").asLong());
         }
         return ids;
     }
@@ -114,8 +113,7 @@ class HamaE2ETest extends BaseE2ETest {
                 addTime(scheduleId, "08:00"), addTime(scheduleId, "13:00"), addTime(scheduleId, "20:00"));
         if (clearContext) {
             // 테스트 트랜잭션 안에서는 스케줄의 복용 시각 컬렉션이 다시 로드되도록 비운다 (운영은 요청마다 새로 읽음)
-            entityManager.flush();
-            entityManager.clear();
+            flushAndClearIfInTransaction();
         }
         return schedule;
     }
@@ -208,6 +206,24 @@ class HamaE2ETest extends BaseE2ETest {
             getHama()
                     .andExpect(jsonPath("$.hasUnseenReward").value(false))
                     .andExpect(jsonPath("$.unseenRewards", hasSize(0)));
+        }
+
+        @Test
+        @DisplayName("보상 연출: 하마씨 화면을 본 적 없으면 오늘 지급된 보상만 (예전엔 가장 오래된 보상 20개가 '+n' 으로 한꺼번에)")
+        void neverSeenShowsOnlyTodaysRewards() throws Exception {
+            loginAsTestMember();
+            inTransaction(() -> {
+                entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 99L,
+                        "MISSION:ATTENDANCE:2026-08-01", 5, LocalDate.of(2026, 8, 1).atTime(9, 0)));
+                entityManager.persist(com.Hamalog.domain.hama.CoinLedger.mission(testMember.getMemberId(), 5, "출석", 98L,
+                        "MISSION:ATTENDANCE:" + YESTERDAY, 10, YESTERDAY.atTime(23, 0)));
+            });
+            attend().andExpect(status().isOk());
+
+            getHama()
+                    .andExpect(jsonPath("$.hasUnseenReward").value(true))
+                    .andExpect(jsonPath("$.unseenRewards", hasSize(1)))
+                    .andExpect(jsonPath("$.unseenRewards[0].date").value(TODAY.toString()));
         }
 
         @Test
@@ -338,9 +354,21 @@ class HamaE2ETest extends BaseE2ETest {
         @Test
         @DisplayName("하루 상한 20: 정의 보상 합이 20을 넘으면 마지막 미션은 남은 만큼만")
         void dailyCap() throws Exception {
-            // given: 기분 기록 보상을 15 로 올림 (5 + 10 + 15 = 30 > 20) - 테스트 트랜잭션으로 되돌려진다
-            MissionDefinition mood = missionDefinitionRepository.findById("MOOD_RECORDED").orElseThrow();
-            mood.changeReward(15);
+            // given: 기분 기록 보상을 15 로 올림 (5 + 10 + 15 = 30 > 20) - 공용 카탈로그라 끝나면 되돌린다
+            int original = missionDefinitionRepository.findById("MOOD_RECORDED").orElseThrow().getReward();
+            setMissionReward("MOOD_RECORDED", 15);
+            try {
+                assertDailyCap();
+            } finally {
+                setMissionReward("MOOD_RECORDED", original);
+            }
+        }
+
+        private void setMissionReward(String code, int reward) {
+            inTransaction(() -> missionDefinitionRepository.findById(code).orElseThrow().changeReward(reward));
+        }
+
+        private void assertDailyCap() throws Exception {
             loginAsTestMember();
             DoseSchedule schedule = createSchedule(true);
 
@@ -369,6 +397,30 @@ class HamaE2ETest extends BaseE2ETest {
             attend().andExpect(status().isOk());
             createDiary(TODAY).andExpect(status().isCreated());
             batch(schedule, TODAY).andExpect(jsonPath("$.rewards[0].balanceAfter").value(20));
+        }
+
+        @Test
+        @DisplayName("Idempotency-Key 는 대소문자를 구분한다 (Key-A 와 key-a 는 다른 요청, MySQL 은 V36 utf8mb4_bin - 예전 ai_ci 는 같은 키로 봤다)")
+        void idempotencyKeyIsCaseSensitive() throws Exception {
+            loginAsTestMember();
+            earnTwenty();
+            Map<String, Long> ids = itemIds();
+            String body = "{\"itemIds\": [" + ids.get("face_smile") + "]}";
+
+            purchase("Key-A", body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.purchasedItemIds", hasSize(1)))
+                    .andExpect(jsonPath("$.balance").value(10));
+            // 다른 키라 첫 구매를 되돌려 주지 않고 새로 처리한다 (이미 보유 → 결제 없음)
+            purchase("key-a", body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.purchasedItemIds", hasSize(0)))
+                    .andExpect(jsonPath("$.totalPrice").value(0))
+                    .andExpect(jsonPath("$.balance").value(10));
+            // 같은 키는 그대로 첫 결과
+            purchase("Key-A", body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.purchasedItemIds", hasSize(1)));
         }
 
         @Test

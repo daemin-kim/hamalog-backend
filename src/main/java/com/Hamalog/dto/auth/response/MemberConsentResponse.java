@@ -11,7 +11,7 @@ import java.util.List;
  */
 @Schema(description = "약관 동의 상태")
 public record MemberConsentResponse(
-        @Schema(description = "동의한 필수 약관 버전 (동의한 적 없으면 null)", example = "v1")
+        @Schema(description = "동의한 필수 약관 버전 (동의한 적 없으면 null)", example = "v2")
         String termsVersion,
 
         @Schema(description = "필수 약관 동의 시각 (null = 동의한 적 없음)", example = "2026-11-29T10:00:00")

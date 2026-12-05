@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Size;
  */
 @Schema(description = "약관 동의")
 public record TermsAgreementRequest(
-        @Schema(description = "필수 약관. 가입 때는 4개 모두 true, 재동의 때는 missingConsents 항목만 true 로 보내면 된다 (나머지는 생략 가능, 보내도 기존 동의 시각을 유지)", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "필수 약관. 가입 때는 4개 모두 true, 재동의 때는 missingConsents 항목만 true 로 보내면 된다 (나머지는 생략 가능, 보내도 기존 동의 시각을 유지). 필요한 항목을 빠뜨리거나 false 면 400 INVALID_INPUT + violations", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "{terms.required.notNull}")
         @Valid
         RequiredTerms required,
@@ -21,7 +21,7 @@ public record TermsAgreementRequest(
         @Valid
         OptionalTerms optional,
 
-        @Schema(description = "동의한 약관 버전 (서버 hamalog.terms.version 과 같아야 한다)", example = "v1",
+        @Schema(description = "동의한 약관 버전 (서버 hamalog.terms.version 과 같아야 한다)", example = "v2",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "{terms.version.notBlank}")
         @Size(max = 20, message = "{terms.version.size}")
@@ -47,6 +47,14 @@ public record TermsAgreementRequest(
             @AssertTrue(message = "{terms.sensitiveInfo.assertTrue}")
             Boolean sensitiveInfo
     ) {
+        /**
+         * 항목을 빠뜨리거나 false 로 보냈을 때의 안내 (@AssertTrue 메시지와 같음, ValidationMessages.properties)
+         */
+        public static String messageOf(String item) {
+            return java.util.ResourceBundle.getBundle("ValidationMessages", java.util.Locale.KOREAN)
+                    .getString("terms." + item + ".assertTrue");
+        }
+
         /**
          * 항목 이름(TermsRevisions 와 같음)으로 동의 여부. 보내지 않은 항목은 null.
          */

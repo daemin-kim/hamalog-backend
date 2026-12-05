@@ -23,7 +23,21 @@
 - 모든 API는 리소스 소유권 검증을 통해 본인의 데이터만 접근 가능하도록 보안이 강화되었습니다.
 - **회원은 토큰이 정합니다.** 경로·쿼리·본문에 회원 ID 를 넣지 않습니다 (회원 ID 를 넣던 옛 경로는 2026-11-30 에 삭제 — 404, 아래 [앱 API 정리](#app-api-migration)).
 - 결과 문구가 따로 없는 쓰기 API 는 `204 No Content` (본문 없음) 입니다.
-- SPA 클라이언트는 `/auth/csrf-token` 으로 발급받은 CSRF 토큰을 `X-CSRF-TOKEN` 헤더에 포함해 안전하지 않은 메서드(POST, PUT, DELETE)에 함께 전송해야 합니다.
+- 목록 API 의 `page`(0부터)·`size`: `page < 0` 은 `400 INVALID_PAGE_NUMBER`, `size < 1` 은 `400 INVALID_PAGE_SIZE`, `size > 100` 은 100 으로 줄입니다 (`/side-effect/record`·`/mood-diary`·`/auth/login-history`·`/medication-schedule`. 예전에는 증상·일기 목록의 `size=0`·`page=-1` 이 500, 로그인 기록은 조용히 0·10 으로 바꿨다).
+- `Authorization: Bearer` 로 보내는 요청(앱)은 CSRF 검사 대상이 아닙니다. CSRF 토큰(`X-CSRF-TOKEN`)은 쿠키(`auth_token`)로 인증하는 웹 OAuth2 흐름에만 필요하며, **운영(prod)에서는 `/auth/csrf-token`·`/auth/csrf-status` 가 꺼져 있습니다 (404, 2026-11-30)**. 앱은 `EXPO_PUBLIC_CSRF_ENABLED=false`(기본)로 둡니다.
+- **웹 앱(`X-Client: hamalog-app/{버전} (Web)`)의 refresh token 은 HttpOnly 쿠키 `hamalog_refresh` 입니다 (2026-12-05).** 본문 `refresh_token` 은 `null` 이고 JS 로 읽을 수 없습니다. 쿠키로 오는 요청은 CSRF 토큰 대신 `SameSite=Strict` + `X-Client` 헤더 필수(→ CORS preflight) + `Origin` 허용 목록으로 막습니다. 네이티브 앱은 그대로입니다 — 아래 [웹 앱 refresh 쿠키](#web-refresh-cookie).
+
+<a id="security-2026-11-30"></a>
+**보안 점검 반영 (2026-11-30) — 앱이 알아야 할 변경**
+
+| 무엇 | 지금 | 앱 처리 |
+| --- | --- | --- |
+| 로그인 ID 형식 (`/auth/login`·`/auth/check-email`·`/auth/signup` 의 `loginId`) | 앞뒤 공백을 지우고 **소문자로 바꾼 뒤**, 출력 가능한 **ASCII 이메일만** 받는다 (100자 이하, 최상위 도메인은 영문 2자 이상 또는 punycode `xn--…`). 한글·전각·결합 문자·폭 없는 공백·가운데 공백이 있으면 `400 INVALID_INPUT` + `violations.loginId` "영문 이메일 주소만 쓸 수 있어요. …". 가입은 소문자로 저장한다. 100자 넘는 가입은 `400` (예전 `500`) | 앞뒤 공백 제거·소문자는 서버가 하므로 그대로 보내도 된다. `violations.loginId` 를 입력란 아래에 표시. 한글 도메인 이메일은 punycode 로 |
+| 비밀번호 변경 현재 비밀번호 (`PUT /member/password`) | 회원별로 15분 안에 **5번** 틀리면 15분 동안 `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초). **잠그는 5번째 응답과 함께 그 요청의 세션이 끝난다** (그 기기의 access·refresh token 이 바로 401). 잠긴 동안은 다른 기기에서 맞는 비밀번호를 보내도 429 | 429 를 받으면 "현재 비밀번호를 너무 많이 틀렸어요" 안내 후 로그인 화면으로 (다음 요청이 401 → refresh 401). 다른 기기에서 받은 429 는 `retryAfterMinutes` 안내 |
+| refresh token 로그아웃 (새 API) | `POST /auth/logout/refresh-token` 본문 `{"refreshToken": "…"}`, 인증 헤더 불필요. 그 토큰의 세션을 끝낸다 → `204`. 없는·이미 폐기된 토큰도 `204` | **로그아웃은 이 API 를 권장** — access token 이 만료됐어도 서버 세션(refresh token)이 끝난다 (`POST /auth/logout` 은 유효한 access token 이 필요해, 만료 뒤에는 401 로 끝나고 refresh token 이 7일 동안 살아 있었다). 응답과 관계없이 저장한 토큰을 지운다 |
+| refresh 재사용 유예 30초 → **10초** | 갱신 응답을 못 받은 앱이 같은 refresh token 을 10초 안에 다시 보내면 **같은 새 refresh token 을 다시 준다** (`200`, 같은 클라이언트 = IP·User-Agent·`X-Client` 가 같을 때). 다른 클라이언트면 탈취로 보고 그 세션을 끝낸다 (`401 REFRESH_TOKEN_REVOKED`) | 지금처럼 갱신은 한 번에 하나 (single-flight). 타임아웃 뒤 재시도는 그대로 해도 된다 |
+| 레이트 리밋 범위 | 건강 기록 4개 경로만 → **인증이 필요한 모든 경로**를 회원(토큰)당 분 120회·시간 3000회로 세고, 무거운 조회(`/export/**`·`/report`·`/medication-stats/**`·`/home/calendar`)는 분 30회·시간 300회도 함께 센다. 초과 `429 TOO_MANY_REQUESTS` + `Retry-After`(초) | 모든 API 에서 429 를 받을 수 있다 → `Retry-After` 만큼 기다렸다 다시 (자동 재시도 루프 금지) |
+| `X-Correlation-Id`·`X-Request-Id` 요청 헤더 | 영문·숫자·하이픈 64자 이하(UUID 등)만 그대로 쓰고, 그 밖의 값은 서버가 새 UUID 로 바꾼다 (응답 헤더·`traceId` 도 그 값). 운영 nginx 는 요청 ID 를 자기 값으로 덮어쓴다 | 보낸다면 UUID 로 |
 
 <a id="app-api-migration"></a>
 **앱 API 정리 (2026-11) — ✅ 완료: 옛 형식은 2026-11-30 에 삭제**
@@ -132,16 +146,18 @@
 | **204** | 삭제 성공 | 본문 없음 |
 | **400** | 잘못된 요청 | 클라이언트 측 오류 |
 | **401** | 인증 실패 | 유효하지 않은 토큰 또는 자격 증명 |
-| **403** | 권한 없음 | 다른 사용자의 데이터 접근 시도 |
+| **403** | 권한 없음 | 약관 미동의 쓰기·탈퇴 예정 계정 등 (다른 사용자의 데이터는 403 이 아니라 **404** — 아래 규칙) |
 | **404** | 리소스 없음 | 요청한 리소스를 찾을 수 없음 |
 | **405** | 메서드 없음 | 지원하지 않는 HTTP 메서드 (`METHOD_NOT_ALLOWED`) |
 | **409** | 충돌 | 회원가입 중복, 같은 복용 회차 중복 기록, 동시 충돌(유니크), 코인 부족, 미보유 아이템 착용, 이어받을 수 없는 소셜 계정 등 |
 | **413** | 너무 큼 | 업로드 파일 5MB 초과 (`FILE_SIZE_EXCEEDED`) |
 | **415** | 형식 없음 | 지원하지 않는 Content-Type (`UNSUPPORTED_MEDIA_TYPE`) |
-| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`). `Retry-After` 헤더 |
+| **429** | 요청 과다 | 레이트 리밋 초과(`TOO_MANY_REQUESTS`, 인증이 필요한 모든 API), 로그인 실패 잠금(`LOGIN_TEMPORARILY_LOCKED`), 비밀번호 변경 잠금(`PASSWORD_CHANGE_TEMPORARILY_LOCKED`), 내보내기 진행 중(`EXPORT_IN_PROGRESS`). `Retry-After` 헤더 |
 | **500** | 서버 에러 | 서버 내부 문제 (`INTERNAL_ERROR`, `DATABASE_ERROR`, `FILE_SAVE_FAIL`) |
 | **502 / 503 / 504** | 외부 연동 | 카카오·Apple 등 외부 서버 오류 / 설정 안 됨 / 시간 초과 |
-| **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
+| **503** | 일시 장애 | 인증 확인 중 DB·Redis 장애(`SERVICE_UNAVAILABLE`, `Retry-After: 5`), 동시 내보내기 한도(`SERVICE_UNAVAILABLE`, `Retry-After: 10`). **로그아웃시키지 말고** 잠시 뒤 다시 시도 |
+
+> **남의 데이터 = 404 (2026-11-30)**: 다른 회원의 약·기록·일기·수면·증상·복용 시각·그룹을 id 로 요청하면, 없는 id 와 똑같이 그 리소스의 `404 *_NOT_FOUND` 를 준다 (403/404 차이로 남의 id 가 있는지 알아낼 수 없게). 다른 기기에서 지운 항목을 열 때도 같은 404 다.
 
 ---
 
@@ -153,43 +169,92 @@
 | --- | --- | --- | --- |
 | 회원가입 | `/auth/signup` | `POST` | 이메일 형식 필수, 필수 약관 동의 필수. `204` |
 | 이메일 가입 여부 확인 | `/auth/check-email` | `POST` | 2단계 로그인용, 인증 레이트 리밋 |
-| 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환 |
-| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환 |
-| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환 |
+| 일반 로그인 | `/auth/login` | `POST` | JWT 토큰 반환. 웹 앱은 refresh token 을 쿠키로 ([웹 앱 refresh 쿠키](#web-refresh-cookie)) |
+| 카카오 앱 로그인 | `/oauth2/kakao/token` | `POST` | 네이티브 카카오 SDK 토큰 교환. 웹 앱은 refresh 쿠키 |
+| Apple로 로그인 (iOS) | `/oauth2/apple/token` | `POST` | identity token 교환. 웹 앱은 refresh 쿠키 |
 | Apple 서버 간 알림 | `/oauth2/apple/notifications` | `POST` | Apple 서버 전용 (앱은 호출 안 함) |
-| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지) |
-| 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401). `204` |
+| 토큰 갱신 | `/auth/refresh` | `POST` | Refresh Token 로테이션 (같은 세션 유지). 웹 앱은 본문 없이 쿠키로 → 새 쿠키 |
+| 로그아웃 | `/auth/logout` | `POST` | 현재 세션 종료 (refresh token 폐기 + access token 즉시 401). `204`. 웹 앱이면 refresh 쿠키도 지움 |
 | 회원 탈퇴 | `/auth/account` | `DELETE` | `204`. 30일 뒤 최종 삭제 예약, 접수 즉시 모든 기기 로그아웃. Apple 계정은 접수 즉시 Apple 토큰 폐기. **유예 중에는 로그인 불가 (403)** |
-| 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답 |
-| CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL |
-| CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | - |
+| 탈퇴 취소 (계정 복구) | `/auth/account/restore` | `POST` | 인증 불필요. 로그인 403 의 `restoreToken`(5분·1회용)으로 탈퇴 예약 취소 + 로그인 응답. 웹 앱은 refresh 쿠키 |
+| refresh token 으로 로그아웃 | `/auth/logout/refresh-token` | `POST` | 인증 불필요, 본문 `{"refreshToken"}` (웹 앱은 본문 없이 쿠키로 → 쿠키 지움). 그 토큰의 세션 종료 (access token 만료 뒤에도). 항상 `204` |
+| CSRF 토큰 발급 | `/auth/csrf-token` | `GET` | 60분 TTL. **운영(prod)은 꺼짐 (404)** — 쿠키 인증 웹 흐름 전용 |
+| CSRF 토큰 상태 | `/auth/csrf-status` | `GET` | 개발·디버깅용. **운영(prod)은 꺼짐 (404)** |
 | 로그인 기록 조회 | `/auth/login-history?page&size` | `GET` | 최근 90일, 실패 포함, `recentFailedCount` |
 | 로그인한 기기(세션) 조회 | `/auth/sessions` | `GET` | `isCurrentSession`(이 기기) 맨 위, `deviceName` |
 | 세션 종료 (그 기기 로그아웃) | `/auth/sessions/{session-id}` | `DELETE` | `204`. 그 기기의 다음 요청부터 401 |
 | 다른 기기에서 모두 로그아웃 | `/auth/sessions?exceptCurrent=true` | `DELETE` | `204`. **이 기기는 유지** |
 | 모든 기기에서 로그아웃 | `/auth/sessions` | `DELETE` | `204`. 이 기기 포함 전부 |
 
-> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
-> - **건강 기록 API 레이트 리밋** (`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`): access token 의 **회원 당** 분 60회·시간 1000회 (토큰이 없으면 IP 당).
-> - **로그인 실패 잠금** (이메일 로그인, IP 와 무관): 같은 로그인 ID 로 15분 안에 **10번** 틀리면 15분 동안 `429 LOGIN_TEMPORARILY_LOCKED` (잠그는 그 10번째 실패부터). 잠긴 동안은 맞는 비밀번호도 429. 대소문자만 다른 이메일도 같은 계정으로 센다. **없는 이메일도 같은 방식·같은 응답**이라 응답으로 가입 여부를 알 수 없다. 맞는 비밀번호로 로그인하면 실패 횟수는 0 으로.
+> - **인증 레이트 리밋** (`/auth/signup`, `/auth/login`, `/auth/check-email`, `/oauth2/kakao/token`, `/oauth2/apple/token`, `/auth/logout`, `/auth/logout/refresh-token`, `/auth/account/restore`): 본문에 `loginId` 가 있는 API 는 **IP + loginId 당 분 5회·시간 20회**, 그리고 모든 인증 API 를 합쳐 **IP 당 분 30회·시간 300회** (통신사 공유 IP 에서 다른 사용자와 한도를 나누지 않도록). 초과 시 `429 TOO_MANY_REQUESTS` + `Retry-After`(초).
+> - **인증이 필요한 모든 API 레이트 리밋** (2026-11-30 부터, `/member/**`·`/auth/sessions` 등 포함): access token 의 **회원 당** 분 120회·시간 3000회 (토큰이 없거나 서명이 틀리면 IP 당). 여기에 더해 건강 기록 쓰기(`/medication-record`, `/medication-doses`, `/medication-schedule`, `/side-effect`)는 분 60회·시간 1000회, 무거운 조회(`/export/**`, `/report`, `/medication-stats/**`, `/home/calendar`)는 분 30회·시간 300회를 함께 센다. 응답 헤더 `X-RateLimit-Limit-Minute`·`X-RateLimit-Limit-Hour` 는 그 경로의 가장 좁은 한도. 세지 않는 경로: `/auth/refresh`, 웹 OAuth2 흐름(`/oauth2/authorization/**`, `/login/oauth2/**`), `/error`, 문서·헬스체크.
+> - IP 로 세는 한도에서 IPv6 주소는 앞 64비트(/64)로 묶는다 (주소 끝만 바꿔 가며 새 한도를 받지 못하게). 운영 nginx 의 요청 제한도 같은 기준이다.
+> - **로그인 실패 잠금** (이메일 로그인, IP 와 무관): 같은 계정으로 15분 안에 **10번** 틀리면 15분 동안 `429 LOGIN_TEMPORARILY_LOCKED` (잠그는 그 10번째 실패부터). 잠긴 동안은 맞는 비밀번호도 429. 횟수는 서버가 찾은 **회원 단위**로 세므로 대소문자·앞뒤 공백만 다른 이메일도 같은 계정이다. **없는 이메일도 같은 방식·같은 응답**이라 응답으로 가입 여부를 알 수 없다. 맞는 비밀번호로 로그인하면 실패 횟수는 0 으로.
+> - **비밀번호 변경 잠금** (`PUT /member/password`): 현재 비밀번호를 회원별로 15분 안에 **5번** 틀리면 15분 동안 `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`. 잠그는 응답과 함께 **그 요청의 세션이 끝난다** (아래 [비밀번호 변경 요청](#password-change)).
 > - 경로는 서버가 디코딩해서 판단한다. `%2F`·`%2E`·`%5C`·`%25` 처럼 구분자·점·퍼센트를 인코딩한 경로는 `400 INVALID_REQUEST_PATH` (앱은 쓸 일이 없다).
 > - 예전 카카오 리다이렉트 경로(`GET /oauth2/auth/kakao`, `/oauth2/auth/kakao/callback` → `hamalog-rn://auth?token=...`)는 **제거**했다. 토큰이 URL 에 실려 로그·기록에 남고 refresh token 이 없었다. 앱은 `POST /oauth2/kakao/token` 을 쓴다.
 > - 웹(검수용)은 Spring Security 카카오 로그인(`/oauth2/authorization/kakao` → `/login/oauth2/code/kakao`)을 그대로 쓰며, 성공하면 `auth_token` HttpOnly 쿠키(수명 = access token 수명 1800초)를 받는다. 이 로그인도 세션(refresh token 없음, access token 수명만큼)으로 기록된다.
 > - 앱은 모든 요청에 `X-Client: hamalog-app/{버전} ({iOS|Android|Web})` 헤더를 붙인다 (예: `hamalog-app/1.0 (iOS)`). 서버가 로그인한 기기 이름("iPhone · 하마로그 앱")을 만드는 데 쓴다 (CORS 허용 헤더). `Web` 이면 브라우저 · 운영체제("Chrome · Mac")로 만든다.
 
+<a id="web-refresh-cookie"></a>
+**웹 앱 refresh 쿠키 (2026-12-05) — https://hamalog.shop (Expo web) 전용**
+
+웹 앱이 refresh token 을 localStorage 에 두면 XSS 한 번으로 7일짜리 토큰이 새어 나간다. 그래서 웹 앱에는 refresh token 을 **HttpOnly 쿠키**로만 준다 (JS 로 읽을 수 없음). 네이티브 앱(iOS·Android, SecureStore)은 바뀌지 않는다 — 본문 토큰, 쿠키 없음.
+
+- **웹 앱으로 보는 요청**: `X-Client: hamalog-app/{버전} (Web)` (예: `hamalog-app/1.0 (Web)`, 대소문자 무시). `(iOS)`·`(Android)`·헤더 없음은 지금과 같다.
+- **쿠키**: `Set-Cookie: hamalog_refresh=<64자 hex>; Path=/auth; Max-Age=604800; Expires=…; Secure; HttpOnly; SameSite=Strict`
+  - `Domain` 없음 → `api.hamalog.shop` 에만 붙는 호스트 전용 쿠키. `Path=/auth` → `/auth/**` 요청에만 붙는다.
+  - `Max-Age` = refresh token 수명(7일). 갱신할 때마다 새 쿠키로 다시 7일.
+  - hamalog.shop 과 api.hamalog.shop 은 **같은 사이트**라 `SameSite=Strict` 여도 웹 앱의 `fetch` 에는 붙고, 다른 사이트에서 시작한 요청에는 붙지 않는다.
+- **쿠키를 주는 응답** (웹 앱일 때): `POST /auth/login`, `POST /oauth2/kakao/token`, `POST /oauth2/apple/token`, `POST /auth/account/restore`, `POST /auth/refresh`. 본문 형식은 같고 **`refresh_token` 만 `null`** (키는 그대로 — 파서가 깨지지 않게). `access_token`·`expires_in`·`member_id`·`terms_consent_required` 는 그대로.
+- **쿠키를 읽는 요청**: `POST /auth/refresh`, `POST /auth/logout/refresh-token` — 본문에 `refreshToken` 이 **없을 때만** 쿠키를 쓴다 (본문에 있으면 예전처럼 본문 토큰).
+- **쿠키를 지우는 응답** (`Set-Cookie: hamalog_refresh=; Path=/auth; Max-Age=0; …` — 같은 Path·속성): `POST /auth/logout/refresh-token`, `POST /auth/logout`, `DELETE /auth/account`, `DELETE /auth/sessions/{이 기기 sessionId}`, `DELETE /auth/sessions` (`exceptCurrent` 없이·`false`). 다른 기기 세션만 끝내는 호출(`DELETE /auth/sessions/{다른 sessionId}`, `exceptCurrent=true`)은 쿠키를 건드리지 않는다.
+- **갱신이 실패해도 쿠키는 건드리지 않는다** (지우지 않음). 동시에 갱신한 다른 탭이 방금 받은 새 쿠키를 지우지 않기 위해서다. 남은 쿠키는 이미 쓸 수 없는 값이고 다음 로그인이 덮어쓴다.
+
+**웹 앱이 지킬 것 (프론트 계약)**
+
+1. API 서버(`https://api.hamalog.shop`) 호출은 **모두 `credentials: 'include'`** (쿠키를 받는 로그인·복구 응답 포함 — 빠지면 브라우저가 `Set-Cookie` 를 저장하지 않는다).
+2. 모든 요청에 **`X-Client: hamalog-app/{버전} (Web)`** (지금처럼). 쿠키로 갱신·로그아웃할 때는 **필수**다 — 이 헤더 때문에 브라우저가 CORS preflight 를 먼저 보내고, 허용 출처가 아니면 본 요청을 보내지 않는다.
+3. access token 은 **메모리에만** (localStorage·sessionStorage 금지). 다른 API 는 지금처럼 `Authorization: Bearer {access_token}`.
+4. **페이지를 열 때(새로고침 포함) `POST /auth/refresh` 한 번** — 본문 없이(또는 `{}`), `credentials: 'include'`, `X-Client`:
+   - `200` → 로그인 상태. 본문 `access_token` 을 메모리에, `expires_in`(초) 전에 다시 `POST /auth/refresh`. 응답의 새 쿠키는 브라우저가 알아서 저장한다.
+   - `401` (코드 무관) → 로그아웃 상태 → 시작 화면. `REFRESH_TOKEN_MISSING` = 쿠키 없음(첫 방문·로그아웃 뒤·브라우저가 만료된 쿠키를 지움·`credentials` 빠짐), `INVALID_REFRESH_TOKEN` = 모르는 토큰, `REFRESH_TOKEN_EXPIRED` = 만료, `REFRESH_TOKEN_REVOKED` = 폐기(다른 곳에서 로그아웃·세션 종료·탈취 의심·동시 갱신에서 짐).
+   - `403 ACCOUNT_DELETION_SCHEDULED` → 시작 화면 (다시 로그인하면 복구 안내를 받는다).
+   - `403 REFRESH_COOKIE_REJECTED` → 앱 버그(`X-Client` 누락·허용되지 않은 출처). 시작 화면으로 보내고 오류를 기록.
+   - 네트워크 오류·`429`·`5xx`(`503 SERVICE_UNAVAILABLE` 포함) → **로그아웃하지 말고** `Retry-After` 뒤 다시 시도.
+5. **로그아웃**: `POST /auth/logout/refresh-token` — 본문 없이, `credentials: 'include'`, `X-Client`. 항상 `204` + 쿠키 지움 (access token 이 만료됐어도, 쿠키가 이미 없어도). 그 뒤 메모리의 access token 을 버린다.
+6. **탭 여러 개**: 탭 사이 갱신은 `navigator.locks` 로 하나씩. 앞 탭이 끝나면 브라우저 쿠키가 이미 새 값이므로 다음 탭은 그냥 `POST /auth/refresh` 를 다시 부르면 된다. 서버도 막아 준다: 같은 브라우저(IP·User-Agent·`X-Client` 같음)가 **10초 안에 같은 옛 쿠키**로 다시 갱신하면 같은 새 refresh token 을 다시 주고 **`Set-Cookie` 도 다시 심는다** (`200`). 정말 동시에 DB 에서 겹친 쪽은 `401 REFRESH_TOKEN_REVOKED` 일 수 있다 (세션은 살아 있음, 쿠키도 그대로) → 락 안에서 한 번 더 갱신하면 된다.
+7. **예전 웹 앱이 localStorage 에 둔 refresh token 옮기기** (한 번만): 시작할 때 localStorage 에 refresh token 이 있으면 `POST /auth/refresh` 본문 `{"refreshToken": "<그 값>"}` + `X-Client (Web)` + `credentials: 'include'` 로 보낸다 → `200` 이면 서버가 새 토큰을 **쿠키로** 주므로(본문은 `null`) 로그인이 그대로 이어진다. 결과와 관계없이 localStorage 의 토큰은 지운다.
+8. 쿠키 요청 오류 정리: `401 REFRESH_TOKEN_MISSING`(웹 앱인데 본문·쿠키 모두 없음 — 갱신만, 로그아웃은 `204`), `403 REFRESH_COOKIE_REJECTED`(쿠키로 왔는데 `X-Client (Web)` 없음 또는 `Origin` 이 허용 목록 밖). 다른 사이트 `Origin` 은 CORS 단계에서 먼저 `403` (본문 `Invalid CORS request`, JSON 아님).
+
+**CORS (웹 앱)**
+
+- 허용 출처는 **정확한 값만** (`hamalog.cors.allowed-origins` / 운영 `ALLOWED_ORIGINS`, 예: `https://hamalog.shop`). `*`·`https://*.…` 같은 와일드카드는 서버가 버린다 (자격 증명 CORS 라).
+- 허용 출처의 응답: `Access-Control-Allow-Origin: <그 출처>` + `Access-Control-Allow-Credentials: true`. preflight 는 `X-Client`·`Authorization`·`Content-Type` 등을 허용하고 1시간 캐시(`Access-Control-Max-Age: 3600`). 다른 출처의 preflight 는 `403`.
+- 쿠키로 오는 갱신·로그아웃은 서버가 `Origin` 을 한 번 더 확인한다 (있으면 허용 출처여야 함).
+
+**로컬 개발 (웹)**
+
+- 웹 개발 서버 `http://localhost:8081` → API `http://localhost:8080` (`local` 프로필, 허용 출처에 `http://localhost:8081` 포함). 웹 앱의 API 주소도 **`localhost`** 로 (한쪽만 `127.0.0.1` 이면 다른 사이트가 되어 `SameSite=Strict` 쿠키가 붙지 않고 CORS 출처도 어긋난다).
+- `localhost:8081` 과 `localhost:8080` 은 포트만 달라 **같은 사이트**다 → `SameSite=Strict` 쿠키가 붙는다. `credentials: 'include'` 는 운영과 같다.
+- `local` 프로필의 쿠키에는 **`Secure` 가 없다** (`hamalog.security.refresh-cookie.secure=false`). Chrome·Firefox 는 http://localhost 의 `Secure` 쿠키를 받지만(MDN [Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie): "The https: requirements are ignored when the Secure attribute is set by localhost"), **Safari(WebKit)는 받지 않는다** ([WebKit bug 218980](https://bugs.webkit.org/show_bug.cgi?id=218980), 아직 열림). 이 설정은 local·test 프로필에서만 쓸 수 있고 운영(prod)에서 `false` 면 서버가 뜨지 않는다.
+- 브라우저 개발자 도구 Application → Cookies → `http://localhost:8080` 에서 `hamalog_refresh` 가 보이면 정상 (값은 JS 로 읽히지 않는다).
+
 **로그인 세션 (기기별 로그아웃)**
 
 - 로그인할 때마다(이메일·카카오·Apple·웹) **세션**이 하나 생긴다. 세션 ID(`sessionId`)는 access token 의 `sid` 클레임, 그 세션의 refresh token, 로그인 기록에 같이 남는다.
 - `POST /auth/refresh` 는 **사용한 refresh token 만** 폐기하고 같은 세션의 새 토큰을 준다. 다른 기기의 세션은 영향을 받지 않는다.
-  - 같은 refresh token 으로 **동시에 두 번** 갱신하면 하나만 `200`, 나머지는 `401 REFRESH_TOKEN_REVOKED` 이고 세션은 유지된다 (이긴 쪽이 받은 새 토큰으로 계속). 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
-  - 폐기된 지 30초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
-  - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션). 어느 것이든 앱은 시작 화면으로 간다.
+  - 같은 refresh token 으로 **동시에 두 번** 갱신해도 새 토큰은 하나만 나온다: 진 쪽은 `401 REFRESH_TOKEN_REVOKED`(세션은 유지, 이긴 쪽이 받은 새 토큰으로 계속)이거나, 이긴 쪽이 끝난 뒤에 처리됐으면 **같은 새 토큰**을 `200` 으로 받는다. 앱은 갱신을 한 번에 하나만 보내는 것을 권장 (single-flight).
+  - **10초 재사용 유예** (2026-11-30, 예전 30초): 갱신한 지 10초 안에 같은 옛 refresh token 이 **같은 클라이언트**(IP — IPv6 는 /64 — · User-Agent · `X-Client`)에서 다시 오면 그때 준 새 refresh token 을 그대로 다시 준다 (응답을 못 받고 재시도한 앱이 로그아웃되지 않게). **다른 클라이언트**에서 오면 탈취로 보고 그 세션을 끝낸다. 서버를 다시 띄운 직후 등 기록이 없으면 `401 REFRESH_TOKEN_REVOKED`(세션 유지).
+  - 폐기된 지 10초가 넘은 refresh token 이 다시 오면 탈취로 보고 **그 세션만** 끝낸다 (그 기기 로그아웃, 다른 기기는 유지).
+  - 갱신 오류: `401 INVALID_REFRESH_TOKEN`(없는 토큰) · `401 REFRESH_TOKEN_EXPIRED` · `401 REFRESH_TOKEN_REVOKED`(폐기·종료된 세션) · 웹 앱만 `401 REFRESH_TOKEN_MISSING`(쿠키 없음)·`403 REFRESH_COOKIE_REJECTED`. 어느 것이든 앱은 시작 화면으로 간다.
   - 탈퇴 유예 중인 회원의 refresh 는 `403 ACCOUNT_DELETION_SCHEDULED`(`details.deletionDueAt` 만, 복구 토큰 없음) 이고 그 세션은 끝난다. 앱은 시작 화면 → 로그인하면 복구 안내를 받는다.
   - 서버는 refresh token 원문을 저장하지 않는다 (SHA-256 해시만). 앱이 받은 값만 유효하다.
-- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
+- **refresh token 으로 로그아웃** (`POST /auth/logout/refresh-token`, 인증 헤더 불필요): `{"refreshToken": "…"}` 의 세션을 끝낸다 (웹 앱은 본문 없이 쿠키로, 응답이 쿠키를 지운다). access token 이 만료돼 `POST /auth/logout` 이 401 이 되는 경우에도 서버 세션이 끝나므로 **앱 로그아웃은 이 API 를 권장**한다. 로테이션으로 이미 폐기된 같은 세션의 옛 토큰이어도 그 세션을 끝낸다. 없는·이미 끝난 토큰도 `204` (토큰이 유효한지 알려 주지 않음), `refreshToken` 누락은 `400`. 인증 레이트 리밋(IP 당) 대상.
+- 세션을 끝내면(그 기기 로그아웃, 다른 기기 모두 로그아웃, 로그아웃, 회원 탈퇴 접수, Apple 연결 해제·계정 삭제, 비밀번호 변경 잠금) 그 세션의 refresh token 이 폐기되고, **이미 발급된 access token 도 다음 요청부터 `401 INVALID_TOKEN`** 이다 (만료를 기다리지 않음). 앱은 401 → refresh 시도 → 401 이면 시작 화면으로 간다.
 - 세션은 마지막 refresh token 만료(7일, 갱신할 때마다 연장) 후 목록에서 빠진다.
 - **비밀번호를 바꾸면**(`PUT /member/password`) 이 기기만 남기고 다른 기기의 세션은 모두 끝난다 (그 기기들은 다음 요청부터 401).
-- access token 은 모두 세션(`sid`)에 묶인다. `sid` 없는 토큰은 받지 않는다 (401).
+- access token 은 모두 세션(`sid`)에 묶인다. `sid` 없는 토큰은 받지 않는다 (401). 토큰의 `memberId` 가 subject(로그인 ID)로 찾은 회원과 다르면(탈퇴 뒤 같은 이메일로 다시 가입한 회원 등) 역시 401.
 - 인증 확인 중 서버의 DB·Redis 장애는 401 이 아니라 `503 SERVICE_UNAVAILABLE` 이다 → 앱은 **토큰을 지우거나 로그아웃하지 말고** `Retry-After` 뒤 다시 시도한다.
 
 **인증 API 데이터 구조**
@@ -223,11 +288,12 @@
 
 - 응답: `204` 본문 없음 (2026-11 전에는 `200` + 안내 문구). 가입 후 앱이 `/auth/login` 으로 자동 로그인한다.
 - `agreements` (약관 동의 객체, `POST /member/terms` 와 같은 모양)
-  - `required` 3개는 **모두 true** 여야 한다. 하나라도 false·누락이면 `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]`.
+  - `required` 4개(`ageOver14`·`termsOfService`·`privacyPolicy`·`sensitiveInfo`)는 **모두 true** 여야 한다. 하나라도 false 거나 **빠지면** `400 INVALID_INPUT` + `violations["agreements.required.<항목>"]` (항목마다 하나씩, 빠진 항목도 false 와 같은 메시지 — 예전에는 빠진 항목만 violations 없는 `TERMS_REQUIRED_NOT_AGREED` 였다).
   - `optional` 3개(야간 알림 수신·홍보 및 마케팅 이용·마케팅 개인정보 제3자 제공)는 생략하면 모두 미동의.
-  - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v1`)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
+  - `version` 은 서버의 현재 약관 버전(`hamalog.terms.version`, 현재 `v2` — 건강 정보 처리 동의 추가, D42)과 같아야 한다. 다르면 `400 TERMS_VERSION_MISMATCH` (가입도 되지 않음). 약관을 개정하면 서버 설정과 앱 상수를 함께 올린다.
+- `loginId` 는 앞뒤 공백을 지우고 소문자로 바꿔 저장한다. 출력 가능한 **ASCII 이메일만** (100자 이하, 최상위 도메인 영문 2자 이상 또는 punycode `xn--…`, 한글 도메인은 punycode 로). 아니면 `400 INVALID_INPUT` + `violations.loginId` "영문 이메일 주소만 쓸 수 있어요. 공백이나 한글·전각 문자가 들어 있지 않은지 확인해 주세요. (한글 도메인은 xn-- 로 시작하는 주소로)" (100자 초과는 "Login ID must be no more than 100 characters.", 예전에는 500).
 - 이미 가입된 이메일: `409 DUPLICATE_MEMBER`.
-- 소셜 로그인 내부 주소(`…@oauth2.internal` 과 그 하위 도메인, 대소문자·악센트 변형 포함): `400 RESERVED_EMAIL_DOMAIN` (`POST /auth/check-email` 도 같음).
+- 소셜 로그인 내부 주소(`…@oauth2.internal` 과 그 하위 도메인, 대소문자 변형 포함): `400 RESERVED_EMAIL_DOMAIN` (`POST /auth/check-email` 도 같음). 서버는 DB 가 그 소셜 내부 ID 와 같다고 보는 주소도 거절한다.
 
 ```json
 {
@@ -257,13 +323,15 @@
 ```
 
 - `terms_consent_required: true` = 약관 동의 기록이 없거나(카카오·Apple 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
+- 웹 앱(`X-Client: hamalog-app/… (Web)`)은 `"refresh_token": null` 이고 refresh token 은 `Set-Cookie: hamalog_refresh` 로 온다 ([웹 앱 refresh 쿠키](#web-refresh-cookie)). `/auth/account/restore`·`/auth/refresh` 응답도 같다.
 
 **로그인 오류 (이메일·카카오·Apple 공통)**
 
 | 상황 | 응답 | 앱 처리 |
 | --- | --- | --- |
+| 이메일 형식 아님 (공백·한글·전각·결합 문자 등 ASCII 아닌 글자, 2026-11-30) | `400 INVALID_INPUT` + `violations.loginId` | 입력란 아래 메시지 표시 |
 | 이메일·비밀번호 불일치 (없는 이메일 포함) | `401 UNAUTHORIZED` "아이디 또는 비밀번호가 올바르지 않습니다." | 다시 입력 |
-| 같은 로그인 ID 로 15분 안에 10번 실패 | `429 LOGIN_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초) | "N분 뒤 다시 시도해 주세요" |
+| 같은 계정으로 15분 안에 10번 실패 | `429 LOGIN_TEMPORARILY_LOCKED` + `details.retryAfterMinutes` + `Retry-After`(초) | "N분 뒤 다시 시도해 주세요" |
 | 탈퇴 유예 중 (본인 확인은 성공) | `403 ACCOUNT_DELETION_SCHEDULED` + `details.{deletionDueAt, restoreToken, restoreTokenExpiresIn}` | "탈퇴를 취소할까요?" → 예: `POST /auth/account/restore` |
 | 소셜 계정이 같은 내부 ID 의 다른 계정과 겹침 (카카오·Apple) | `409 SOCIAL_ACCOUNT_CONFLICT` | 고객센터 안내 |
 
@@ -320,7 +388,7 @@
 { "exists": true }
 ```
 
-- 이메일 형식이 아니면 `400` (`violations.loginId`).
+- 이메일 형식이 아니면 `400` (`violations.loginId`). 로그인·가입과 같은 규칙 (앞뒤 공백 제거·소문자 후 ASCII 이메일만).
 - 소셜 로그인 내부 주소(`…@oauth2.internal`)는 `400 RESERVED_EMAIL_DOMAIN`.
 - **계정 존재 노출에 대해**: 이 API 는 이메일이 가입돼 있는지 알려 주지만, `/auth/signup` 이 이미 중복 이메일에 `409 DUPLICATE_MEMBER` 를 주므로 새로 드러나는 정보는 없다. 대신 인증 레이트 리밋(IP + loginId 당 분 5회·시간 20회, IP 당 분 30회)으로 대량 조회를 막는다. 로그인 실패 메시지·로그인 잠금은 계속 "이메일 또는 비밀번호" 를 구분하지 않는다 (없는 이메일도 같은 응답).
 
@@ -489,7 +557,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "phoneNumber": "01012345678",
   "birth": "1990-01-01",
   "createdAt": "2025-01-01T12:00:00",
-  "termsVersion": "v1",
+  "termsVersion": "v2",
   "termsAgreedAt": "2026-11-29T10:00:00",
   "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
   "optionalConsents": {
@@ -527,7 +595,8 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "createdAt": "2026-11-29T10:00:00",
   "termsVersion": null,
   "termsAgreedAt": null,
-  "termsConsentRequired": true, "currentTermsVersion": "v2", "missingConsents": ["sensitiveInfo"],
+  "termsConsentRequired": true, "currentTermsVersion": "v2",
+  "missingConsents": ["ageOver14", "termsOfService", "privacyPolicy", "sensitiveInfo"],
   "optionalConsents": {
     "nightNotification": { "agreed": false, "agreedAt": null },
     "marketing": { "agreed": false, "agreedAt": null },
@@ -536,6 +605,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 }
 ```
 
+<a id="password-change"></a>
 **비밀번호 변경 요청** (새 비밀번호는 가입과 같은 규칙. 성공하면 `204` 본문 없음, 이 기기만 남기고 다른 기기의 세션이 모두 끝난다)
 
 ```json
@@ -545,6 +615,16 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
   "confirmPassword": "newPassword456!"
 }
 ```
+
+| 상황 | 응답 | 앱 처리 |
+| --- | --- | --- |
+| 새 비밀번호와 확인이 다름 | `400 PASSWORD_CONFIRM_MISMATCH` (시도 횟수에 들어가지 않음) | 입력 수정 |
+| 현재 비밀번호 틀림 (15분 안 1~4번째) | `400 INVALID_CURRENT_PASSWORD` | 다시 입력 |
+| 현재 비밀번호 5번째 틀림 (2026-11-30) | `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` + `details.retryAfterMinutes`(15) + `Retry-After`(초). **이 기기의 세션도 끝난다** (access·refresh token 바로 401) | "현재 비밀번호를 너무 많이 틀렸어요" 안내 → 로그인 화면 |
+| 잠긴 동안 (다른 기기 포함, 맞는 비밀번호여도) | `429 PASSWORD_CHANGE_TEMPORARILY_LOCKED` (세션은 그대로) | "N분 뒤 다시 시도해 주세요" |
+| 새 비밀번호가 현재와 같음 | `400 SAME_AS_CURRENT_PASSWORD` | 입력 수정 |
+
+- 맞는 현재 비밀번호를 보내면 실패 횟수는 0 으로. 로그인 잠금(10회)과는 따로 센다.
 
 **약관 동의 요청** (`POST /member/terms`)
 
@@ -556,7 +636,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 }
 ```
 
-- 회원가입의 `agreements` 와 같은 모양·규칙 (필수 3개 모두 true, `version` = 서버 현재 버전).
+- 회원가입의 `agreements` 와 같은 모양·규칙 (`version` = 서버 현재 버전). 단 `required` 는 **새로 동의받아야 하는 항목(`missingConsents`)만** 있으면 된다 — 동의한 적 없는 회원(카카오·Apple 첫 가입)은 4개 모두, v1 회원의 재동의는 `{"sensitiveInfo": true}` 만. 그 항목이 false 거나 빠지면 `400 INVALID_INPUT` + `violations["required.<항목>"]` (예: `"required.sensitiveInfo": "건강 정보 처리에 동의해 주세요."`, 예전에는 빠진 항목이 violations 없는 `TERMS_REQUIRED_NOT_AGREED` 였다). 이미 동의한 항목을 false 로 보내도 `400 INVALID_INPUT`(요청 검증).
 - `optional` 을 생략하면 기존 선택 동의를 그대로 둔다 (처음 동의면 모두 미동의). 보내면 그 값으로 바꾼다.
 - 여러 번 보내도 된다 (약관 개정 후 재동의 시 버전·동의 시각이 갱신됨).
 
@@ -585,7 +665,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 
 ```json
 {
-  "termsVersion": "v1",
+  "termsVersion": "v2",
   "termsAgreedAt": "2026-11-29T10:00:00",
   "termsConsentRequired": false, "currentTermsVersion": "v2", "missingConsents": [],
   "optionalConsents": {
@@ -606,37 +686,6 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 - 필수 약관에 동의한 적 없는 회원은 `409 TERMS_NOT_AGREED` (먼저 `POST /member/terms`), 바꿀 항목이 없으면 `400 NO_CONSENT_UPDATE_DATA`.
 
 ---
-| 내 정보 조회 | `/member/profile` | `GET` | JWT 인증 필수 |
-| 프로필 수정 | `/member/profile` | `PUT` | 변경할 필드만 전송 (생략·null = 그대로). 휴대폰 번호는 빈 문자열 `""` 이면 지운다 |
-| 비밀번호 변경 | `/member/password` | `PUT` | 현재 비밀번호 확인 필요. `204` |
-
-**회원 프로필 데이터 구조**
-
-**프로필 응답**
-
-```json
-{
-  "memberId": 1,
-  "loginId": "user@example.com",
-  "name": "홍길동",
-  "nickName": "길동이",
-  "phoneNumber": "01012345678",
-  "birth": "1990-01-01",
-  "createdAt": "2025-01-01T12:00:00"
-}
-```
-
-**비밀번호 변경 요청**
-
-```json
-{
-  "currentPassword": "currentPassword123",
-  "newPassword": "newPassword456!",
-  "confirmPassword": "newPassword456!"
-}
-```
-
----
 
 **복약 스케줄 API (`/medication-schedule`)**
 
@@ -648,24 +697,30 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 | 등록 | `/medication-schedule` | `POST` | multipart/form-data, 이미지 최대 5MB |
 | 수정 | `/medication-schedule/{id}` | `PUT` | - |
 | 삭제 | `/medication-schedule/{id}` | `DELETE` | 204 No Content |
-| 이미지 조회 | `/medication-schedule/{id}/image` | `GET` | 없으면 404 |
+| 이미지 조회 | `/medication-schedule/{id}/image?v={imageVersion}` | `GET` | 없으면 404. `v` 가 현재 사진 버전(스케줄·회차 응답의 `imageVersion`)과 같으면 `Cache-Control: private, max-age=31536000, immutable`(사진을 바꾸면 버전·주소가 바뀜), 없거나 다르면 `private, no-cache` + `ETag` — `If-None-Match` 가 같으면 304 |
 | 이미지 수정 | `/medication-schedule/{id}/image` | `PUT` | 이미지 교체 |
 | 이미지 삭제 | `/medication-schedule/{id}/image` | `DELETE` | 이미지만 삭제 |
+| 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 (삭제한 시각 제외) |
+| 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | 201. 같은 시각 409 `DUPLICATE_MEDICATION_TIME`, 시각 20개 넘으면 400 `TOO_MANY_MEDICATION_TIMES` (아래 알림 시간 API) |
+| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존), `{"active": true}` = 다시 복용 (쉰 기간에는 회차 없음, 아래) |
+| 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
 
 - **사진 파일 정리**: 스케줄 삭제·사진 삭제·회원 최종 삭제 때 서버의 사진 파일도 지운다 (DB 변경이 커밋된 뒤).
 - **사진 교체**(`PUT .../image`)는 새 파일을 먼저 검증·저장하고 DB 를 바꾼 뒤 이전 파일을 지운다. 새 파일이 거절되면
   (`400 INVALID_FILE_TYPE`·`413 FILE_SIZE_EXCEEDED`) 이전 사진이 그대로 남는다 (예전에는 이전 파일부터 지워 사진이 사라졌다).
 - 사진 조회에서 파일이 없으면 `404` (`FILE_NOT_FOUND`).
-| 알림 시간 목록 | `/medication-schedule/{id}/times` | `GET` | 시간순 정렬 |
-| 알림 시간 추가 | `/medication-schedule/{id}/times` | `POST` | - |
-| 복용 중/복용 끝 전환 | `/medication-schedule/{id}/active` | `PATCH` | `{"active": false}` = 복용 끝내기(기록 보존) |
-| 복약 그룹 지정 | `/medication-schedule/{id}/group` | `PUT` | `{"groupId": 3}` 넣기·옮기기, `{"groupId": null}` 빼기 |
+
+**다시 복용 (`PATCH .../active` `{"active": true}`)** — 쉰 기간(끝낸 시각 ~ 다시 복용한 날 전)에는 **회차가 없습니다** (놓침·이행률·리포트·캘린더·CSV 에 생기지 않음). 예전에는 끝낸 시각만 지워 쉰 기간 전체가 '놓침'으로 되살아났습니다.
+
+- **끝낸 날(04:00 기준) 다시 복용**: 시각 ID 그대로, 끝낸 시각만 지웁니다 — 그날 끝낸 뒤 예정이던 회차가 그대로 돌아옵니다.
+- **다음 날 이후 다시 복용**: 시각 수정과 같은 방식입니다. 복용 중이던 시각은 끝낸 시각에서 끝나고(끝내기 전에 미리 기록한 끝낸 날 회차는 남음), **같은 시각이 다시 복용한 날부터 새 ID 로** 생깁니다 (`effectiveFrom` = 그날). 지난 회차·기록·`doseIndex` 는 그대로, `totalCount` 는 끝내기 전 회차 + 다시 복용한 날부터의 회차입니다. 새 시각의 오늘 회차 중 다시 복용하기 전 시각은 `BEFORE_REGISTRATION`(기록 가능, 놓침 아님). 쉬는 동안 지운 시각도 끝낸 시각까지로 줄이고, 쉬는 동안 새로 넣은(다시 복용한 날부터 적용되는) 시각은 그대로 둡니다.
+- 앱: 다시 복용 뒤에는 시각 목록(`GET .../times`)을 다시 받아 복용 알림의 시각 ID 를 바꿔야 합니다 (옛 ID 는 지난 날짜 회차에만 남음).
 
 **복약 스케줄 데이터 구조**
 
 **스케줄 응답 추가 필드**: `isActive`(복용 중 여부), `hasImage`(사진 등록 여부), `endDate`(startOfAd + prescriptionDays − 1), `createdAt`(등록 일시, 예전 데이터는 null), `imageVersion`(사진이 바뀔 때마다 달라지는 값 — 이미지 캐시 키, 사진 없으면 null)
 
-**기존 약에서 가져오기 (사진 복사)**: 등록 `data` 에 `"copyImageFromScheduleId": 12` 를 넣으면 내 스케줄 12 의 사진을 새 파일로 복사해 붙인다(`image` 파트를 함께 보내면 `image` 우선). 남의 스케줄이면 403, 원본에 사진이 없으면 사진 없이 등록. 그룹에 든 스케줄도 바로 삭제된다(그룹 연결을 함께 끊음).,
+**기존 약에서 가져오기 (사진 복사)**: 등록 `data` 에 `"copyImageFromScheduleId": 12` 를 넣으면 내 스케줄 12 의 사진을 새 파일로 복사해 붙인다(`image` 파트를 함께 보내면 `image` 우선). 남의 스케줄이면 없는 것과 같게 `404 SCHEDULE_NOT_FOUND`, 원본에 사진이 없으면 사진 없이 등록. 그룹에 든 스케줄도 바로 삭제된다(그룹 연결을 함께 끊음).,
 `groupId`·`groupName`·`groupColor`(속한 복약 그룹, 없으면 모두 `null` — 상세·목록·검색·필터·수정 응답 모두. 목록은 그룹을 한 번에 조회)
 
 **등록 요청 (multipart/form-data)**
@@ -675,6 +730,7 @@ Apple Developer > Sign in with Apple 설정의 Server-to-Server Notification End
 > - `hospitalName`, `prescriptionDate` 는 **선택값**입니다 (영양제·자가 복용 약). 처방일이 있으면 `startOfAd` 는 그 이후여야 합니다.
 > - 회원은 토큰으로 정합니다. `data` 에 `memberId` 필드는 없습니다 (옛 앱처럼 보내도 모르는 필드라 무시).
 > - `prescriptionDays` 1~365일 (넘으면 `400 INVALID_INPUT` + `violations.prescriptionDays`), `perDay` 1~10.
+> - 회원당 스케줄 **200개**까지 (복용을 끝낸 약 포함). 넘으면 `400 TOO_MANY_MEDICATION_SCHEDULES` (예전에는 무제한).
 > - `startOfAd` 는 오늘(04:00 기준) **1년 전 ~ 1년 뒤** (넘으면 `400 INVALID_START_DATE`). 수정(`PUT`)은 시작일을 **바꿀 때만** 이 범위를 본다 — 오래 먹어 온 약의 이름·메모는 그대로 고칠 수 있다.
 
 ```jsx
@@ -732,7 +788,7 @@ formData.append('image', imageFile); // 선택
 
 - 한 약은 그룹 **0~1개**. 다른 그룹에 있던 약은 이 그룹으로 옮겨진다. `{"groupId": null}` 이면 그룹에서 뺀다 (`{}` 도 같음).
 - 응답: `200` + 위 스케줄 응답 (`groupId`·`groupName`·`groupColor` 반영).
-- 내 약만 내 그룹에: 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`, 없거나 다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`.
+- 내 약만 내 그룹에: 다른 회원의 약·없는 약 모두 `404 SCHEDULE_NOT_FOUND`, 없거나 다른 회원의 그룹 `404 MEDICATION_GROUP_NOT_FOUND`.
 - 약관 미동의 회원은 `403 TERMS_CONSENT_REQUIRED` (G3).
 
 ---
@@ -751,9 +807,15 @@ formData.append('image', imageFile); // 선택
   - 응답의 `medicationTimeId` 는 **새 시각 ID** 입니다 (요청 경로의 ID 와 다름). 앱은 복용 알림·화면의 시각 ID 를 새 ID 로 바꿔야 하고, 옛 ID 는 목록·조회·수정·삭제에서 404 입니다.
   - 옛 시각의 회차는 삭제와 같은 규칙으로 남습니다 (지난 회차 그대로, 오늘 회차는 기록이 있으면 남음). 지난 날짜의 회차·기록은 옛 시각 ID 로 조회됩니다.
   - 새 시각은 오늘 옛 시각에 기록이 있으면 **내일부터**, 없으면 **오늘부터** 적용됩니다 (`effectiveFrom`). 같은 날 회차가 둘이 되지 않습니다.
+    옛 시각이 아직 적용 전이면(오늘 한 번 바꿔 내일부터인 시각을 또 바꿈) 그 적용일을 이어받습니다 — 08:00 을 기록한 날 20:00 → 21:00 으로
+    두 번 바꿔도 오늘 회차는 기록한 08:00 하나, 21:00 은 내일부터 (예전에는 두 번째 수정이 오늘부터라 오늘 회차가 둘이었습니다).
   - 새 시각의 오늘 회차가 이미 지난 시각이면 `BEFORE_REGISTRATION` (등록 전 회차, 기록 가능) 입니다.
   - 같은 시각으로 보내면 아무것도 바뀌지 않고 같은 ID 를 돌려줍니다.
 - 삭제된 시간은 목록·단건 조회·수정·재삭제에서 404 입니다.
+- **같은 시각 중복 금지**: 복용 중인(삭제 안 된) 다른 시각과 같은 시각으로 추가·수정하면 `409 DUPLICATE_MEDICATION_TIME`. 지운 시각과 같은 시각은 다시 넣을 수 있다.
+- **시각 개수 상한**: 약 하나에 복용 중인 시각 **20개**까지 (1일 복용 횟수 최대 10의 두 배 — 앱이 시각을 바꿀 때 새 시각을 먼저 더하고 옛 시각을 지우므로 잠깐 늘어나도 되게). 넘게 추가하면 `400 TOO_MANY_MEDICATION_TIMES`. (예전에는 무제한)
+- **추가한 시각의 적용일**: 스케줄을 **만든 날**(04:00 기준) 추가한 시각은 처음부터 있던 시각이라 `effectiveFrom: null`(복용 시작일부터) — 나중에 시작일을 앞당기면 앞당긴 날짜에도 회차가 생기고 소급 기록·`totalCount` 가 맞습니다 (예전에는 그때의 시작일을 적용일로 저장해 앞당긴 날짜의 회차가 없고 소급 기록이 400 이었습니다. 이미 저장된 행은 V36 이 고칩니다). 그 뒤에 추가한 시각은 **추가한 날부터**.
+- **오늘 지운 시각을 다시 넣기**: 오늘 기록이 있어 회차가 남은 시각(예: 기록한 08:00 을 지움)과 같은 시각을 다시 넣으면 새 시각은 **내일부터** (오늘 08:00 회차가 둘이 되지 않게). 아직 적용 전이던 시각을 지우고 다시 넣으면 그 적용일부터.
 
 **알림 시간 생성/수정 요청**
 
@@ -774,7 +836,7 @@ formData.append('image', imageFile); // 선택
 }
 ```
 
-- `effectiveFrom`: 이 시각이 적용되기 시작하는 날짜 (`null` 이면 복용 시작일부터). 복용 중에 추가하거나 수정한 시각에 있다.
+- `effectiveFrom`: 이 시각이 적용되기 시작하는 날짜 (`null` 이면 복용 시작일부터 — 스케줄을 만든 날 추가한 시각, 시작일을 바꾸면 따라간다). 복용 중에 추가하거나 수정한 시각에 있다.
 
 ---
 
@@ -810,9 +872,12 @@ formData.append('image', imageFile); // 선택
 ```
 
 - `scheduledDate` (선택): 생략하면 `realTakeTime` 의 논리적 날짜, 그것도 없으면 오늘.
-- 미래 `scheduledDate`(오늘 이후)·미래 `realTakeTime` 은 400.
+- 미래 `scheduledDate`(오늘 이후)·미래 `realTakeTime` 은 `400 INVALID_PARAMETER`.
+- 기록 규칙은 `PUT /medication-doses` 와 같다: **오늘 포함 최근 7일**(오늘−6일 ~ 오늘)만, 그리고 회차가 있는 날짜만 (기간 밖·복용을 끝낸 뒤(끝낸 날 제외)·시각 적용 전은 `400 INVALID_DOSE_DATE`). 예전에는 이 API 만 7일 제한이 없었다.
 - 같은 `medicationTimeId` + `scheduledDate` 기록이 이미 있으면 **409 `DUPLICATE_MEDICATION_RECORD`** (덮어쓰려면 `PUT /medication-record/{id}` 또는 `PUT /medication-doses/...`).
 - 삭제된 복약 시간은 삭제 전에 예정됐던 회차만 기록할 수 있습니다 (이후 회차는 404).
+- 그 스케줄 소속이 아닌 `medicationTimeId`(다른 스케줄·다른 회원의 시각)는 없는 시각과 같은 `404 TIME_NOT_FOUND` (예전 `400 INVALID_SCHEDULE`).
+- 앱(`hamalog-app/src/api`)은 이 쓰기 API(생성·수정·삭제·일괄)를 쓰지 않는다 — 복용 체크는 `/medication-doses`.
 
 **수정 요청** (`scheduledDate` 는 바뀌지 않음)
 
@@ -822,6 +887,8 @@ formData.append('image', imageFile); // 선택
   "realTakeTime": "2025-08-11T20:00:15"
 }
 ```
+
+- 단건·일괄 수정 모두 미래 `realTakeTime` 은 `400 INVALID_PARAMETER`, 기록 가능 기간(오늘 포함 7일) 밖이거나 회차가 없는 기록(날짜를 모르는 예전 기록 포함)은 `400 INVALID_DOSE_DATE`. 일괄 수정은 하나라도 실패하면 전체 취소.
 
 **응답**
 
@@ -888,7 +955,7 @@ formData.append('image', imageFile); // 선택
 - 포함 대상 (회차 조회·기록 검증·`totalCount`·`takenCount` 가 모두 같은 규칙):
   복용 중이거나 복용을 끝낸 스케줄 && `startOfAd ≤ date ≤ startOfAd + prescriptionDays − 1` && 복용 시각의 적용일(나중에 추가한 시각은 추가한 날) 이후 &&
   예정 일시가 시각 삭제·복용 끝내기 **전**. 삭제·변경된 복용 시각과 복용을 끝낸 스케줄은 그 전에 예정됐던 회차만 남습니다.
-- **시간대(slot)**: `MORNING` 04:00–10:59 / `LUNCH` 11:00–16:59 / `EVENING` 17:00–03:59. 응답의 `slots` 는 항상 이 순서로 3개이며 회차가 없으면 `doses: []`.
+- **시간대(slot)**: `MORNING` 04:00–10:59 / `LUNCH` 11:00–16:59 / `EVENING` 17:00–03:59. 응답의 `slots` 는 항상 이 순서로 3개이며 회차가 없으면 `doses: []` (그때도 `summary` 는 있고 모두 0).
 - slot 안 정렬: `plannedAt` 오름차순 → 같은 시각이면 약 이름순.
 
 **회차 상태 (서버 계산, 저장되는 값은 복용/안 먹음과 복용 시각뿐)**
@@ -933,9 +1000,10 @@ formData.append('image', imageFile); // 선택
         }
       ]
     },
-    { "slot": "LUNCH", "doses": [] },
+    { "slot": "LUNCH", "summary": { "scheduled": 0, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 }, "doses": [] },
     {
       "slot": "EVENING",
+      "summary": { "scheduled": 2, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 },
       "doses": [
         {
           "scheduleId": 101, "timeId": 3, "name": "혈압약", "memo": "식후 30분", "hasImage": true,
@@ -965,9 +1033,10 @@ formData.append('image', imageFile); // 선택
 | `summary.skipped` / `summary.missed` | SKIPPED / MISSED 회차 수 |
 | `summary.rate` | 위 이행률 (UPCOMING·DUE 제외) |
 | `plannedAt` | 예정 일시 (04:00 이전 시각은 다음 날짜) |
+| `imageVersion` | 약 사진 버전 (스케줄 응답의 `imageVersion` 과 같은 값, 사진을 바꿀 때마다 달라짐) — 홈·복약 모달 이미지 캐시 키. 사진 없으면 `null` |
 | `beforeRegistration` | 등록하기 전에 예정됐던 회차인지 (D44, **기록 여부와 무관**). `true` 이고 기록이 없으면 `status` 는 `BEFORE_REGISTRATION` - 기록을 지우면(취소) 이 상태로 돌아가므로, 앱이 낙관적 갱신할 때 MISSED 대신 이 값을 쓴다 |
 | `recordId` / `takenAt` | 기록이 없으면 null. `takenAt` 은 TAKEN·TAKEN_LATE 일 때만 |
-| `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지). 위 포함 대상 회차의 복용 기록만 센다 (복용을 끝낸 뒤로 미리 기록해 둔 회차 등은 빠짐) → 항상 `takenCount ≤ totalCount` |
+| `takenCount` | 그 스케줄의 누적 복용 횟수 (조회 날짜와 무관하게 현재까지). 위 포함 대상 회차의 복용 기록만 센다 (기간 밖 기록 등은 빠짐) → 항상 `takenCount ≤ totalCount` |
 | `doseIndex` | 이 회차의 순번 (1부터, 기록과 무관). `totalCount` 의 회차들을 예정 일시 순(04:00 전 시각은 하루의 마지막)으로 셈. 홈 `(doseIndex/totalCount)` |
 | `totalCount` | 처방 전체 회차 수 = 복약 기간에 **실제로 있는(있을) 회차 수** (기록 여부와 무관 - 등록 전 회차도 포함, D22). 나중에 추가한 시각은 추가한 날부터, 삭제·변경 전 시각은 그 전까지, 복용을 끝냈으면 끝낸 시각 전까지 (예전: 처방 일수 × 현재 시각 수 - 시각을 바꾸면 지난 기록이 `takenCount` 에 남아 `n/전체` 가 맞지 않았음) |
 | `group` | 약이 속한 복약 그룹 `{groupId, name, color}` (홈 약 줄의 색 점·그룹 이름), 그룹이 없으면 `null`. `color` 는 팔레트 키 소문자. PUT·batch 응답의 회차에도 있다 |
@@ -979,10 +1048,18 @@ formData.append('image', imageFile); // 선택
 ```
 
 - `status`: `TAKEN` 또는 `SKIPPED` (그 외 값은 400).
-- `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다.
+- `takenAt` (선택): `TAKEN` 일 때만 사용, 생략하면 현재 시각. 미래 시각은 400. `SKIPPED` 는 `takenAt` 을 비웁니다. 초 아래는 버리고 저장합니다 (`09:10:00.789` → `09:10:00`, 응답과 다시 읽은 값이 같음 — 복용을 끝낸 시각도 같음).
 - 같은 회차에 다시 보내면 기존 기록을 덮어씁니다 (기록은 항상 1건).
-- 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
-- 다른 회원의 스케줄은 403, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
+- 기록 가능 날짜: 복약 기간 안에서 **오늘을 포함한 최근 7일** (논리적 날짜 기준 `오늘−6일 ~ 오늘`, 예: 오늘 11-29 → 11-23 ~ 11-29), 그리고 위 **포함 대상 회차**일 때만. 그 밖(미래·`오늘−7일` 이전·기간 밖·복용을 끝낸 뒤·나중에 추가한 시각의 적용일 전)은 400 `INVALID_DOSE_DATE` (기록 취소도 같음). 단 **복용을 끝내기 전에 미리 기록한, 끝낸 뒤 예정 회차**는 그대로 남아 회차 목록·요약·캘린더·리포트·내보내기에 보이고, 그 기록의 수정·취소도 된다 (R4-001 - 저녁 약을 미리 먹고 낮에 복용 끝내기). **끝낸 날(04:00 기준)에는** 끝낸 뒤 회차도 새로 기록할 수 있다 — 미리 기록한 회차를 취소한 뒤 [되돌리기]로 다시 기록하는 경우 (R4-008, 예전에는 400). 목록에는 여전히 기록한 회차만 보인다. **다음 날부터는** 기록 없는 끝낸 뒤 회차에 새로 기록할 수 없다 (400 `INVALID_DOSE_DATE`). 예정 시각 전인 오늘 회차도 미리 기록할 수 있습니다. 예전 `POST /medication-record` 도 같은 회차 규칙을 따릅니다.
+- 다른 회원의 스케줄은 없는 것과 같게 404, 스케줄 소속이 아닌 `time-id`·그 회차 전에 삭제된 복용 시각은 404.
+- **지우거나 바꾼 시각의 오늘 회차** (UX D50): 오늘 기록이 있던 시각을 지우거나 바꾸면 그 오늘 회차는 기록이 있는 동안 남고, 기록을
+  취소하면 사라집니다 (놓침 아님). 취소한 **그날 안에는** 같은 PUT 으로 [되돌리기]가 됩니다 (예: 기록한 08:00 지움 → 취소 → 되돌리기,
+  기록한 08:00 을 09:00 으로 바꿈(09:00 은 내일부터) → 08:00 취소 → 되돌리기). 다음은 받지 않고 **404 `TIME_NOT_FOUND`** 입니다
+  (단건·일괄·예전 `POST /medication-record` 모두 같음 — 앱은 '목록이 바뀌었어요' 로 다시 읽는다):
+  지우거나 바꿀 때 오늘 기록이 **없던** 시각(예: 기록 없던 08:00 을 지우고 08:00 을 다시 넣은 뒤 옛 08:00, 08:00 기록 → 취소 → 09:00 으로
+  바꾼 뒤 옛 08:00), **같은 시각을 다시 넣어** 새 시각이 오늘 회차를 맡는 경우(08:00 기록 → 지움 → 취소 → 08:00 다시 넣음 → 옛 08:00),
+  지운 날이 지난 뒤, 그리고 오늘 날짜가 아닌 회차 (끝낸 날 예외 R4-008 도 오늘 회차만 — 이틀 전에 지운 시각이 오늘 복용을 끝냈다고
+  그날 회차로 기록되지 않는다). 2026-12 변경: 예전에는 오늘 끝난 시각이면 기록이 없었어도 받아 같은 날 같은 약 회차가 둘이 될 수 있었다.
 - 같은 회차에 요청이 거의 동시에 와도(두 기기·연타) 차례로 덮어쓰며 409 로 실패하지 않습니다. 기록이 없던 회차를 정확히 동시에 처음 기록한 경우에만 한쪽이 409 `RESOURCE_CONFLICT` 입니다.
 - 응답: 하루 회차 조회의 `doses[]` 항목과 같은 형식의 회차 1개 + **`rewards`** (이번 기록으로 지급된 미션 보상, 없으면 `[]`). 하마씨 미션 규칙은 아래 **하마씨 API** 참고.
 
@@ -1023,8 +1100,12 @@ formData.append('image', imageFile); // 선택
 ```json
 {
   "date": "2026-11-29",
-  "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0 },
-  "slots": [ { "slot": "MORNING", "doses": [ … ] }, { "slot": "LUNCH", "doses": [] }, { "slot": "EVENING", "doses": [] } ],
+  "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0, "beforeRegistration": 0 },
+  "slots": [
+    { "slot": "MORNING", "summary": { "scheduled": 2, "taken": 2, "skipped": 0, "missed": 0, "rate": 100.0, "beforeRegistration": 0 }, "doses": [ … ] },
+    { "slot": "LUNCH", "summary": { "scheduled": 0, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 }, "doses": [] },
+    { "slot": "EVENING", "summary": { "scheduled": 0, "taken": 0, "skipped": 0, "missed": 0, "rate": 0.0, "beforeRegistration": 0 }, "doses": [] }
+  ],
   "rewards": [
     { "missionCode": "DOSE_ALL_RECORDED", "title": "오늘 약 기록", "amount": 10, "balanceAfter": 15 }
   ]
@@ -1040,7 +1121,7 @@ formData.append('image', imageFile); // 선택
 | 내 이행률 조회 | `/medication-stats/adherence?startDate&endDate` | `GET` | 기간별 통계, 최대 366일 |
 | 내 현황 요약 | `/medication-stats/summary` | `GET` | 오늘/주간/월간 |
 
-**집계 기준 (회차 상태 기준, 활성 스케줄만)**
+**집계 기준 (회차 상태 기준)** — 오늘·주간·월간·이행률은 복용 중인 약 + 복용을 끝낸 약의 끝내기 전 회차를 모두 센다
 
 복약 기록이 아니라 위 **복용 회차**를 기준으로 셉니다. 기록이 없는 지난 회차(MISSED)와 안 먹음(SKIPPED)도 분모에 들어가므로 이행률은 100% 를 넘지 않습니다.
 
@@ -1053,11 +1134,12 @@ formData.append('image', imageFile); // 선택
 | `adherence.totalScheduled` / `totalTaken` | 기간 내 분모 / 분자 |
 | `adherence.dailyStats[].scheduled` / `taken` | 그날의 분모 / 분자 (미래 날짜는 0) |
 | `adherence.missedDates` | 분모 > 0 인데 분자 = 0 인 날짜 |
-| `summary.totalActiveSchedules` | 활성 스케줄 수 |
+| `summary.totalActiveSchedules` | 지금 먹고 있는 약 수 = 복용 중(`isActive`) && 오늘이 복용 기간 안 (리포트의 '먹고 있는 약'과 같은 기준). 복용을 끝냈거나 기간이 지났거나 아직 시작 전인 약은 빠진다 (예전에는 끝낸 약도 셌다) |
 | `summary.todayScheduled` | 오늘 **전체** 회차 수 (아직 시간이 안 된 회차 포함, "3/5" 표시용) |
 | `summary.todayTaken` | 오늘 복용 회차 수 (TAKEN + TAKEN_LATE) |
 | `summary.todayAdherenceRate` | 오늘 이행률 (분모는 시간이 지난 회차) |
 | `summary.weeklyAdherenceRate` / `monthlyAdherenceRate` | 이번 주(월요일~오늘) / 이번 달(1일~오늘) 이행률 |
+| `summary.scheduleSummaries[]` | 위 '지금 먹고 있는 약'만, 스케줄 ID 순 |
 | `summary.scheduleSummaries[].totalRecords` | 복약 시작일(366일보다 오래되면 최근 366일) ~ 오늘 시간이 지난 회차 수 (기록 없는 회차 포함) |
 | `summary.scheduleSummaries[].takenCount` | 그중 복용한 회차 수 |
 
@@ -1124,8 +1206,9 @@ formData.append('image', imageFile); // 선택
 - `name` 필수 1~20자 (같은 이름 `409 DUPLICATE_GROUP_NAME`), `description` 선택 0~**100자** (UX 확정 한도, 예전 255자).
   같은 이름은 대소문자·악센트를 무시하고 비교하며(`Vitamin` = `vitamin`), 서로 다른 이모지는 다른 이름입니다.
   같은 이름으로 동시에 만들거나 바꿔도 하나만 성공하고 나머지는 `409 DUPLICATE_GROUP_NAME` 입니다 (DB 유니크 제약).
+  이름을 대소문자·악센트만 바꾸는 수정(`vitamin` → `Vitamin`)은 자기 자신과 겹치지 않아 `200` 입니다 (예전에는 409).
 - `color` 생략 시 아직 안 쓴(가장 적게 쓴) 색을 위 순서대로 자동 배정 (등록 화면의 인라인 "+ 새 그룹").
-- `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약 `403 FORBIDDEN`, 없는 약 `404 SCHEDULE_NOT_FOUND`.
+- `scheduleIds` 선택: 이 그룹에 넣을 **내** 약. 다른 그룹에 있던 약은 옮겨진다. 다른 회원의 약·없는 약 모두 `404 SCHEDULE_NOT_FOUND`.
 
 **그룹 수정 요청** — 바꿀 필드만
 
@@ -1167,7 +1250,7 @@ formData.append('image', imageFile); // 선택
 | 최근에서 숨기기 | `/side-effect/recent/{side-effect-id}` | `DELETE` | 204. 기록은 유지, 다시 기록하면 다시 보임. 여러 번·동시에 보내도 204 (예전에는 동시 첫 숨기기 한쪽이 409) |
 | 증상 기록 생성 | `/side-effect/record` | `POST` | 201 + 기록 본문. 기록 시각 = 서버 저장 시각 |
 | 내 기록 목록 조회 | `/side-effect/record?page&size` | `GET` | 페이지네이션, 선택 필터 `date` 또는 `from`·`to` |
-| 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록 403) |
+| 상세 조회 | `/side-effect/{record-id}` | `GET` | 본인 기록만 (남의 기록은 없는 것과 같게 404) |
 | 삭제 | `/side-effect/{record-id}` | `DELETE` | 204 No Content |
 
 **증상 데이터 구조**
@@ -1246,7 +1329,9 @@ formData.append('image', imageFile); // 선택
 ```
 
 - 이름: 앞뒤 공백 제외 1–20자 (위반 시 400 `INVALID_INPUT`).
-- 이름이 같은(공백·대소문자 무시, 예: "입마름" = "입 마름") 시스템 증상 또는 내 증상이 있으면 새로 만들지 않고 그 증상을 **200** 으로 돌려준다. 새로 만들면 **201**.
+- 이름이 같은(공백·대소문자 무시, 예: "입마름" = "입 마름") 시스템 증상 또는 내 증상이 있으면 새로 만들지 않고 그 증상을 **200** 으로 돌려준다 (`created: false`). 새로 만들면 **201**.
+  내 증상은 서버 DB 의 이름 비교 규칙(대소문자·**악센트** 무시, 서로 다른 이모지는 다름)으로도 같은지 본다 — "Cafe" 가 있으면 "Café" 도 그 증상(200). 예전에는 이 경우 409 였다.
+- 같은 이름을 거의 동시에 두 번 보내도(연타·두 기기) 409 없이 둘 다 같은 증상을 받는다 (하나만 `created: true`).
 
 ```json
 {
@@ -1269,7 +1354,7 @@ formData.append('image', imageFile); // 선택
 ]
 ```
 
-- 포함: 오늘 포함 최근 14일(13일 전 00:00 이후) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
+- 포함: 오늘(04:00 기준) 포함 최근 14일(13일 전 날 **04:00** 이후 — 앱의 하루 경계, 예전에는 달력 자정) 안에 기록한 증상 + 그 기간에 직접 추가한 내 증상.
 - `lastUsedAt` = 마지막 기록 시각 (직접 추가한 증상은 추가 시각과 기록 시각 중 늦은 쪽).
 - 숨긴 증상은 숨긴 시각 이후 다시 기록하기 전까지 빠진다.
 - 예전 클라이언트가 보내던 `?userId=` 는 받지 않는다 (보내도 무시, 늘 토큰 회원 기준 — 2026-11-30 까지는 남의 ID 면 403 이었다).
@@ -1320,15 +1405,16 @@ formData.append('image', imageFile); // 선택
 
 **수면 기록 API (`/sleep-record`)**
 
-> 기록 날짜(`recordDate`) = **기상 시각이 속한 날**, 회원·날짜당 1건. 모두 토큰 회원 기준.
+> 기록 날짜(`recordDate`) = **기상 시각이 속한 논리적 날짜**(04:00 기준 — 04:00 전 기상은 전날, D39), 회원·날짜당 1건. 모두 토큰 회원 기준.
+> 기록 날짜가 오늘(04:00 기준)보다 뒤인 기상 시각은 `400 INVALID_INPUT` + `violations.wakeAt` (생성·수정, 예전에는 저장됐다).
 
 | **기능** | **EndPoint** | **Method** | **비고** |
 | --- | --- | --- | --- |
 | 생성 | `/sleep-record` | `POST` | 201. 같은 날짜가 있으면 409 → 앱이 확인 후 PUT |
 | 날짜별 조회 | `/sleep-record/date/{record-date}` | `GET` | `yyyy-MM-dd`, 없으면 404 |
 | 기간 조회 | `/sleep-record?from={yyyy-MM-dd}&to={yyyy-MM-dd}` | `GET` | 양 끝 포함, 최대 366일, 날짜 오름차순 배열 |
-| 수정 | `/sleep-record/{sleep-record-id}` | `PUT` | 전체 교체. 남의 기록 403 |
-| 삭제 | `/sleep-record/{sleep-record-id}` | `DELETE` | 204. 남의 기록 403 |
+| 수정 | `/sleep-record/{sleep-record-id}` | `PUT` | 전체 교체. 남의 기록은 404 |
+| 삭제 | `/sleep-record/{sleep-record-id}` | `DELETE` | 204. 남의 기록은 404 |
 
 **생성/수정 요청**
 
@@ -1382,10 +1468,12 @@ formData.append('image', imageFile); // 선택
 | 날짜별 조회 | `/mood-diary/date/{diary-date}` | `GET` | yyyy-MM-dd, 없으면 404 `MOOD_DIARY_NOT_FOUND` |
 | 수정 | `/mood-diary/{id}` | `PUT` | 날짜 변경 불가 |
 | 삭제 | `/mood-diary/{id}` | `DELETE` | 소유자만 삭제 |
-| 통계 조회 | `/mood-diary/stats?startDate&endDate` | `GET` | 기분 분포, 연속 작성일. 최대 366일, 역순·초과는 400 `INVALID_QUERY_RANGE` |
+| 통계 조회 | `/mood-diary/stats?startDate&endDate` | `GET` | 기분 분포, 연속 작성일(`consecutiveDays`, 아래). 최대 366일, 역순·초과는 400 `INVALID_QUERY_RANGE` |
 | 캘린더 조회 | `/mood-diary/calendar?year&month` | `GET` | 월별 작성 현황. `month` 1~12·`year` 1900~2999 밖은 400 `INVALID_QUERY_RANGE` |
 
 - 생성 본문에 `memberId` 필드는 없다 (회원은 토큰으로 정함, 옛 앱처럼 보내도 모르는 필드라 무시).
+- `diaryDate` 는 오늘(04:00 기준 논리적 날짜)까지. 미래 날짜는 `400 INVALID_INPUT` + `violations.diaryDate` "오늘 이후 날짜에는 일기를 쓸 수 없어요." (예전에는 저장됐다)
+- 통계의 `consecutiveDays` = 홈 `streakDays` 와 같은 규칙으로 일기만 센 연속 작성일: 오늘(오늘 일기가 아직 없으면 어제)부터 거꾸로 일기를 쓴 날이 끊기지 않은 일수, 조회 기간 앞으로 이어지면 그 앞도 센다. 지난 기간(`endDate` < 오늘)은 `endDate`(그날 없으면 그 전날)부터. (예전에는 `endDate` 부터라 이번 달처럼 미래가 포함된 기간이면 늘 0)
 - 날짜별 조회의 경로 변수는 날짜 모양만 받는다 — 회원 ID 를 넣던 옛 `/mood-diary/date/{member-id}?diaryDate=` 같은 숫자 경로는 404.
 
 - **검색(`GET /mood-diary/search/{member-id}`)은 제거됨 → 404** (2026-11). 일기 본문은 암호화해 저장하므로 서버에서 내용을 검색할 수 없어 항상 빈 결과였고, 앱 설계에도 없다. 검색이 필요해지면 기기에서 받은 일기로 앱이 검색한다.
@@ -1541,7 +1629,7 @@ formData.append('image', imageFile); // 선택
 | `hasAnyRecord` | 기록이 한 번이라도 있는지 (기간과 무관) |
 | `days[].doseRate` | `GET /medication-doses?date=` 의 `summary.rate` 와 **같은 계산** (UPCOMING·DUE 제외). 그날 예정 회차가 없으면 `null`. 미래 날짜는 예정 회차가 있으면 `0.0` 이므로 `isFuture` 로 구분 |
 | `days[].hasSymptom` | 증상 기록 시각이 `[D 04:00, D+1 04:00)` 안 |
-| `days[].hasSleep` | 수면 기록 날짜(= 기상 날짜)가 D |
+| `days[].hasSleep` | 수면 기록 날짜(= 기상 시각의 04:00 기준 날짜)가 D |
 | `days[].hasDiary` | 마음 일기 날짜가 D |
 | `days[].isFuture` | D > `today` |
 
@@ -1750,7 +1838,7 @@ formData.append('image', imageFile); // 선택
 | `recordDays` / `previousRecordDays` | 복약 기록(먹음·안 먹음)을 남긴 날 수 (이번 / 이전 기간) |
 | `schedules` | 약별 이행 (센 회차가 있는 약만, 이름순). 복용을 끝낸 약도 끝내기 전 회차가 있으면 포함 |
 
-**수면 (`sleep`)** — 기록 날짜 = 기상 날짜
+**수면 (`sleep`)** — 기록 날짜 = 기상 시각의 04:00 기준 날짜
 
 | **필드** | **설명** |
 | --- | --- |
@@ -1790,7 +1878,7 @@ formData.append('image', imageFile); // 선택
 
 | **영역** | **1문장 (사실)** | **이어지는 문장** |
 | --- | --- | --- |
-| 복약 | 횟수 문장은 없음 — 종합 복약 카드에 "예정된 N번 중 M번 먹었어요" 숫자 줄이 이미 있다 (UX, QA R3R-002). 아래 하나만 (센 회차 0 이면 없음) | ① 그 전 기간과 먹은 비율 차이 ≥ 10%p → "그 전 7일(33.3%)보다 먹은 비율이 늘었어요/줄었어요." (차이 대신 그 전 값을 괄호로) ② 최근 7일 안에 기록 없는 회차 → "아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요." |
+| 복약 | 횟수 문장은 없음 — 종합 복약 카드에 "예정된 N번 중 M번 먹었어요" 숫자 줄이 이미 있다 (UX, QA R3R-002). 아래 하나만 (센 회차 0 이면 없음) | ① 그 전 기간과 먹은 비율 차이(반올림 전 값) ≥ 10%p → "그 전 7일(33.3%)보다 먹은 비율이 늘었어요/줄었어요." (차이 대신 그 전 값을 괄호로. 늘어난 쪽·줄어든 쪽 같은 기준 — 예전에는 반올림 탓에 +9.5 는 문장, −9.5 는 없음) ② 최근 7일 안에 기록 없는 회차 → "아직 기록이 없는 약은 7일 안이라면 홈 달력에서 날짜를 골라 기록할 수 있어요." |
 | 수면 | 매일 기록 → "지난 7일 동안 하루 평균 7시간 10분 잤고, 대체로 오후 11시 46분에 잠들어 오전 6시 56분에 일어났어요." · 일부만 → "지난 7일 중 기록한 5일 동안 하루 평균 …" | 그 전 기간도 3일 이상 기록 → 평균 차이 ≥ 15분이면 "그 전 7일(7시간)보다 평균 1시간 짧게/길게 잤어요.", 15분 미만이면 "그 전 7일(6시간 50분)과 비슷하게 잤어요." |
 | 증상 | 매일 기록 → "지난 7일 동안 하루 평균 증상 점수는 6점이에요." · 일부만 → "지난 7일 중 증상을 기록한 4일의 평균 점수는 2.8점이에요." | "가장 자주 기록한 증상은 두통이에요. 3번 기록했어요." (순위 = 횟수, 같으면 점수 합) + `rising` 있음 → "11월 27일부터 증상 점수가 계속 높아졌어요." (3일 이상 오르면 " 증상이 이어지면 의사나 약사와 상담해 보세요." 덧붙임) |
 | 기분 | 1개 → "지난 7일 동안 가장 많이 기록한 기분은 무기력이에요. 4일 기록했어요." · 2개 동률(2일↑) → "지난 7일 동안 평온과 무기력이 2일씩 가장 많았어요." · 3개 동률(2일↑) → "… 평온·무기력·분노가 2일씩 가장 많았어요." · 4개↑ 동률 또는 1위가 1일 → "지난 7일 동안 여러 기분이 고르게 기록됐어요." | 그 전 기간도 3일 이상 && 그 전 최다 기분(1개)이 이번 최다에 없음 → "그 전 7일에는 슬픔이 가장 많았어요." |
@@ -1868,7 +1956,7 @@ formData.append('image', imageFile); // 선택
 | `today` | 미션 기준 날짜 (새벽 04:00 전이면 전날) |
 | `earnedToday` / `dailyCap` | 오늘 받은 코인 / 하루 최대 코인 |
 | `hasUnseenReward` | 마지막 `POST /hama/seen` 이후 지급된 미션 보상이 있으면 `true` (홈 하마씨 아이콘 점 배지) |
-| `unseenRewards` | 그 보상들 (오래된 순, 최대 20개, 코인 내역 한 줄과 같은 모양) — 보상 '+n' 연출용. 연출한 뒤 마지막 `id` 를 `POST /hama/seen` 의 `upToLedgerId` 로 보내면, 앱을 다시 켜도 본 보상이 다시 나오지 않고 그 사이 새 보상은 남는다 |
+| `unseenRewards` | 그 보상들 (오래된 순, 최대 20개, 코인 내역 한 줄과 같은 모양) — 보상 '+n' 연출용. 하마씨 화면을 **한 번도 본 적 없으면**(`POST /hama/seen` 기록 없음) 오늘(04:00 기준) 지급된 보상만 (예전에는 가장 오래된 20개라 몇 달 전 보상이 한꺼번에 연출됐다). 연출한 뒤 마지막 `id` 를 `POST /hama/seen` 의 `upToLedgerId` 로 보내면, 앱을 다시 켜도 본 보상이 다시 나오지 않고 그 사이 새 보상은 남는다 |
 | `avatar` | 슬롯 → 착용 아이템. 4개 슬롯(`CLOTHES`·`ACCESSORY`·`FACE`·`BACKGROUND`) 항상 포함, 처음엔 슬롯별 기본 아이템. 그림은 `code`/`assetKey` 로 앱 번들에서 찾습니다 |
 | `missions[].status` | `TODO` 미완료 / `DONE` 오늘 달성 |
 | `missions[].target` | 미완료 미션을 눌렀을 때 이동할 화면 키 (`null` = 이동 없음) |
@@ -1952,7 +2040,7 @@ formData.append('image', imageFile); // 선택
 
 **구매 요청** (`POST /hama/purchase`)
 
-헤더: `Idempotency-Key: 8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b` (구매 시도마다 새 UUID, 재시도에는 같은 값. 1~100자 영문·숫자·`-`·`_`·`.`·`:`)
+헤더: `Idempotency-Key: 8f14e45f-ceea-467f-a0e6-1c2d3e4f5a6b` (구매 시도마다 새 UUID, 재시도에는 같은 값. 1~100자 영문·숫자·`-`·`_`·`.`·`:`, **대소문자 구분** — `Key-A` 와 `key-a` 는 다른 키. 예전 MySQL 은 같은 키로 봤다, V36)
 
 ```json
 {
@@ -2014,10 +2102,28 @@ formData.append('image', imageFile); // 선택
 
 | 요청 | `Content-Disposition` |
 | --- | --- |
-| `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul) |
-| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 최근 3개월) |
+| `GET /export/my-data/download` | `attachment; filename="hamalog-all-records_2026-11-29.json"` (오늘 날짜, Asia/Seoul 04:00 기준 — 새벽 1시면 전날) |
+| `GET /export/medication-records?startDate=2026-09-01&endDate=2026-11-29` | `attachment; filename="hamalog-medication-records_2026-09-01_2026-11-29.csv"` (기간 생략 시 끝 = 오늘(04:00 기준), 시작 = 그 3개월 전. 기간은 양 끝 포함 **최대 366일** — 넘거나 시작 > 끝이면 `400 INVALID_QUERY_RANGE`, 예전에는 무제한) |
 
 - 파일은 인증 헤더를 붙여 받아 기기에 저장한 뒤 공유 시트로 연다 (브라우저 URL 로 열지 않음).
+
+<a id="export-streaming"></a>
+**스트리밍 응답 · 동시 실행 제한** (2026-12-01)
+
+세 경로 모두 본문을 만들면서 바로 보낸다 (서버가 전체를 메모리에 올리지 않음 — 큰 기록도 서버 메모리가 거의 늘지 않는다).
+**본문 내용·필드 순서·헤더(`Content-Type`·`Content-Disposition`)·CSV BOM 은 예전과 바이트까지 같다.** 달라진 점:
+
+| 항목 | 내용 | 앱 |
+| --- | --- | --- |
+| `Content-Length` | **없다** (`Transfer-Encoding: chunked`). 상태·헤더가 먼저 오고 본문이 이어서 온다. 진행률을 길이로 계산하지 않는다 | 본문을 끝까지 읽어(`text()`) 쓰면 그대로 |
+| 같은 회원 동시 내보내기 | 회원당 **1개**. 진행 중에 또 요청하면 `429 EXPORT_IN_PROGRESS` + `Retry-After: 5` (JSON·CSV 공통) | 실패 다이얼로그 [다시 시도] — 자동 재시도 루프 금지 |
+| 서버 전체 동시 내보내기 | 서버 전체 **3개**까지 (설정 `hamalog.export.max-concurrent`). 넘으면 `503 SERVICE_UNAVAILABLE` + `Retry-After: 10` | 위와 같음 (로그아웃하지 않는다) |
+| 본문 도중 서버 실패 | 상태 `200` 이 이미 나갔으므로 **연결을 끊는다** (chunked 마지막 조각 없음 → 클라이언트는 본문 읽기 실패). 받다 만 파일이 완성본처럼 오지 않는다 | `res.text()` 가 실패하면 **네트워크 오류로 처리** (빈 문자열·성공으로 바꾸지 않는다, 파일을 저장하지 않음) |
+| 헤더를 보내기 전 서버 실패 | 회원·동의·스케줄·그룹(작은 앞부분)은 헤더를 보내기 전에 읽으므로, 여기서 나는 DB 장애 등은 표준 에러 JSON (`500 INTERNAL_ERROR` 등, 파일 헤더 없음) | 기존 에러 처리 |
+| 시간 제한 | 요청 하나 2분 (보통 몇 초). 넘으면 보내기 전이면 `503`, 보내는 중이면 연결을 끊는다 | 앱 시간 제한 60초면 충분 |
+
+- 클라이언트가 받다가 끊어도(앱 종료·화면 이동) 서버는 바로 그 내보내기를 멈추고 자리를 돌려준다 → 곧바로 다시 요청할 수 있다.
+- `400 INVALID_QUERY_RANGE`·`404 MEMBER_NOT_FOUND`·`429`·`503` 은 헤더를 보내기 전에 정해지므로 항상 표준 에러 JSON 이다.
 
 **내보내기 응답** (`GET /export/my-data`, `GET /export/my-data/download` 파일 내용 - 형식 `2.0`, 2026-11 변경)
 
@@ -2072,6 +2178,7 @@ formData.append('image', imageFile); // 선택
 - `상태`: `복용`·`늦게 복용`(예정 + 2시간 뒤)·`안 먹음`·`놓침`·`기록 전`(오늘 예정 시각 ~ 2시간). 아직 오지 않은 회차와 기록하지 않은 등록 전 회차는 넣지 않습니다.
 - 예전에는 실제 복용 시각의 날짜로 걸러 새벽 회차가 다른 날로 가고, `안 먹음` 기록이 빠지고, 순서가 없었습니다. 머리글도 `날짜,약 이름,복용 여부,복용 시간` 에서 바뀌었습니다.
 - 시작일이 종료일보다 늦으면 `400 INVALID_QUERY_RANGE`.
+- 본문 첫 3바이트는 UTF-8 BOM(`EF BB BF`). 스트리밍이라 `Content-Length` 가 없다 ([위](#export-streaming)).
 
 ---
 
@@ -2142,6 +2249,89 @@ formData.append('image', imageFile); // 선택
 
 ---
 
+<a id="dev-clock"></a>
+**⚠️ 로컬 개발 전용 — 서버 시각 옮기기 (`/dev/clock`)**
+
+> **앱 API 가 아닙니다.** `local` 프로필(`scripts/dev-up.sh`, `local,local-mysql` 포함)로 띄운 서버에만 있고,
+> 운영·dev·테스트 서버에는 없습니다 (로그인해도 `404 RESOURCE_NOT_FOUND`). OpenAPI(Swagger·`docs/openapi.json`)에도 나오지 않습니다.
+> 앱 코드에서 부르지 마세요 — QA 가 날짜 경계를 확인할 때 curl 로만 씁니다.
+
+04:00 논리적 하루 경계, 자정, 화면을 열어 둔 채 날짜 넘김, 7일 소급 기록 한도, 등록 전 회차, 연속 기록, 미션 하루 한도,
+리포트 기간, 탈퇴 예정일 같은 **업무 시각**을 실제 시각을 기다리지 않고 확인할 수 있게 서버의 앱 시계를 옮깁니다.
+
+| **기능** | **EndPoint** | **Method** | **비고** |
+| --- | --- | --- | --- |
+| 지금 앱 시각 | `/dev/clock` | `GET` | |
+| 앱 시계 옮기기 | `/dev/clock` | `PUT` | `offsetSeconds` 또는 `at` 중 하나. 옮긴 뒤에도 흐름 (`fixed: true` 면 멈춤) |
+| 실제 시각으로 | `/dev/clock` | `DELETE` | 200 + 현재 상태 |
+
+- **로그인한 회원이면 누구나** 쓸 수 있습니다 (`Authorization: Bearer`, 없으면 401 — 같은 망의 다른 기기가 마음대로 못 바꾸게).
+- 서버 **전체**의 시계가 바뀝니다 (같은 로컬 서버를 쓰는 모든 기기·계정). 바꿀 때마다 서버 로그에 `WARN [DEV_CLOCK]` 이 남습니다.
+- 메모리에만 있어 **서버를 다시 띄우면 실제 시각**으로 돌아갑니다. 끝나면 `DELETE` 로 되돌려 두세요.
+- **옮겨지는 것 (업무 시각)**: 오늘·논리적 날짜(04:00 기준), 회차 상태(UPCOMING/DUE/MISSED), 기록·등록·동의·탈퇴 접수 시각,
+  탈퇴 예정일 비교, 미션·코인, 리포트·통계 기간, 내보내기 생성 시각, 저장 때 찍는 `createdAt`·`updatedAt`, 생년월일 `@Past` 검증.
+- **옮겨지지 않는 것 (인프라, 실제 시각)**: JWT 발급·만료, refresh token·세션 만료, CSRF·복구 토큰 만료, 로그인 잠금·요청 제한,
+  토큰 차단 목록, 로그인 기록(보관 기간), 요청 로그·에러 응답의 `timestamp`. → 시계를 하루 옮겨도 로그인이 풀리지 않습니다.
+- 매일 도는 작업(03:00 탈퇴 회원 삭제 등)은 **실제 시각에** 돌고, 돌 때 '예정일이 지났는지'만 앱 시각으로 봅니다.
+- 앱이 이미 받은 응답·들고 있는 날짜는 바뀌지 않습니다. 옮긴 뒤 앱에서 다시 조회하세요.
+
+**`PUT /dev/clock` 요청**
+
+| **필드** | **타입** | **설명** |
+| --- | --- | --- |
+| `offsetSeconds` | number | 실제 시각에서 옮길 초 (음수 = 과거, 최대 ±10년). 예: `86400` = 하루 뒤 |
+| `at` | string | 옮길 벽시계 시각 (서비스 시간대 Asia/Seoul, `yyyy-MM-ddTHH:mm:ss`, 2000~2100년) |
+| `fixed` | boolean | 선택. `true` 면 그 시각에서 **멈춤** (기본 `false`: 옮긴 시각부터 계속 흐름) |
+
+`offsetSeconds` 와 `at` 을 둘 다 보내거나 둘 다 빼면 `400 INVALID_INPUT`.
+
+**응답 (`GET`·`PUT`·`DELETE` 공통)**
+
+```json
+{
+  "now": "2026-12-01T03:59:30",
+  "logicalDate": "2026-11-30",
+  "offsetSeconds": 86400,
+  "fixed": false
+}
+```
+
+| **필드** | **설명** |
+| --- | --- |
+| `now` | 앱(업무) 기준 현재 시각 (초 단위) |
+| `logicalDate` | `now` 의 논리적 날짜 (04:00 전이면 전날) |
+| `offsetSeconds` | 실제 시각과의 차이 (초, `0` = 실제 시각). 멈춘 시계는 시간이 지날수록 줄어듦 |
+| `fixed` | 멈춘 시계인지 |
+
+**curl 예시 (QA)**
+
+```bash
+# 로그인 (scripts/seed-local.py 의 데모 계정)
+TOKEN=$(curl -s -X POST http://localhost:8080/auth/login -H 'Content-Type: application/json' \
+  -d '{"loginId":"demo@hamalog.local","password":"<scripts/seed-local.py 의 DEMO_PASSWORD>"}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+
+# 지금 앱 시각
+curl -s http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"
+
+# 04:00 경계: 03:59:30 으로 옮김 → 30초 뒤 논리적 날짜가 바뀜 (홈을 열어 둔 채 확인)
+curl -s -X PUT http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"at":"2026-12-01T03:59:30"}'
+
+# 자정 직전에서 멈춤
+curl -s -X PUT http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"at":"2026-11-30T23:59:59","fixed":true}'
+
+# 8일 뒤 (7일 소급 한도 밖이 된 회차 확인)
+curl -s -X PUT http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"offsetSeconds":691200}'
+
+# 실제 시각으로 되돌리기
+curl -s -X DELETE http://localhost:8080/dev/clock -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
 **에러 코드 목록**
 
 **인증 관련**
@@ -2154,13 +2344,16 @@ formData.append('image', imageFile); // 선택
 | `TOKEN_EXPIRED` | 토큰이 만료되었습니다. | 401 |
 | `INVALID_REFRESH_TOKEN` | 유효하지 않은 Refresh Token입니다. (없는 토큰) | 401 |
 | `REFRESH_TOKEN_EXPIRED` | Refresh Token이 만료되었습니다. | 401 |
-| `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션) | 401 |
+| `REFRESH_TOKEN_REVOKED` | 폐기된 Refresh Token입니다. (이미 갱신에 쓴 토큰·동시 갱신에서 진 요청·종료된 세션·10초 유예 안 다른 클라이언트의 재사용) | 401 |
+| `REFRESH_TOKEN_MISSING` | 로그인 정보가 없습니다. 다시 로그인해 주세요. (웹 앱 `POST /auth/refresh` 에 `hamalog_refresh` 쿠키도 본문 토큰도 없음 — 첫 방문·로그아웃 뒤·`credentials: 'include'` 누락) | 401 |
+| `REFRESH_COOKIE_REJECTED` | 허용되지 않은 요청입니다. (`hamalog_refresh` 쿠키로 온 갱신·로그아웃에 `X-Client: hamalog-app/… (Web)` 이 없거나 `Origin` 이 허용 출처가 아님) | 403 |
 | `SESSION_NOT_FOUND` | 로그인 세션을 찾을 수 없습니다. (없는 세션·다른 회원의 세션) | 404 |
 | `ACCOUNT_DELETION_SCHEDULED` | 탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요. (`details.deletionDueAt`, 로그인 응답에만 `details.restoreToken`·`restoreTokenExpiresIn`) | 403 |
 | `RESTORE_TOKEN_INVALID` | 탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요. (만료·재사용·위조된 복구 토큰) | 401 |
 | `LOGIN_TEMPORARILY_LOCKED` | 로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요. (`details.retryAfterMinutes`, `Retry-After`) | 429 |
+| `PASSWORD_CHANGE_TEMPORARILY_LOCKED` | 현재 비밀번호를 너무 많이 틀렸어요. 잠시 후 다시 로그인해 주세요. (`PUT /member/password` 15분 5회, `details.retryAfterMinutes`, `Retry-After`. 잠그는 응답에서 그 세션도 끝남) | 429 |
 | `TOO_MANY_REQUESTS` | 요청이 너무 많아요. 잠시 후 다시 시도해 주세요. (레이트 리밋, `Retry-After`) | 429 |
-| `SERVICE_UNAVAILABLE` | 일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요. (인증 확인 중 DB·Redis 장애, `Retry-After`) | 503 |
+| `SERVICE_UNAVAILABLE` | 일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요. (인증 확인 중 DB·Redis 장애, 동시 내보내기 한도 `/export/**`, `Retry-After`) | 503 |
 | `INVALID_REQUEST_PATH` | 요청 경로가 올바르지 않습니다. (인코딩된 `/`·`.`·`%` 등) | 400 |
 
 **회원 관련**
@@ -2171,8 +2364,10 @@ formData.append('image', imageFile); // 선택
 | `DUPLICATE_MEMBER` | 이미 존재하는 회원입니다. | 409 |
 | `RESERVED_EMAIL_DOMAIN` | 사용할 수 없는 이메일 주소입니다. (소셜 로그인 내부 주소 `…@oauth2.internal` 로 가입·확인) | 400 |
 | `INVALID_CURRENT_PASSWORD` | 현재 비밀번호가 일치하지 않습니다. | 400 |
-| `PASSWORD_CONFIRM_MISMATCH` | 비밀번호와 확인이 일치하지 않습니다. | 400 |
-| `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. | 400 |
+| `PASSWORD_CONFIRM_MISMATCH` | 새 비밀번호와 확인 비밀번호가 일치하지 않습니다. | 400 |
+| `SAME_AS_CURRENT_PASSWORD` | 새 비밀번호는 현재 비밀번호와 달라야 합니다. | 400 |
+| `NO_PROFILE_UPDATE_DATA` | 수정할 프로필 정보가 없습니다. (`PUT /member/profile` 에 바꿀 필드가 하나도 없음) | 400 |
+| `TERMS_REQUIRED_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. (`required` 객체 없이 서버 검증을 거치지 않은 호출만 — 앱 요청의 항목 누락·false 는 `INVALID_INPUT` + `violations`) | 400 |
 | `TERMS_VERSION_MISMATCH` | 약관이 개정되었습니다. 최신 약관을 확인해 주세요. | 400 |
 | `TERMS_NOT_AGREED` | 필수 약관에 동의한 뒤 변경할 수 있습니다. | 409 |
 | `NO_CONSENT_UPDATE_DATA` | 변경할 동의 항목이 없습니다. | 400 |
@@ -2200,12 +2395,16 @@ formData.append('image', imageFile); // 선택
 | `RECORD_NOT_FOUND` | 복약 기록을 찾을 수 없습니다. | 404 |
 | `TIME_NOT_FOUND` | 복약 시간 정보를 찾을 수 없습니다. | 404 |
 | `DUPLICATE_MEDICATION_RECORD` | 해당 날짜의 복용 기록이 이미 있습니다. | 409 |
+| `DUPLICATE_MEDICATION_TIME` | 이미 같은 복용 시각이 있어요. (복용 중인 다른 시각과 같은 시각으로 추가·수정) | 409 |
+| `TOO_MANY_MEDICATION_TIMES` | 약 하나에 복용 시각은 20개까지 둘 수 있어요. | 400 |
+| `TOO_MANY_MEDICATION_SCHEDULES` | 약은 200개까지 등록할 수 있어요. (복용을 끝낸 약 포함) | 400 |
 | `MEDICATION_GROUP_NOT_FOUND` | 복약 그룹을 찾을 수 없습니다. (없는 그룹·다른 회원의 그룹) | 404 |
 | `DUPLICATE_GROUP_NAME` | 이미 존재하는 그룹 이름입니다. | 409 |
 | `INVALID_START_DATE` | 복용 시작일은 오늘 기준 1년 전부터 1년 뒤까지 정할 수 있어요. (스케줄 등록, 수정에서 시작일을 바꿀 때) | 400 |
+| `INVALID_PER_DAY` | 1일 복용 횟수는 1회 이상이어야 합니다. (1~10 밖, 요청 검증을 거치지 않은 호출 방어 — 앱 요청은 보통 `INVALID_INPUT` + `violations.perDay`) | 400 |
 | `INVALID_PRESCRIPTION_DAYS` | 처방일수는 1~365일로 입력해 주세요. (요청 검증을 거치지 않은 호출 방어 — 앱 요청은 보통 `INVALID_INPUT` + `violations.prescriptionDays`) | 400 |
-| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다. (오늘−6일 이전·미래·기간 밖·복용을 끝낸 뒤·시각 적용 전 회차) | 400 |
-| `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`, 날짜 형식 오류 등) | 400 |
+| `INVALID_DOSE_DATE` | 기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다. (오늘−6일 이전·미래·기간 밖·복용을 끝낸 다음 날부터 끝낸 뒤 회차·시각 적용 전 회차. `/medication-doses`·`/medication-record` 공통) | 400 |
+| `INVALID_PARAMETER` | 파라미터가 유효하지 않습니다. (미래 `scheduledDate`·`takenAt`·`realTakeTime`, 날짜 형식 오류 등) | 400 |
 
 **증상 관련**
 
@@ -2229,7 +2428,8 @@ formData.append('image', imageFile); // 선택
 
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
-| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats` 366일, `/mood-diary/calendar` 월·연도 범위) | 400 |
+| `INVALID_QUERY_RANGE` | 조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다. (`/home/calendar` 62일, `/side-effect/record` 366일·필터 조합 오류, `/medication-stats/adherence`·`/mood-diary/stats`·`/export/medication-records` 366일, `/mood-diary/calendar` 월·연도 범위) | 400 |
+| `EXPORT_IN_PROGRESS` | 이미 내보내기 파일을 만들고 있어요. 잠시 후 다시 시도해 주세요. (`/export/**` 회원당 1개, `Retry-After: 5`) | 429 |
 | `INVALID_REPORT_PERIOD` | 리포트 기간은 7일, 30일, 60일 중 하나여야 합니다. | 400 |
 
 **마음 일기 관련**
@@ -2237,7 +2437,8 @@ formData.append('image', imageFile); // 선택
 | **에러 코드** | **메시지** | **HTTP** |
 | --- | --- | --- |
 | `MOOD_DIARY_NOT_FOUND` | 마음 일기를 찾을 수 없습니다. | 404 |
-| `DIARY_ALREADY_EXISTS` | 해당 날짜에 이미 일기가 존재합니다. | 409 |
+| `DIARY_ALREADY_EXISTS` | 해당 날짜에 이미 일기가 작성되어 있습니다. | 409 |
+| `INVALID_DIARY_TYPE` | 유효하지 않은 일기 형식입니다. (`TEMPLATE` 인데 답이 4개가 아님, `FREE_FORM` 인데 `freeContent` 없음 등) | 400 |
 
 **하마씨 꾸미기 · 코인 관련**
 
@@ -2277,6 +2478,8 @@ formData.append('image', imageFile); // 선택
 | `UNSUPPORTED_MEDIA_TYPE` | 지원하지 않는 Content-Type | 415 |
 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 | 405 |
 | `RESOURCE_NOT_FOUND` | 없는 경로 (제거된 API 포함) | 404 |
+| `INVALID_PAGE_NUMBER` | 페이지 번호는 0 이상이어야 합니다. (목록 `?page=-1`) | 400 |
+| `INVALID_PAGE_SIZE` | 페이지 크기는 1-100 사이여야 합니다. (목록 `?size=0`. 100 을 넘는 size 는 오류 없이 100 으로 줄인다) | 400 |
 
 **서버 오류**
 

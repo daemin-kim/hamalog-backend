@@ -9,7 +9,6 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.client.RestTemplate;
 
@@ -19,8 +18,8 @@ class RestTemplateConfigTest {
     @TestConfiguration
     @Import(RestTemplateConfig.class)
     @ImportAutoConfiguration(classes = {
-            org.springframework.boot.autoconfigure.http.client.HttpClientAutoConfiguration.class,
-            org.springframework.boot.autoconfigure.web.client.RestTemplateAutoConfiguration.class
+            org.springframework.boot.http.client.autoconfigure.HttpClientAutoConfiguration.class,
+            org.springframework.boot.restclient.autoconfigure.RestTemplateAutoConfiguration.class
     })
     static class TestConfig { }
 
@@ -30,16 +29,15 @@ class RestTemplateConfigTest {
     @Autowired
     private RestTemplateConfig restTemplateConfig;
 
-    @Autowired(required = false)
-    private ClientHttpRequestFactory clientHttpRequestFactory;
-
     @Test
-    @DisplayName("RestTemplate 빈이 정상적으로 생성되는지 확인")
+    @DisplayName("RestTemplate 빈이 정상적으로 생성되는지 확인 (자체 커넥션 풀·타임아웃, 느린 요청 로그, 오류 핸들러)")
     void restTemplateBean_ShouldBeCreated() {
         assertThat(restTemplate).isNotNull();
-        if (clientHttpRequestFactory != null) {
-            assertThat(restTemplate.getRequestFactory()).isSameAs(clientHttpRequestFactory);
-        }
+        // Spring Boot 4.1 은 ClientHttpRequestFactory 빈을 따로 만들지만, 카카오·Apple 호출은 RestTemplateConfig 의
+        // 커넥션 풀·타임아웃을 쓴다
+        assertThat(restTemplate.getInterceptors())
+                .hasExactlyElementsOfTypes(RestTemplateConfig.TimingLoggingInterceptor.class);
+        assertThat(restTemplate.getErrorHandler()).isInstanceOf(RestTemplateConfig.OAuth2ResponseErrorHandler.class);
     }
 
     @Test

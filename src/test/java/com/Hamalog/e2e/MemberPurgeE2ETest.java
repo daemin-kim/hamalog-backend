@@ -10,9 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.service.auth.MemberDeletionSchedulerService;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 회원 최종 삭제 E2E — 로그인한 적 있고 모든 도메인에 데이터가 있는 회원도 지워진다.
@@ -157,10 +156,10 @@ class MemberPurgeE2ETest extends BaseE2ETest {
             assertThat(count(table, memberId)).as(table).isPositive();
         }
 
-        // 탈퇴 접수 → 유예 기간이 지난 것으로 → 스케줄러
+        // 탈퇴 접수 → 유예 기간이 지난 것으로 → 스케줄러 (예정일 비교는 앱 Clock = TestClockConfig.NOW 기준)
         perform(delete("/auth/account").header("Authorization", bearerToken()), 204);
         jdbcTemplate.update("UPDATE member SET deletion_due_at = ? WHERE member_id = ?",
-                LocalDateTime.now().minusMinutes(1), memberId);
+                TestClockConfig.NOW.minusMinutes(1), memberId);
 
         memberDeletionSchedulerService.purgeScheduledMembers();
 

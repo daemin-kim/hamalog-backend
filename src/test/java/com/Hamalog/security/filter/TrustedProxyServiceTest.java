@@ -114,4 +114,33 @@ class TrustedProxyServiceTest {
             assertThat(new TrustedProxyService("").isTrustedProxy("10.1.2.3")).isFalse();
         }
     }
+
+    @Nested
+    @DisplayName("레이트 리밋 키 (IPv6 /64)")
+    class RateLimitBucket {
+
+        @ParameterizedTest
+        @CsvSource({
+                "2001:db8:aa:bb:1111:2222:3333:4444, 2001:db8:aa:bb::/64",
+                "2001:0db8:00aa:00bb::1, 2001:db8:aa:bb::/64",
+                "0:0:0:0:0:0:0:1, 0:0:0:0::/64",
+                "::ffff:203.0.113.7, 203.0.113.7",
+                "203.0.113.7, 203.0.113.7",
+                "unknown, unknown",
+                "fe80::1%eth0, fe80::1%eth0"
+        })
+        @DisplayName("IPv6 는 앞 64비트로 묶고, IPv4(-mapped)·IP 가 아닌 값은 그대로")
+        void bucket(String ip, String expected) {
+            assertThat(TrustedProxyService.rateLimitBucket(ip)).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("같은 /64 의 다른 주소는 같은 키, 다른 /64 는 다른 키, null 은 그대로")
+        void samePrefixSameKey() {
+            assertThat(TrustedProxyService.rateLimitBucket("2001:db8:1:2::a"))
+                    .isEqualTo(TrustedProxyService.rateLimitBucket("2001:db8:1:2:ffff:ffff:ffff:ffff"))
+                    .isNotEqualTo(TrustedProxyService.rateLimitBucket("2001:db8:1:3::a"));
+            assertThat(TrustedProxyService.rateLimitBucket(null)).isNull();
+        }
+    }
 }

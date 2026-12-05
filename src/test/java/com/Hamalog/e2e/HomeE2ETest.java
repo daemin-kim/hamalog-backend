@@ -5,12 +5,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 홈 캘린더·하루 로그 E2E 테스트 (G19 · G20 · G21)
@@ -50,8 +50,8 @@ class HomeE2ETest extends RecordE2ESupport {
             JsonNode calendar = getJson("/home/calendar?from={from}&to={to}", TODAY.minusDays(6), TODAY.plusDays(1));
 
             // then
-            assertThat(calendar.get("from").asText()).isEqualTo(TODAY.minusDays(6).toString());
-            assertThat(calendar.get("today").asText()).isEqualTo(TODAY.toString());
+            assertThat(calendar.get("from").asString()).isEqualTo(TODAY.minusDays(6).toString());
+            assertThat(calendar.get("today").asString()).isEqualTo(TODAY.toString());
             assertThat(calendar.get("streakDays").asInt()).isEqualTo(3); // 오늘·어제(복약), 그저께(수면·증상)
             assertThat(calendar.get("hasAnyRecord").asBoolean()).isTrue();
 
@@ -67,11 +67,11 @@ class HomeE2ETest extends RecordE2ESupport {
 
             // 각 날짜의 doseRate = GET /medication-doses?date= 의 summary.rate (예정 없으면 null)
             for (JsonNode day : days) {
-                JsonNode daily = getJson("/medication-doses?date={date}", day.get("date").asText());
+                JsonNode daily = getJson("/medication-doses?date={date}", day.get("date").asString());
                 if (daily.get("summary").get("scheduled").asInt() == 0) {
-                    assertThat(day.get("doseRate").isNull()).as(day.get("date").asText()).isTrue();
+                    assertThat(day.get("doseRate").isNull()).as(day.get("date").asString()).isTrue();
                 } else {
-                    assertThat(day.get("doseRate").asDouble()).as(day.get("date").asText())
+                    assertThat(day.get("doseRate").asDouble()).as(day.get("date").asString())
                             .isEqualTo(daily.get("summary").get("rate").asDouble());
                 }
             }

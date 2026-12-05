@@ -19,7 +19,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.Banner;
+import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.support.SpringFactoriesLoader;
 import org.springframework.mock.env.MockEnvironment;
 
 @DisplayName("서비스 시간대 (hamalog.time-zone 하나로 JVM 기본 시간대·Clock·DB 확인)")
@@ -62,6 +69,51 @@ class ServiceTimeZoneTest {
 
             assertThat(TimeZone.getDefault().getID()).isEqualTo("Asia/Seoul");
             assertThat(new ClockConfig().clock(environment).getZone()).isEqualTo(ZoneId.of("Asia/Seoul"));
+        }
+    }
+
+    /**
+     * META-INF/spring.factories 로 등록한다. 키(인터페이스 이름)가 틀리면 아무 오류 없이 적용되지 않는다
+     * (Spring Boot 4 에서 EnvironmentPostProcessor 패키지가 바뀜). CI 는 UTC 라 그때 시각 테스트가 어긋난다.
+     */
+    @Nested
+    @DisplayName("등록 (META-INF/spring.factories)")
+    class Registration {
+
+        private static final String LOGGING_SYSTEM = "org.springframework.boot.logging.LoggingSystem";
+
+        @Test
+        @DisplayName("Spring Boot 가 읽는 EnvironmentPostProcessor 키에 ServiceTimeZone 이 있다")
+        void registeredUnderBootKey() {
+            var loaded = SpringFactoriesLoader.forDefaultResourceLocation(getClass().getClassLoader())
+                    .load(EnvironmentPostProcessor.class, SpringFactoriesLoader.FailureHandler.handleMessage((m, e) -> { }));
+
+            assertThat(loaded).hasAtLeastOneElementOfType(ServiceTimeZone.class);
+        }
+
+        @Test
+        @DisplayName("앱을 띄우면 hamalog.time-zone 이 JVM 기본 시간대가 된다")
+        void appliedOnStartup() {
+            String previousLoggingSystem = System.getProperty(LOGGING_SYSTEM);
+            // 이 테스트 때문에 로그 설정을 다시 하지 않는다 (뒤의 테스트 로그 캡처에 영향 없게)
+            System.setProperty(LOGGING_SYSTEM, "none");
+            try (ConfigurableApplicationContext ignored = new SpringApplicationBuilder(EmptyApp.class)
+                    .web(WebApplicationType.NONE)
+                    .bannerMode(Banner.Mode.OFF)
+                    .logStartupInfo(false)
+                    .run("--" + ServiceTimeZone.PROPERTY + "=Pacific/Kiritimati")) {
+                assertThat(TimeZone.getDefault().getID()).isEqualTo("Pacific/Kiritimati");
+            } finally {
+                if (previousLoggingSystem == null) {
+                    System.clearProperty(LOGGING_SYSTEM);
+                } else {
+                    System.setProperty(LOGGING_SYSTEM, previousLoggingSystem);
+                }
+            }
+        }
+
+        @Configuration(proxyBeanMethods = false)
+        static class EmptyApp {
         }
     }
 

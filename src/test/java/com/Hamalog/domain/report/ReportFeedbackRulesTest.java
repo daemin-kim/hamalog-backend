@@ -91,16 +91,26 @@ class ReportFeedbackRulesTest {
         }
 
         @Test
-        @DisplayName("경계: 반올림한 차이가 10 이면 변화 문장, 9 면 없음")
+        @DisplayName("경계: 반올림하지 않은 차이가 10%p 이상이면 변화 문장 (정확히 10 은 변화, 9.9 는 없음)")
         void thresholdBoundary() {
-            // 60.0 - 50.1 = 9.9 → 10
             DoseTally sixtyPercent = tally(6, 0, 4);
-            DoseTally fiftyPointOne = tally(501, 0, 499);
-            assertThat(templates(ReportFeedbackRules.medication(7, sixtyPercent, fiftyPointOne, 0)))
-                    .contains(Template.MEDICATION_RATE_UP);
-            // 60.0 - 50.6 = 9.4 → 9
-            DoseTally fiftyPointSix = tally(506, 0, 494);
-            assertThat(ReportFeedbackRules.medication(7, sixtyPercent, fiftyPointSix, 0)).isEmpty();
+            assertThat(templates(ReportFeedbackRules.medication(7, sixtyPercent, tally(5, 0, 5), 0)))
+                    .as("60.0 - 50.0 = 10").contains(Template.MEDICATION_RATE_UP);
+            assertThat(ReportFeedbackRules.medication(7, sixtyPercent, tally(501, 0, 499), 0))
+                    .as("60.0 - 50.1 = 9.9 (예전에는 반올림해 10)").isEmpty();
+        }
+
+        @Test
+        @DisplayName("같은 크기의 증가·감소는 같게 판정한다 (예전 Math.round 는 +9.5 → 10 이라 변화, -9.5 → -9 라 없음)")
+        void symmetricAroundThreshold() {
+            DoseTally fiftyNinePointFive = tally(595, 0, 405);
+            DoseTally fifty = tally(5, 0, 5);
+            assertThat(ReportFeedbackRules.medication(7, fiftyNinePointFive, fifty, 0)).as("+9.5").isEmpty();
+            assertThat(ReportFeedbackRules.medication(7, fifty, fiftyNinePointFive, 0)).as("-9.5").isEmpty();
+            assertThat(templates(ReportFeedbackRules.medication(7, tally(6, 0, 4), fifty, 0)))
+                    .containsExactly(Template.MEDICATION_RATE_UP);
+            assertThat(templates(ReportFeedbackRules.medication(7, fifty, tally(6, 0, 4), 0)))
+                    .containsExactly(Template.MEDICATION_RATE_DOWN);
         }
 
         @Test

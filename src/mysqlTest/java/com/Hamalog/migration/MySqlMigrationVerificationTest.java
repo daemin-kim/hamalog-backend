@@ -3,17 +3,22 @@ package com.Hamalog.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.Hamalog.HamalogApplication;
+import com.Hamalog.common.time.ShiftableClock;
+import com.Hamalog.controller.dev.DevClockController;
 import com.Hamalog.domain.hama.AvatarSlot;
 import com.Hamalog.domain.hama.MissionCode;
+import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
+import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.security.encryption.EncryptionKeyMismatchException;
 import com.Hamalog.service.auth.MemberDataPurgeService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -27,6 +32,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,11 +51,13 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 실제 MySQL 8 에서 Flyway 마이그레이션(V1..최신)과 JPA 엔티티 매핑을 검증한다.
@@ -71,6 +79,14 @@ class MySqlMigrationVerificationTest {
     private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__.+\\.sql");
     private static final Pattern DEPLOY_JDBC_URL = Pattern.compile("SPRING_DATASOURCE_URL: jdbc:mysql://[^?\\s]+\\?(\\S+)");
     private static final String RAW_DATETIME = "%Y-%m-%d %H:%i:%s";
+    /** startApp 의 HAMALOG_ENCRYPTION_KEY 지문 - 셸에서 printf %s "$KEY" | sha256sum | cut -c1-16 (backup.sh 와 같은 계산) */
+    private static final String VERIFY_KEY_FINGERPRINT = "c063c1934920a04f";
+    /** Base64("verify-other-encryption-key-32by") - 검증 전용 다른 키 */
+    private static final String OTHER_ENCRYPTION_KEY = "dmVyaWZ5LW90aGVyLWVuY3J5cHRpb24ta2V5LTMyYnk=";
+    private static final String OTHER_KEY_FINGERPRINT = "1828352d15b4adf1";
+    /** 1x1 PNG (약 사진 업로드용) */
+    private static final byte[] PNG_1X1 = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
 
     private static String host;
     private static String port;
@@ -115,6 +131,9 @@ class MySqlMigrationVerificationTest {
             assertThat(ctx.getEnvironment().getActiveProfiles()).containsExactly("prod");
             assertThat(ctx.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
             assertThat(ctx.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("true");
+            // 로컬 개발 시계(/dev/clock)는 local 프로필 전용 - 운영 Clock 은 시스템 시계
+            assertThat(ctx.getBeanNamesForType(ShiftableClock.class)).as("운영에 옮길 수 있는 시계가 있다").isEmpty();
+            assertThat(ctx.getBeanNamesForType(DevClockController.class)).as("운영에 /dev/clock 이 있다").isEmpty();
 
             JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
             List<Map<String, Object>> history = jdbc.queryForList(
@@ -325,6 +344,136 @@ class MySqlMigrationVerificationTest {
                 .isEqualTo(6);
     }
 
+    @Test
+    @Order(7)
+    @DisplayName("V36: 스케줄을 만든 날 추가한 시각만 effective_from NULL (그날 시각 수정이 섞이면 그대로), 멱등 키는 대소문자 구분")
+    void initialTimesFromStartAndCaseSensitiveKeys() throws Exception {
+        String db = database + "_v36";
+        recreateDatabase(db);
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .target("35").load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        jdbc.update("INSERT INTO member (login_id, password, nickname) VALUES ('v36@hamalog.test', 'x', '시각')");
+        long memberId = count(jdbc, "SELECT member_id FROM member WHERE login_id = 'v36@hamalog.test'");
+        String schedule = "INSERT INTO medication_schedule (member_id, name, start_of_ad, prescription_days, per_day, "
+                + "alarm_type, created_at) VALUES (?, ?, ?, 30, 2, 'SOUND', ?)";
+        String time = "INSERT INTO medication_time (medication_schedule_id, take_time, effective_from, created_at, deleted_at) "
+                + "VALUES (?, ?, ?, ?, ?)";
+        // A: 11-20 10:00 등록, 시작일 11-20
+        jdbc.update(schedule, memberId, "A", "2026-11-20", "2026-11-20 10:00:00");
+        long a = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, a, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", null);   // 만든 날 → NULL
+        jdbc.update(time, a, "20:00:00", "2026-11-21", "2026-11-21 09:00:00", null);   // 다음 날 추가 → 그대로
+        jdbc.update(time, a, "22:00:00", "2026-11-20", "2026-11-21 02:00:00", null);   // 04:00 전 = 만든 날 → NULL
+        // B: 그 뒤 시작일을 바꾼 스케줄 (적용일 ≠ 지금 시작일) → 그대로
+        jdbc.update(schedule, memberId, "B", "2026-11-25", "2026-11-20 10:00:00");
+        long b = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, b, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", null);
+        // C: 만든 날 시각 수정 (옛 시각 그날 04:00 에 끝, 새 시각 그날부터) → 옛 시각만 NULL, 새 시각은 그대로
+        jdbc.update(schedule, memberId, "C", "2026-11-20", "2026-11-20 10:00:00");
+        long c = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, c, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", "2026-11-20 04:00:00");
+        jdbc.update(time, c, "09:00:00", "2026-11-20", "2026-11-20 10:10:00", null);
+        // D: 등록 시각을 모르는 예전 스케줄 → 그대로
+        jdbc.update(schedule, memberId, "D", "2026-11-20", null);
+        long d = count(jdbc, "SELECT MAX(medication_schedule_id) FROM medication_schedule");
+        jdbc.update(time, d, "08:00:00", "2026-11-20", "2026-11-20 10:05:00", null);
+
+        Flyway.configure().dataSource(jdbcUrl(db), "root", rootPassword).locations("classpath:db/migration")
+                .load().migrate();
+
+        String effective = "SELECT IFNULL(DATE_FORMAT(effective_from, '%Y-%m-%d'), 'NULL') FROM medication_time "
+                + "WHERE medication_schedule_id = ? ORDER BY medication_time_id";
+        assertThat(jdbc.queryForList(effective, String.class, a)).containsExactly("NULL", "2026-11-21", "NULL");
+        assertThat(jdbc.queryForList(effective, String.class, b)).containsExactly("2026-11-20");
+        assertThat(jdbc.queryForList(effective, String.class, c)).containsExactly("NULL", "2026-11-20");
+        assertThat(jdbc.queryForList(effective, String.class, d)).containsExactly("2026-11-20");
+
+        // 멱등 키: 대소문자만 다른 키는 다른 키 (예전 utf8mb4_unicode_ci 는 유니크 위반)
+        String purchase = "INSERT INTO purchase (member_id, idempotency_key, item_ids, total_price, balance_after, created_at) "
+                + "VALUES (?, ?, '1', 10, 0, NOW(6))";
+        jdbc.update(purchase, memberId, "Key-A");
+        jdbc.update(purchase, memberId, "key-a");
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM purchase WHERE idempotency_key = 'Key-A'")).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(purchase, memberId, "Key-A"))
+                .as("같은 키는 여전히 유니크").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        for (String table : List.of("purchase", "coin_ledger")) {
+            assertThat(jdbc.queryForObject("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                    + "AND TABLE_NAME = ? AND COLUMN_NAME = 'idempotency_key'", String.class, db, table))
+                    .as(table).isEqualTo("utf8mb4_bin");
+        }
+        assertThat(jdbc.queryForObject("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'coin_ledger' AND COLUMN_NAME = 'idempotency_key'", String.class, db))
+                .as("컬럼 설명 유지").contains("MISSION:");
+    }
+
+    @Test
+    @Order(8)
+    @DisplayName("V37 암호화 키 지문: 첫 기동이 기록(백업 덤프 머리줄과 같은 계산), 다른 키면 기동 실패, 지문 없는 예전 DB 는 회원·마음일기 암호문으로 막음, accept-key-change 로만 바꿈")
+    void encryptionKeyFingerprintStopsStartupWithAnotherKey() throws Exception {
+        String db = database + "_key";
+        recreateDatabase(db);
+        String fingerprintSql = "SELECT setting_value FROM app_setting WHERE setting_key = 'encryption.key-fingerprint'";
+        try (ConfigurableApplicationContext ctx = startApp("prod", jdbcUrl(db), "root", rootPassword, Map.of())) {
+            JdbcTemplate jdbc = new JdbcTemplate(ctx.getBean(DataSource.class));
+            assertThat(jdbc.queryForObject(fingerprintSql, String.class))
+                    .as("backup.sh 와 같은 지문").isEqualTo(VERIFY_KEY_FINGERPRINT);
+            Member member = ctx.getBean(MemberRepository.class).save(Member.builder()
+                    .loginId("key-" + System.nanoTime() + "@hamalog.test").password("x").name("키").nickName("키")
+                    .phoneNumber("01012345678").createdAt(LocalDateTime.now()).build());
+            // 마음일기 본문은 TEXT - 지문이 없을 때 표본으로 읽는다 (EncryptedValueSampleRepository, MySQL TEXT·H2 CLOB 같은 SQL)
+            ctx.getBean(com.Hamalog.repository.diary.MoodDiaryRepository.class).save(com.Hamalog.domain.diary.MoodDiary.builder()
+                    .member(member).diaryDate(java.time.LocalDate.of(2026, 11, 30))
+                    .moodType(com.Hamalog.domain.diary.MoodType.HAPPY).diaryType(com.Hamalog.domain.diary.DiaryType.FREE_FORM)
+                    .freeContent("키 확인용 일기").build());
+        }
+        JdbcTemplate root = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                jdbcUrl(db), "root", rootPassword));
+        assertThat(root.queryForObject("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
+                + "AND TABLE_NAME = 'app_setting' AND COLUMN_NAME = 'updated_at'", String.class, db)).isEqualTo("datetime(6)");
+
+        Map<String, Object> otherKey = Map.of("HAMALOG_ENCRYPTION_KEY", OTHER_ENCRYPTION_KEY);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
+                .satisfies(e -> {
+                    EncryptionKeyMismatchException mismatch = keyMismatch(e);
+                    assertThat(mismatch.getReason()).isEqualTo(EncryptionKeyMismatchException.Reason.FINGERPRINT_DIFFERS);
+                    assertThat(mismatch.getStoredFingerprint()).isEqualTo(VERIFY_KEY_FINGERPRINT);
+                    assertThat(mismatch.getCurrentFingerprint()).isEqualTo(OTHER_KEY_FINGERPRINT);
+                });
+
+        // 지문을 기록하기 전(V37 전)에 만든 덤프를 다른 키로 복원한 상태: 행이 없다 → 회원 휴대폰 암호문이 안 풀려 멈춘다
+        root.update("DELETE FROM app_setting");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
+                .satisfies(e -> assertThat(keyMismatch(e).getReason())
+                        .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));
+        assertThat(root.queryForList(fingerprintSql, String.class)).as("기록하지 않았다").isEmpty();
+        // 회원 암호문이 없어도(카카오·Apple 가입만) 마음일기 본문(TEXT)으로 막는다 - 예전에는 회원 테이블만 봐서 다른 키로 떴다 (리뷰 M2)
+        root.update("UPDATE member SET phone_number = NULL, birthday = NULL, apple_refresh_token = NULL");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, otherKey))
+                .satisfies(e -> assertThat(keyMismatch(e).getReason())
+                        .isEqualTo(EncryptionKeyMismatchException.Reason.EXISTING_DATA_UNREADABLE));
+        assertThat(root.queryForList(fingerprintSql, String.class)).as("기록하지 않았다").isEmpty();
+
+        Map<String, Object> acceptChange = Map.of(
+                "HAMALOG_ENCRYPTION_KEY", OTHER_ENCRYPTION_KEY, "HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE", "true");
+        try (ConfigurableApplicationContext ignored = startApp("prod", jdbcUrl(db), "root", rootPassword, acceptChange)) {
+            assertThat(root.queryForObject(fingerprintSql, String.class)).isEqualTo(OTHER_KEY_FINGERPRINT);
+        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> startApp("prod", jdbcUrl(db), "root", rootPassword, Map.of()))
+                .as("이제는 예전 키가 다른 키").satisfies(e -> assertThat(keyMismatch(e).getStoredFingerprint())
+                        .isEqualTo(OTHER_KEY_FINGERPRINT));
+    }
+
+    private static EncryptionKeyMismatchException keyMismatch(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            if (t instanceof EncryptionKeyMismatchException e) {
+                return e;
+            }
+        }
+        throw new AssertionError("기동 실패 원인이 EncryptionKeyMismatchException 이 아니다", failure);
+    }
+
     private static String indexColumns(JdbcTemplate jdbc, String db, String table, String index) {
         return jdbc.queryForObject("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
                 + "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?", String.class, db, table, index);
@@ -348,8 +497,8 @@ class MySqlMigrationVerificationTest {
                         + "DATE_FORMAT(wake_at, '" + RAW_DATETIME + "') AS wake_at, "
                         + "DATE_FORMAT(created_at, '" + RAW_DATETIME + "') AS created_at "
                         + "FROM sleep_record WHERE member_id = ?", memberId);
-        assertThat(raw.get("sleep_at")).hasToString(today.minusDays(1) + " 23:40:00");
-        assertThat(raw.get("wake_at")).hasToString(today + " 07:30:00");
+        assertThat(raw.get("sleep_at")).hasToString(today.minusDays(2) + " 23:40:00");
+        assertThat(raw.get("wake_at")).hasToString(today.minusDays(1) + " 07:30:00");
         LocalDateTime createdAt = LocalDateTime.parse(String.valueOf(raw.get("created_at")).replace(' ', 'T'));
         assertThat(Duration.between(createdAt, LocalDateTime.now()).abs())
                 .as("서버가 찍은 시각(created_at)도 JVM 시각 그대로 - 9시간 밀리지 않음").isLessThan(Duration.ofMinutes(5));
@@ -373,14 +522,15 @@ class MySqlMigrationVerificationTest {
                 "{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(loginId, password), null);
         expect2xx(login, "로그인");
         JsonNode loginBody = json.readTree(login.body());
-        String token = loginBody.get("access_token").asText();
+        String token = loginBody.get("access_token").asString();
         long memberId = loginBody.get("member_id").asLong();
         assertThat(loginBody.get("terms_consent_required").asBoolean()).isFalse();
 
         LocalDate today = LocalDate.now();
+        // 그저께 밤 → 어제 아침: 몇 시에 돌려도 지난 수면 (오늘 07:30 이면 00~07시 실행에서 '아직 오지 않은 날' 400)
         expect2xx(send(httpPort, "POST", "/sleep-record",
                 "{\"sleepAt\":\"%sT23:40\",\"wakeAt\":\"%sT07:30\",\"refreshed\":true}"
-                        .formatted(today.minusDays(1), today), token), "수면 기록");
+                        .formatted(today.minusDays(2), today.minusDays(1)), token), "수면 기록");
         // 암호화하면 길어지는 일기 본문: 한글 최대 길이 (V22 전에는 VARCHAR 를 넘어 500)
         String answer = "가".repeat(500);
         String content = "나".repeat(1500);
@@ -395,12 +545,71 @@ class MySqlMigrationVerificationTest {
         long freeDiaryId = json.readTree(freeDiary.body()).get("moodDiaryId").asLong();
         HttpResponse<String> readBack = send(httpPort, "GET", "/mood-diary/" + freeDiaryId, null, token);
         expect2xx(readBack, "자유 일기 조회");
-        assertThat(json.readTree(readBack.body()).get("freeContent").asText()).isEqualTo(content);
+        assertThat(json.readTree(readBack.body()).get("freeContent").asString()).isEqualTo(content);
         expect2xx(send(httpPort, "GET", "/hama", null, token), "하마씨 화면 (지갑 생성 native query)");
         expect2xx(send(httpPort, "GET", "/notification/settings", null, token), "알림 설정 조회");
         expect2xx(send(httpPort, "PUT", "/notification/settings",
                 "{\"sleepReminderEnabled\":true,\"sleepReminderTime\":\"08:30\"}", token), "알림 설정 수정");
+        multipartLimits(httpPort, token, today);
+        // 로컬 개발 시계는 운영에 없다 - 로그인해도 404
+        for (String method : List.of("GET", "PUT", "DELETE")) {
+            HttpResponse<String> devClock = send(httpPort, method, "/dev/clock",
+                    "PUT".equals(method) ? "{\"offsetSeconds\":86400}" : null, token);
+            assertThat(devClock.statusCode()).as("운영 %s /dev/clock → %s", method, devClock.body()).isEqualTo(404);
+        }
         return memberId;
+    }
+
+    /**
+     * 약 사진 multipart(data JSON + image) 를 실제 Tomcat 이 받는다 (MockMvc 는 Tomcat multipart 한도를 거치지 않는다).
+     * application.properties 의 server.tomcat.max-part-count=10, max-part-header-size=1KB.
+     */
+    private void multipartLimits(int httpPort, String token, LocalDate today) throws Exception {
+        Part data = new Part("data", null, "application/json",
+                "{\"name\":\"검증약\",\"startOfAd\":\"%s\",\"prescriptionDays\":7,\"perDay\":1,\"alarmType\":\"SOUND\"}"
+                        .formatted(today).getBytes(StandardCharsets.UTF_8));
+        // 파일 이름이 길어 image part 헤더가 Tomcat 기본 한도(512B)를 넘는다 → 우리 한도(1KB) 안이라 통과
+        String longFileName = "a".repeat(600) + ".png";
+        HttpResponse<String> created = sendMultipart(httpPort, "/medication-schedule", token,
+                List.of(data, new Part("image", longFileName, "image/png", PNG_1X1)));
+        expect2xx(created, "약 스케줄 + 사진 (multipart 2 파트, 긴 파일 이름)");
+        assertThat(json.readTree(created.body()).get("hasImage").asBoolean()).as("사진 저장").isTrue();
+
+        // part 가 10개를 넘으면 Tomcat 이 거절한다 → Spring 이 MaxUploadSizeExceededException 으로 바꿔 413 (500 아님)
+        List<Part> tooMany = new ArrayList<>(List.of(data));
+        for (int i = 0; i < 10; i++) {
+            tooMany.add(new Part("extra" + i, null, "text/plain", "x".getBytes(StandardCharsets.UTF_8)));
+        }
+        HttpResponse<String> rejected = sendMultipart(httpPort, "/medication-schedule", token, tooMany);
+        assertThat(rejected.statusCode()).as("part 11개 → %s", rejected.body()).isEqualTo(413);
+        assertThat(rejected.body()).contains("FILE_SIZE_EXCEEDED");
+    }
+
+    private record Part(String name, String fileName, String contentType, byte[] content) {
+    }
+
+    private HttpResponse<String> sendMultipart(int httpPort, String path, String token, List<Part> parts)
+            throws IOException, InterruptedException {
+        String boundary = "hamalog-verify-" + System.nanoTime();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for (Part part : parts) {
+            String disposition = "form-data; name=\"" + part.name() + "\""
+                    + (part.fileName() == null ? "" : "; filename=\"" + part.fileName() + "\"");
+            body.writeBytes(("--" + boundary + "\r\nContent-Disposition: " + disposition
+                    + "\r\nContent-Type: " + part.contentType() + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            body.writeBytes(part.content());
+            body.writeBytes("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        body.writeBytes(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + path))
+                .timeout(Duration.ofSeconds(20))
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> send(int httpPort, String method, String path, String body, String token)

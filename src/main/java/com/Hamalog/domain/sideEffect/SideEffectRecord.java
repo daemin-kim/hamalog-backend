@@ -1,10 +1,10 @@
 package com.Hamalog.domain.sideEffect;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.medication.MedicationSchedule;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.security.encryption.EncryptedStringConverter;
 import jakarta.persistence.*;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -75,7 +75,7 @@ public class SideEffectRecord {
      * @return 생성일로부터 경과한 일수
      */
     public long getDaysSinceCreated() {
-        return ChronoUnit.DAYS.between(this.createdAt.toLocalDate(), LocalDate.now());
+        return ChronoUnit.DAYS.between(this.createdAt.toLocalDate(), AppClock.today());
     }
 
     /**
@@ -91,7 +91,7 @@ public class SideEffectRecord {
      * @return 오늘 생성된 기록이면 true
      */
     public boolean isToday() {
-        return this.createdAt.toLocalDate().equals(LocalDate.now());
+        return this.createdAt.toLocalDate().equals(AppClock.today());
     }
 
     /**

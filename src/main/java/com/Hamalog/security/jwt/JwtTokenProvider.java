@@ -2,6 +2,7 @@ package com.Hamalog.security.jwt;
 
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
+import io.jsonwebtoken.security.SignatureException;
 import jakarta.annotation.PostConstruct;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -138,16 +139,16 @@ public class JwtTokenProvider {
         Date expiry = new Date(now.getTime() + validityInMilliseconds);
 
         JwtBuilder builder = Jwts.builder()
-                .setSubject(loginId)
-                .setIssuedAt(now)
-                .setExpiration(expiry)
-                .setIssuer(issuer)
+                .subject(loginId)
+                .issuedAt(now)
+                .expiration(expiry)
+                .issuer(issuer)
                 .claim("memberId", memberId);
 
         if (extraClaims != null && !extraClaims.isEmpty()) {
             Map<String, Object> sanitizedClaims = new HashMap<>(extraClaims);
             sanitizedClaims.remove("memberId");
-            builder.addClaims(sanitizedClaims);
+            builder.claims(sanitizedClaims);
         }
 
         return builder
@@ -181,6 +182,10 @@ public class JwtTokenProvider {
             log.warn("JWT 위조 또는 변조 가능");
         } catch (SignatureException | IllegalArgumentException e) {
             log.warn("JWT 서명 오류 및 잘못된 토큰");
+        } catch (JwtException e) {
+            // 위에 없는 JJWT 오류 - 예: 헤더 alg 가 HS384·HS512 면 256비트 키로 검증할 수 없어 WeakKeyException.
+            // 예전에는 밖으로 던져 호출하는 쪽마다 처리가 달랐다 (이 메서드는 '유효한가' 만 답한다)
+            log.warn("JWT 검증 실패: {}", e.getClass().getSimpleName());
         } catch (IllegalStateException e) {
             log.warn("JWT 유효성 검증 실패: {}", e.getMessage());
         }
@@ -207,6 +212,11 @@ public class JwtTokenProvider {
 
     public String getLoginIdFromToken(String token) {
         return parseClaims(token).getSubject();
+    }
+
+    /** 토큰의 memberId 클레임 (없거나 숫자가 아니면 null). 인증 필터가 subject 로 찾은 회원과 맞는지 본다 */
+    public Long getMemberIdFromToken(String token) {
+        return parseClaims(token).get("memberId") instanceof Number number ? number.longValue() : null;
     }
 
     public Claims getAllClaims(String token) {

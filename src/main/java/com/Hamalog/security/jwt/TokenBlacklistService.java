@@ -1,5 +1,6 @@
 package com.Hamalog.security.jwt;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -40,10 +41,10 @@ public class TokenBlacklistService {
                 long ttlSeconds = getTokenTtlSeconds(token);
                 
                 if (ttlSeconds > 0) {
-                    redisTemplate.opsForValue().set(redisKey, "blacklisted", ttlSeconds, TimeUnit.SECONDS);
+                    redisTemplate.opsForValue().set(redisKey, "blacklisted", Duration.ofSeconds(ttlSeconds));
                     log.debug("Token blacklisted in Redis with TTL: {} seconds", ttlSeconds);
                 } else {
-                    redisTemplate.opsForValue().set(redisKey, "blacklisted", 24, TimeUnit.HOURS);
+                    redisTemplate.opsForValue().set(redisKey, "blacklisted", Duration.ofHours(24));
                     log.debug("Token blacklisted in Redis with default TTL: 24 hours");
                 }
             } else {

@@ -12,8 +12,10 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -42,6 +45,12 @@ class MemberDeletionServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    /** 업무 시각은 주입받은 Clock 으로 읽는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private MemberDeletionService memberDeletionService;
 
@@ -57,7 +66,7 @@ class MemberDeletionServiceTest {
             .nickName("테스터")
             .phoneNumber("01012345678")
             .birth(LocalDate.of(1990, 1, 1))
-            .createdAt(LocalDateTime.now())
+            .createdAt(NOW.minusYears(1))
             .build();
     }
 
@@ -84,6 +93,9 @@ class MemberDeletionServiceTest {
             // 탈퇴를 접수하면 모든 기기에서 로그아웃
             verify(loginSessionService).endAllSessions(testMember.getMemberId());
             assertThat(testMember.isDeletionScheduled()).isTrue();
+            // 접수·예정 시각은 주입받은 Clock 기준 (30일 유예)
+            assertThat(testMember.getDeletionRequestedAt()).isEqualTo(NOW);
+            assertThat(testMember.getDeletionDueAt()).isEqualTo(NOW.plusDays(30));
         }
 
         @Test

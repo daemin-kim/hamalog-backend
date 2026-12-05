@@ -12,7 +12,9 @@ import com.Hamalog.domain.member.Member;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +31,9 @@ class AppleMemberServiceTest {
 
     private static final String SUB = "001234.abcdef0123456789.0123";
     private static final String LOGIN_ID = "apple_" + SUB + "@oauth2.internal";
+    /** 가입 시각은 주입받은 Clock 으로 찍는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     @Mock
     private MemberRepository memberRepository;
@@ -41,7 +46,8 @@ class AppleMemberServiceTest {
     @BeforeEach
     void setUp() {
         appleMemberService = new AppleMemberService(
-                memberRepository, new SocialMemberResolver(memberRepository, transactionManager));
+                memberRepository, new SocialMemberResolver(memberRepository, transactionManager),
+                Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE));
     }
 
     @Test
@@ -62,6 +68,7 @@ class AppleMemberServiceTest {
         assertThat(saved.getEmail()).isEqualTo("x@privaterelay.appleid.com");
         assertThat(saved.getPhoneNumber()).isNull();
         assertThat(saved.getBirth()).isNull();
+        assertThat(saved.getCreatedAt()).isEqualTo(NOW);
     }
 
     @Test

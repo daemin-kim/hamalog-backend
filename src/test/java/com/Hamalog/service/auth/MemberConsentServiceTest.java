@@ -19,7 +19,9 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.repository.member.MemberConsentRepository;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.security.consent.TermsConsentCache;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +36,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class MemberConsentServiceTest {
 
     private static final Long MEMBER_ID = 1L;
+    /** 동의 시각은 주입받은 Clock 으로 찍는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     @Mock
     private MemberConsentRepository memberConsentRepository;
@@ -51,7 +56,8 @@ class MemberConsentServiceTest {
         termsProperties = new TermsProperties();
         termsProperties.setVersion("v2");
         termsConsentCache = new TermsConsentCache(termsProperties);
-        service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties, termsConsentCache);
+        service = new MemberConsentService(memberConsentRepository, memberRepository, termsProperties, termsConsentCache,
+                Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE));
         member = Member.builder().memberId(MEMBER_ID).loginId("kakao_1@oauth2.internal").nickName("하마").build();
     }
 
@@ -76,7 +82,7 @@ class MemberConsentServiceTest {
             MemberConsentResponse response = service.agreeTerms(MEMBER_ID, request);
 
             assertThat(response.termsVersion()).isEqualTo("v2");
-            assertThat(response.termsAgreedAt()).isNotNull();
+            assertThat(response.termsAgreedAt()).isEqualTo(NOW);
             assertThat(response.termsConsentRequired()).isFalse();
             assertThat(response.optionalConsents().nightNotification().agreed()).isTrue();
             assertThat(response.optionalConsents().nightNotification().agreedAt()).isNotNull();
@@ -88,15 +94,18 @@ class MemberConsentServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 필수 약관 하나라도 미동의면 TERMS_REQUIRED_NOT_AGREED, 저장하지 않는다")
+        @DisplayName("실패: 필요한 필수 약관이 false 거나 빠지면 400 INVALID_INPUT + violations (항목마다), 저장하지 않는다")
         void requiredNotAgreed() {
             given(memberRepository.findById(MEMBER_ID)).willReturn(Optional.of(member));
             TermsAgreementRequest request = new TermsAgreementRequest(
-                    new TermsAgreementRequest.RequiredTerms(true, false, true, true), null, "v2");
+                    new TermsAgreementRequest.RequiredTerms(true, false, true, null), null, "v2");
 
             assertThatThrownBy(() -> service.agreeTerms(MEMBER_ID, request))
-                    .isInstanceOf(CustomException.class)
-                    .extracting("errorCode").isEqualTo(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
+                    .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e -> {
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT);
+                        assertThat(e.getViolations()).containsOnlyKeys("required.termsOfService", "required.sensitiveInfo")
+                                .containsEntry("required.sensitiveInfo", "건강 정보 처리에 동의해 주세요.");
+                    });
             verify(memberConsentRepository, never()).save(any());
         }
 
@@ -203,8 +212,10 @@ class MemberConsentServiceTest {
     @DisplayName("회원가입용 recordConsent 는 같은 규칙으로 검증한다")
     void recordConsentValidates() {
         assertThatThrownBy(() -> service.recordConsent(member,
-                new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(false, true, true, true), null, "v2")))
-                .extracting("errorCode").isEqualTo(ErrorCode.TERMS_REQUIRED_NOT_AGREED);
+                new TermsAgreementRequest(new TermsAgreementRequest.RequiredTerms(false, true, true, true), null, "v2"),
+                "agreements."))
+                .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e ->
+                        assertThat(e.getViolations()).containsOnlyKeys("agreements.required.ageOver14"));
 
         given(memberConsentRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.empty());
         saveReturnsArgument();

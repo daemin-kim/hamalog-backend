@@ -230,7 +230,7 @@ class MedicationStatsServiceTest {
         }
 
         @Test
-        @DisplayName("성공: 아직 시작하지 않은 스케줄은 회차 0 으로 요약에 포함")
+        @DisplayName("성공: 아직 시작하지 않은 스케줄은 지금 먹는 약이 아니라 스케줄 수·요약에서 빠진다 (리포트와 같은 기준)")
         void success_futureSchedule() {
             // given
             MedicationSchedule future = schedule(102L, member(MEMBER_ID), "항생제", TODAY.plusDays(1), 5);
@@ -242,10 +242,33 @@ class MedicationStatsServiceTest {
             MedicationSummaryResponse result = medicationStatsService.getSummary(MEMBER_ID);
 
             // then
-            assertThat(result.totalActiveSchedules()).isEqualTo(1);
+            assertThat(result.totalActiveSchedules()).isZero();
             assertThat(result.todayScheduled()).isZero();
             assertThat(result.weeklyAdherenceRate()).isEqualTo(0.0);
-            assertThat(result.scheduleSummaries()).extracting(ScheduleSummary::totalRecords).containsExactly(0L);
+            assertThat(result.scheduleSummaries()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("성공: 복용을 끝낸 약은 스케줄 수·스케줄별 요약에서 빠지고, 끝내기 전 회차는 오늘·주간 집계에 남는다")
+        void success_finishedScheduleExcludedFromCountButKeptInTallies() {
+            LocalDate yesterday = TODAY.minusDays(1);
+            MedicationSchedule finished = schedule(104L, member(MEMBER_ID), "항생제", TODAY.minusDays(2), 7);
+            MedicationTime finishedMorning = time(finished, 41L, LocalTime.of(8, 0));
+            finished.finish(TODAY.atTime(10, 0));
+            when(memberRepository.existsById(MEMBER_ID)).thenReturn(true);
+            when(medicationScheduleRepository.findDoseTargetsWithTimesByMemberId(MEMBER_ID))
+                    .thenReturn(List.of(schedule, finished));
+            when(medicationRecordRepository.findByMemberIdAndScheduledDateBetween(MEMBER_ID, TODAY.minusDays(2), TODAY))
+                    .thenReturn(List.of(record(5L, finished, finishedMorning, yesterday, true, yesterday.atTime(8, 0))));
+
+            MedicationSummaryResponse result = medicationStatsService.getSummary(MEMBER_ID);
+
+            assertThat(result.totalActiveSchedules()).isEqualTo(1);
+            assertThat(result.scheduleSummaries()).extracting(ScheduleSummary::scheduleId).containsExactly(101L);
+            // 오늘: 혈압약 2회 + 끝낸 약의 08:00(끝내기 10:00 전) 1회
+            assertThat(result.todayScheduled()).isEqualTo(3);
+            // 주간: 혈압약 지난 5회(기록 없음) + 끝낸 약 지난 3회 중 1회 복용
+            assertThat(result.weeklyAdherenceRate()).isEqualTo(12.5);
         }
 
         @Test

@@ -162,6 +162,28 @@ class MedicationGroupE2ETest extends BaseE2ETest {
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("DUPLICATE_GROUP_NAME"));
         }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("대소문자만 바꾸는 이름 바꾸기(vitamin → Vitamin)는 자기 자신과 겹치지 않는다 (MySQL ai_ci 에서 409 였음), 다른 그룹 이름은 409")
+        void renameByCaseOnly() throws Exception {
+            loginAsTestMember();
+            long vitamin = createGroup("{\"name\":\"vitamin\"}");
+            createGroup("{\"name\":\"omega\"}");
+
+            mockMvc.perform(put("/medication-group/{id}", vitamin)
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Vitamin\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("Vitamin"));
+            mockMvc.perform(put("/medication-group/{id}", vitamin)
+                            .header("Authorization", bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"omega\"}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("DUPLICATE_GROUP_NAME"));
+        }
     }
 
     @Nested
@@ -235,7 +257,7 @@ class MedicationGroupE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("남의 약은 내 그룹에 못 넣고(403), 내 약을 남의 그룹에 못 넣는다(404)")
+        @DisplayName("남의 약은 내 그룹에 못 넣고(404), 내 약을 남의 그룹에 못 넣는다(404)")
         void cannotLinkAcrossMembers() throws Exception {
             loginAsTestMember();
             long myMedicine = createSchedule("내 약");
@@ -247,13 +269,13 @@ class MedicationGroupE2ETest extends BaseE2ETest {
             long othersGroup = createGroup("{\"name\":\"남의 그룹\"}");
 
             // 남의 약 → 내(다른 회원) 그룹
-            assign(myMedicine, othersGroup).andExpect(status().isForbidden());
+            assign(myMedicine, othersGroup).andExpect(status().isNotFound());
             // 그룹 저장으로도 못 넣는다
             mockMvc.perform(put("/medication-group/{id}", othersGroup)
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"scheduleIds\":[" + myMedicine + "]}"))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
 
             // 원래 회원: 내 약 → 남의 그룹은 404 (그룹이 있는지도 알려주지 않음)
             loginAsTestMember();

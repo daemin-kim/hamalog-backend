@@ -45,6 +45,12 @@ class SleepRecordServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
+    /** 업무 시각 (오늘 = 2026-11-29) */
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(
+            LocalDateTime.of(2026, 11, 29, 12, 0).atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant(),
+            java.time.ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private SleepRecordService sleepRecordService;
 
@@ -237,7 +243,7 @@ class SleepRecordServiceTest {
         void success_sameDate() {
             // given
             SleepRecord record = savedRecord(me, 10L, SLEEP_AT, WAKE_AT);
-            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(record));
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.of(record));
             when(sleepRecordRepository.saveAndFlush(record)).thenReturn(record);
 
             // when
@@ -255,30 +261,50 @@ class SleepRecordServiceTest {
         @DisplayName("실패: 바뀐 기상 날짜에 다른 기록이 있으면 409")
         void fail_dateCollision() {
             SleepRecord record = savedRecord(me, 10L, SLEEP_AT, WAKE_AT);
-            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(record));
-            when(sleepRecordRepository.existsByMember_MemberIdAndRecordDate(MEMBER_ID, RECORD_DATE.plusDays(1)))
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.of(record));
+            when(sleepRecordRepository.existsByMember_MemberIdAndRecordDate(MEMBER_ID, RECORD_DATE.minusDays(1)))
                     .thenReturn(true);
 
             assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L,
-                    new SleepRecordUpdateRequest(SLEEP_AT.plusDays(1), WAKE_AT.plusDays(1), null)))
+                    new SleepRecordUpdateRequest(SLEEP_AT.minusDays(1), WAKE_AT.minusDays(1), null)))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_ALREADY_EXISTS);
+        }
+
+        @Test
+        @DisplayName("실패: 기상 날짜(04:00 기준)가 오늘 뒤면 400 INVALID_INPUT + violations.wakeAt (생성·수정)")
+        void fail_futureRecordDate() {
+            SleepRecord record = savedRecord(me, 10L, SLEEP_AT, WAKE_AT);
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.of(record));
+            var tomorrow = new SleepRecordUpdateRequest(SLEEP_AT.plusDays(1), WAKE_AT.plusDays(1), null);
+
+            assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L, tomorrow))
+                    .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e ->
+                            assertThat(e.getViolations()).containsOnlyKeys("wakeAt"));
+            assertThatThrownBy(() -> sleepRecordService.createSleepRecord(MEMBER_ID,
+                    new com.Hamalog.dto.sleep.request.SleepRecordCreateRequest(
+                            SLEEP_AT.plusDays(1), WAKE_AT.plusDays(1), null)))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_INPUT);
+            // 내일 03:30 기상은 오늘(04:00 기준) 기록이라 받는다
+            assertThat(com.Hamalog.domain.sleep.SleepRecord.recordDateOf(RECORD_DATE.plusDays(1).atTime(3, 30)))
+                    .isEqualTo(RECORD_DATE);
             assertThat(record.getRecordDate()).isEqualTo(RECORD_DATE);
         }
 
         @Test
-        @DisplayName("실패: 다른 회원 기록은 403")
+        @DisplayName("실패: 다른 회원 기록은 없는 것과 같게 404")
         void fail_notOwner() {
-            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(savedRecord(other, 10L, SLEEP_AT, WAKE_AT)));
+            // 남의 기록은 회원 범위 조회에서 빠진다
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L,
                     new SleepRecordUpdateRequest(SLEEP_AT, WAKE_AT, null)))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_NOT_FOUND);
         }
 
         @Test
         @DisplayName("실패: 없는 기록은 404")
         void fail_notFound() {
-            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.empty());
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> sleepRecordService.updateSleepRecord(MEMBER_ID, 10L,
                     new SleepRecordUpdateRequest(SLEEP_AT, WAKE_AT, null)))
@@ -294,7 +320,7 @@ class SleepRecordServiceTest {
         @DisplayName("성공: 본인 기록 삭제")
         void success() {
             SleepRecord record = savedRecord(me, 10L, SLEEP_AT, WAKE_AT);
-            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(record));
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.of(record));
 
             sleepRecordService.deleteSleepRecord(MEMBER_ID, 10L);
 
@@ -302,12 +328,13 @@ class SleepRecordServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원 기록은 403, 삭제하지 않음")
+        @DisplayName("실패: 다른 회원 기록은 404, 삭제하지 않음")
         void fail_notOwner() {
-            when(sleepRecordRepository.findById(10L)).thenReturn(Optional.of(savedRecord(other, 10L, SLEEP_AT, WAKE_AT)));
+            // 남의 기록은 회원 범위 조회에서 빠진다
+            when(sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(10L, MEMBER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> sleepRecordService.deleteSleepRecord(MEMBER_ID, 10L))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SLEEP_RECORD_NOT_FOUND);
             verify(sleepRecordRepository, never()).delete(any());
         }
     }

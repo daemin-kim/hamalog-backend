@@ -1,5 +1,6 @@
 package com.Hamalog.domain.sleep;
 
+import com.Hamalog.common.time.AppClock;
 import com.Hamalog.domain.member.Member;
 import jakarta.persistence.*;
 import java.time.Duration;
@@ -71,12 +72,12 @@ public class SleepRecord {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppClock.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppClock.now();
     }
 
     // ========== 상태 변경 ==========
@@ -106,13 +107,6 @@ public class SleepRecord {
      */
     public SleepEvaluation getEvaluation() {
         return SleepEvaluation.from(this.durationMinutes);
-    }
-
-    /**
-     * 회원 소유 여부
-     */
-    public boolean isOwnedBy(Long memberId) {
-        return memberId != null && memberId.equals(this.member.getMemberId());
     }
 
     /**

@@ -148,7 +148,7 @@ class GlobalExceptionHandlerTest {
         @DisplayName("없는 경로(NoResourceFoundException, 제거된 API 포함)는 500 이 아니라 404")
         void handleNoResourceFoundException() {
             // given
-            NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.POST, "notification/token");
+            NoResourceFoundException exception = new NoResourceFoundException(HttpMethod.POST, "/notification/token", "notification/token");
 
             // when
             ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleNoHandlerFound(exception, request);
@@ -338,7 +338,7 @@ class GlobalExceptionHandlerTest {
             assertThat(alertingHandler.handleCustomException(ErrorCode.INVALID_FILE_TYPE.toException(), request)
                     .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
             assertThat(alertingHandler.handleCustomException(ErrorCode.FILE_SIZE_EXCEEDED.toException(), request)
-                    .getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+                    .getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
             assertThat(alertingHandler.handleCustomException(ErrorCode.FILE_NOT_FOUND.toException(), request)
                     .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
             verifyNoInteractions(discordAlertService);
@@ -391,7 +391,7 @@ class GlobalExceptionHandlerTest {
             ResponseEntity<ErrorResponse> response = alertingHandler.handleMaxUploadSizeExceeded(
                     new MaxUploadSizeExceededException(5L * 1024 * 1024), request);
 
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
             assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.FILE_SIZE_EXCEEDED.getCode());
             verifyNoInteractions(discordAlertService);
         }

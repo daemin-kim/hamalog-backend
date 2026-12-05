@@ -1,2 +1,6 @@
-org.springframework.boot.env.EnvironmentPostProcessor=\
+org.springframework.boot.EnvironmentPostProcessor=\
 com.Hamalog.config.ServiceTimeZone
+
+# Explains a startup stop caused by EncryptionKeyVerifier (encryption key differs from the one that encrypted the DB)
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+com.Hamalog.security.encryption.EncryptionKeyMismatchFailureAnalyzer

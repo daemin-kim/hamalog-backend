@@ -8,7 +8,7 @@
 ## 📋 목차
 
 0. [@CurrentMemberId / @CurrentSessionId](#0-currentmemberid--currentsessionid)
-1. [@RequireResourceOwnership](#1-requireresourceownership)
+1. [리소스 소유권 (어노테이션 없음)](#1-리소스-소유권-어노테이션-없음)
 2. [@Cacheable / @CacheEvict](#2-cacheable--cacheevict)
 3. [새 어노테이션 추가 가이드](#3-새-어노테이션-추가-가이드)
 
@@ -32,102 +32,26 @@ public ResponseEntity<MoodDiaryListResponse> getMyMoodDiaries(@CurrentMemberId L
 
 ---
 
-## 1. @RequireResourceOwnership
+## 1. 리소스 소유권 (어노테이션 없음)
 
-### 1.1 개요
+`@RequireResourceOwnership` + `ResourceOwnershipAspect` 는 2026-12 에 없앴다. 컨트롤러와 서비스에 둘 다 붙어 요청마다 소유권 쿼리를
+두세 번 더 했고, 일괄 API·사진 복사·복용 시각 등은 애스펙트가 못 덮어 따로 비교하고 있었다.
 
-리소스 소유권을 AOP로 검증하는 어노테이션입니다. 메서드 실행 전에 현재 인증된 사용자가 해당 리소스의 소유자인지 자동으로 검증합니다.
-
-### 1.2 위치
-
-```
-src/main/java/com/Hamalog/security/annotation/RequireResourceOwnership.java
-```
-
-### 1.3 지원 리소스 타입
-
-| ResourceType | 설명 | 검증 방식 |
-|--------------|------|-----------|
-| `MEDICATION_RECORD` | 복약 기록 | 기록 → 스케줄 → 회원 |
-| `MEDICATION_SCHEDULE` | 복약 스케줄 | 스케줄 → 회원 |
-| `MOOD_DIARY` | 마음 일기 | 일기 → 회원 |
-
-> 회원 ID 자체를 받는 종류(`MEMBER`·`MEDICATION_SCHEDULE_BY_MEMBER`·`MOOD_DIARY_BY_MEMBER`)는 회원 ID 를 경로에 넣던 옛 경로와 함께
-> 2026-11-30 에 없앴다. "내 것" 목록·통계는 `@CurrentMemberId` 로 받고, 소유권 검사는 **다른 리소스 ID** 를 받을 때만 쓴다.
-
-### 1.4 사용법
-
-#### 기본 사용
+이제 소유권은 **서비스의 회원 범위 조회 한 번**이다 — 컨트롤러는 `@CurrentMemberId` 를 넘기고, 서비스는
+`findBy<Entity>IdAndMember_MemberId` 처럼 회원 ID 를 조건에 넣어 찾는다. 없거나 남의 것이면 같은 404 `*_NOT_FOUND`.
 
 ```java
-@GetMapping("/{id}")
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE,
-    paramName = "id"
-)
-public ResponseEntity<MedicationScheduleResponse> getById(@PathVariable Long id) {
-    return ResponseEntity.ok(medicationScheduleService.findById(id));
+@DeleteMapping("/{medication-schedule-id}")
+public ResponseEntity<Void> deleteMedicationSchedule(
+        @PathVariable("medication-schedule-id") Long medicationScheduleId, @CurrentMemberId Long memberId) {
+    medicationScheduleService.deleteMedicationSchedule(memberId, medicationScheduleId);   // 서비스가 회원 범위로 찾는다
+    return ResponseEntity.noContent().build();
 }
 ```
 
-#### 요청 본문의 리소스 ID 검증 (`REQUEST_BODY`)
-
-```java
-// MedicationRecordController - 본문의 스케줄 ID 가 내 스케줄인지
-@PostMapping
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_SCHEDULE,
-    paramName = "medicationRecordCreateRequest",
-    source = ParameterSource.REQUEST_BODY,
-    bodyField = "medicationScheduleId"
-)
-public ResponseEntity<MedicationRecordResponse> createMedicationRecord(
-    @Valid @RequestBody MedicationRecordCreateRequest request
-) { ... }
-```
-
-#### 서비스 레이어에서 사용
-
-```java
-// MedicationRecordService - 서비스 메서드에도 붙일 수 있다 (파라미터 이름으로 ID 를 찾음)
-@RequireResourceOwnership(
-    resourceType = ResourceType.MEDICATION_RECORD,
-    paramName = "medicationRecordId"
-)
-public MedicationRecord getMedicationRecord(Long medicationRecordId) { ... }
-```
-
-> 소유권 검사용 메서드(`isOwnerOfSchedule` 등)에는 `@RequireResourceOwnership` 을 붙이지 않는다 — 애스펙트가 그 메서드를 부르므로 무한 재귀가 된다.
-
-### 1.5 속성
-
-| 속성 | 타입 | 필수 | 기본값 | 설명 |
-|------|------|------|--------|------|
-| `resourceType` | ResourceType | ✅ | - | 검증할 리소스 타입 |
-| `paramName` | String | ✅ | - | 리소스 ID를 가져올 파라미터명 |
-| `source` | ParameterSource | ❌ | PATH_VARIABLE | 파라미터 추출 전략 |
-| `strategy` | OwnershipStrategy | ❌ | DIRECT | 소유권 검증 전략 |
-| `bodyField` | String | ❌ | "" | REQUEST_BODY 사용 시 추출할 필드명 |
-| `errorStatus` | int | ❌ | 403 | 인가 실패 시 HTTP 상태 코드 |
-| `errorMessage` | String | ❌ | "접근 권한이 없습니다." | 인가 실패 시 에러 메시지 |
-
-### 1.6 동작 원리
-
-```
-1. 메서드 호출 전 AOP Aspect 실행
-2. SecurityContext에서 현재 인증된 사용자 ID 추출
-3. paramName으로 지정된 파라미터에서 리소스 ID 추출
-4. resourceType에 따라 DB에서 리소스 조회
-5. 리소스 소유자와 현재 사용자 비교
-6. 불일치 시 ErrorCode.FORBIDDEN 예외 발생
-7. 일치 시 원래 메서드 실행
-```
-
-### 1.7 주의사항
-
-- ⚠️ 인증되지 않은 요청에서는 동작하지 않음 (Spring Security 필터에서 먼저 차단)
-- ⚠️ 리소스가 존재하지 않으면 NOT_FOUND 예외 발생
-- ⚠️ 테스트 시 `@WithMockUser` 또는 `SecurityContext` 설정 필요
+- 규칙·리소스별 저장소 메서드: [보안 패턴 3장](./SECURITY-PATTERNS.md#3-리소스-소유권-검증), [코딩 컨벤션 2.4.2](../CODING-CONVENTIONS.md)
+- 강제: `MemberScopedLookupRulesTest`(ArchUnit) — 저장소 밖에서 회원 소유 엔티티를 ID 만으로 읽으면 실패
+- 테스트: `CrossMemberAccessE2ETest` — 다른 회원의 ID 는 없는 ID 와 같은 404, 데이터 그대로
 
 ---
 
@@ -262,5 +186,5 @@ class MyCustomAspectTest {
 
 ---
 
-> 📝 최종 업데이트: 2026년 1월 5일
+> 📝 최종 업데이트: 2026년 12월 1일 (@RequireResourceOwnership 삭제)
 

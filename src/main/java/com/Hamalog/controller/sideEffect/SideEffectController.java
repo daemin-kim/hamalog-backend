@@ -8,8 +8,6 @@ import com.Hamalog.dto.sideEffect.response.RecentSideEffectResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectCatalogResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordListResponse;
 import com.Hamalog.dto.sideEffect.response.SideEffectRecordResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.sideEffect.RecentSideEffectService;
 import com.Hamalog.service.sideEffect.SideEffectCatalogService;
@@ -168,8 +166,7 @@ public class SideEffectController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = SideEffectRecordResponse.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패"),
-            @ApiResponse(responseCode = "403", description = "권한 없음"),
-            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음 · 다른 회원의 것도 같은 404")
     })
     @GetMapping("/{record-id}")
     public ResponseEntity<SideEffectRecordResponse> getSideEffectRecord(
@@ -177,12 +174,8 @@ public class SideEffectController {
             @PathVariable("record-id") Long recordId,
             @CurrentMemberId Long memberId) {
 
-        SideEffectRecordResponse response = sideEffectService.getSideEffectRecord(recordId);
-        // 소유권 검증 - 남의 기록이면 403
-        if (!memberId.equals(response.memberId())) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
-        }
-        return ResponseEntity.ok(response);
+        // 없거나 남의 기록이면 같은 404 (서비스의 회원 범위 조회)
+        return ResponseEntity.ok(sideEffectService.getSideEffectRecord(memberId, recordId));
     }
 
     @Operation(summary = "부작용 기록 삭제",
@@ -190,8 +183,7 @@ public class SideEffectController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "부작용 기록 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패"),
-            @ApiResponse(responseCode = "403", description = "권한 없음"),
-            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "부작용 기록을 찾을 수 없음 · 다른 회원의 것도 같은 404")
     })
     @DeleteMapping("/{record-id}")
     public ResponseEntity<Void> deleteSideEffectRecord(

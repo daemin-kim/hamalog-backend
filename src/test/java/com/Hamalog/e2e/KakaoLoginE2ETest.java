@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,7 +13,6 @@ import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.service.oauth2.KakaoApiClient;
 import com.Hamalog.service.oauth2.KakaoTokenInfo;
 import com.Hamalog.service.oauth2.KakaoUserInfo;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 카카오 앱(네이티브 SDK) 로그인 E2E
@@ -73,7 +74,7 @@ class KakaoLoginE2ETest extends BaseE2ETest {
             JsonNode login = objectMapper.readTree(body);
 
             mockMvc.perform(get("/member/profile")
-                            .header("Authorization", "Bearer " + login.get("access_token").asText()))
+                            .header("Authorization", "Bearer " + login.get("access_token").asString()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.memberId").value(login.get("member_id").asLong()))
                     .andExpect(jsonPath("$.accountType").value("KAKAO"))
@@ -98,9 +99,44 @@ class KakaoLoginE2ETest extends BaseE2ETest {
 
             mockMvc.perform(post("/auth/refresh")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"refreshToken\":\"" + second.get("refresh_token").asText() + "\"}"))
+                            .content("{\"refreshToken\":\"" + second.get("refresh_token").asString() + "\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.access_token").isNotEmpty());
+        }
+    }
+
+    @Nested
+    @DisplayName("웹 앱 (refresh token HttpOnly 쿠키)")
+    class WebApp {
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("X-Client (Web) 카카오 토큰 로그인: refresh token 은 hamalog_refresh 쿠키로, 본문은 null - 그 쿠키로 갱신된다")
+        void webKakaoLoginSetsRefreshCookie() throws Exception {
+            stubKakaoUser("web-token", "웹하마");
+
+            var response = mockMvc.perform(post("/oauth2/kakao/token")
+                            .header("X-Client", "hamalog-app/1.0 (Web)")
+                            .header("Origin", "http://localhost:3000")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"kakaoAccessToken\":\"web-token\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").isNotEmpty())
+                    .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                    .andExpect(cookie().secure("hamalog_refresh", true))
+                    .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                    .andExpect(cookie().path("hamalog_refresh", "/auth"))
+                    .andReturn().getResponse();
+            String refreshCookie = response.getCookie("hamalog_refresh").getValue();
+
+            mockMvc.perform(post("/auth/refresh")
+                            .header("X-Client", "hamalog-app/1.0 (Web)")
+                            .header("Origin", "http://localhost:3000")
+                            .cookie(new jakarta.servlet.http.Cookie("hamalog_refresh", refreshCookie)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").isNotEmpty())
+                    .andExpect(cookie().exists("hamalog_refresh"));
         }
     }
 
@@ -199,7 +235,7 @@ class KakaoLoginE2ETest extends BaseE2ETest {
 
         String accessToken = objectMapper.readTree(kakaoLogin("emoji-token")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .get("access_token").asText();
+                .get("access_token").asString();
 
         mockMvc.perform(get("/member/profile").header("Authorization", "Bearer " + accessToken))
                 .andExpect(jsonPath("$.nickName").value("카카오유저"));

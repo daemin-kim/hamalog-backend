@@ -12,9 +12,11 @@ import com.Hamalog.dto.auth.request.SignupRequest;
 import com.Hamalog.dto.auth.request.TermsAgreementFixtures;
 import com.Hamalog.dto.auth.response.EmailCheckResponse;
 import com.Hamalog.dto.auth.response.LoginResponse;
+import com.Hamalog.dto.auth.response.TokenRefreshResponse;
 import com.Hamalog.handler.ExceptionHandlerUtils;
 import com.Hamalog.handler.GlobalExceptionHandler;
 import com.Hamalog.logging.StructuredLogger;
+import com.Hamalog.security.RefreshTokenCookies;
 import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.security.validation.InputValidationUtil;
@@ -23,8 +25,7 @@ import com.Hamalog.service.auth.LoginSessionService;
 import com.Hamalog.service.auth.MemberDeletionService;
 import com.Hamalog.service.auth.MemberRegistrationService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import jakarta.validation.Validation;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import org.junit.jupiter.api.AfterEach;
@@ -34,15 +35,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AuthController 테스트")
@@ -77,10 +81,16 @@ class AuthControllerTest {
     @Mock
     private InputValidationUtil inputValidationUtil;
 
+    /** 실제 쿠키 처리 (웹 앱이 아닌 요청은 예전과 같은 응답) */
+    @Spy
+    private RefreshTokenCookies refreshTokenCookies = new RefreshTokenCookies(
+            "http://localhost:3000", 604_800_000L, true, new MockEnvironment(),
+            Validation.buildDefaultValidatorFactory().getValidator());
+
     @InjectMocks
     private AuthController authController;
 
-    private ObjectMapper objectMapper;
+    private JsonMapper objectMapper;
 
     private SignupRequest signupRequest;
     private LoginRequest loginRequest;
@@ -92,12 +102,10 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMapper.builder().build();
         
         StringHttpMessageConverter stringConverter = new StringHttpMessageConverter(StandardCharsets.UTF_8);
-        MappingJackson2HttpMessageConverter jsonConverter = new MappingJackson2HttpMessageConverter();
-        jsonConverter.setObjectMapper(objectMapper);
+        JacksonJsonHttpMessageConverter jsonConverter = new JacksonJsonHttpMessageConverter(objectMapper);
         
         mockMvc = MockMvcBuilders.standaloneSetup(authController)
                 .setCustomArgumentResolvers(TestPrincipals.resolver())
@@ -252,6 +260,104 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized());
 
         verify(authenticationService, never()).logoutUser(anyString());
+    }
+
+    @Test
+    @DisplayName("네이티브 갱신 - 본문 토큰을 그대로 쓰고 본문에 새 refresh token, Set-Cookie 없음")
+    void refresh_Native_BodyToken() throws Exception {
+        given(authenticationService.refreshAccessToken("old-refresh"))
+                .willReturn(new TokenRefreshResponse("new-access", "new-refresh", 1800L));
+
+        mockMvc.perform(post("/auth/refresh")
+                        .header("X-Client", "hamalog-app/1.0 (iOS)")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"old-refresh\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andExpect(jsonPath("$.refresh_token").value("new-refresh"));
+    }
+
+    @Test
+    @DisplayName("네이티브 갱신 - 본문 토큰이 없으면 예전처럼 400 INVALID_INPUT + violations.refreshToken (본문이 아예 없어도)")
+    void refresh_Native_MissingToken() throws Exception {
+        mockMvc.perform(post("/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.violations.refreshToken").value("Refresh token is required."));
+        mockMvc.perform(post("/auth/refresh"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.violations.refreshToken").exists());
+
+        verify(authenticationService, never()).refreshAccessToken(anyString());
+    }
+
+    @Test
+    @DisplayName("웹 갱신 - 쿠키·본문 모두 없으면 401 REFRESH_TOKEN_MISSING (첫 방문·로그아웃 뒤)")
+    void refresh_Web_NoCookie() throws Exception {
+        mockMvc.perform(post("/auth/refresh").header("X-Client", "hamalog-app/1.0 (Web)"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_MISSING"));
+
+        verify(authenticationService, never()).refreshAccessToken(anyString());
+    }
+
+    @Test
+    @DisplayName("웹 로그인 - refresh token 은 HttpOnly 쿠키로, 본문 refresh_token 은 null (키는 남김)")
+    void login_Web_SetsCookie() throws Exception {
+        given(authenticationService.authenticateAndGenerateToken(anyString(), anyString()))
+                .willReturn(new LoginResponse("access", "refresh-value", 1800L, 7L));
+
+        mockMvc.perform(post("/auth/login")
+                        .header("X-Client", "hamalog-app/1.0 (Web)")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andExpect(cookie().value("hamalog_refresh", "refresh-value"))
+                .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                .andExpect(cookie().secure("hamalog_refresh", true))
+                .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                .andExpect(cookie().path("hamalog_refresh", "/auth"))
+                .andExpect(cookie().maxAge("hamalog_refresh", 604_800))
+                .andExpect(jsonPath("$.access_token").value("access"))
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasKey("refresh_token")))
+                .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    @DisplayName("웹 refresh token 로그아웃 - 쿠키가 없어도 204 + 쿠키 지움 (이미 로그아웃), 네이티브는 본문 없으면 400")
+    void logoutByRefreshToken_Web_NoCookie() throws Exception {
+        mockMvc.perform(post("/auth/logout/refresh-token").header("X-Client", "hamalog-app/1.0 (Web)"))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge("hamalog_refresh", 0))
+                .andExpect(cookie().path("hamalog_refresh", "/auth"));
+        mockMvc.perform(post("/auth/logout/refresh-token").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.violations.refreshToken").exists());
+
+        verify(authenticationService, never()).logoutByRefreshToken(anyString());
+    }
+
+    @Test
+    @DisplayName("웹 세션 종료 - 이 기기를 끝낼 때만 쿠키를 지운다 (다른 기기·다른 기기 모두는 그대로)")
+    void terminateSessions_Web_ClearsCookieOnlyForCurrentSession() throws Exception {
+        TestPrincipals.signIn(7L);
+
+        mockMvc.perform(delete("/auth/sessions/{id}", "sid-other").header("X-Client", "hamalog-app/1.0 (Web)"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        mockMvc.perform(delete("/auth/sessions").param("exceptCurrent", "true").header("X-Client", "hamalog-app/1.0 (Web)"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        mockMvc.perform(delete("/auth/sessions/{id}", "sid-7").header("X-Client", "hamalog-app/1.0 (Web)"))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge("hamalog_refresh", 0));
+        mockMvc.perform(delete("/auth/sessions").header("X-Client", "hamalog-app/1.0 (Web)"))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge("hamalog_refresh", 0));
+        // 네이티브는 그대로 (Set-Cookie 없음)
+        mockMvc.perform(delete("/auth/sessions"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist("Set-Cookie"));
     }
 
     @Test

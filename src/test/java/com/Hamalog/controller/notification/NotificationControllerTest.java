@@ -11,8 +11,6 @@ import com.Hamalog.dto.notification.request.NotificationSettingsUpdateRequest;
 import com.Hamalog.dto.notification.response.NotificationSettingsResponse;
 import com.Hamalog.service.notification.NotificationSettingsService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import org.junit.jupiter.api.AfterEach;
@@ -26,10 +24,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("NotificationController 테스트")
@@ -43,7 +41,7 @@ class NotificationControllerTest {
     @InjectMocks
     private NotificationController notificationController;
 
-    private ObjectMapper objectMapper;
+    private JsonMapper objectMapper;
 
     @AfterEach
     void signOut() {
@@ -52,13 +50,11 @@ class NotificationControllerTest {
 
     @BeforeEach
     void setUp() {
-        // 운영(Spring Boot)과 같게 시각을 "HH:mm:ss" 문자열로 직렬화
-        objectMapper = Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build();
+        // 운영(Spring Boot)과 같게 시각을 "HH:mm:ss" 문자열로 직렬화 (Jackson 3 기본값)
+        objectMapper = JsonMapper.builder().build();
         mockMvc = MockMvcBuilders.standaloneSetup(notificationController)
                 .setCustomArgumentResolvers(TestPrincipals.resolver())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(objectMapper))
                 .build();
         TestPrincipals.signIn(1L);
     }

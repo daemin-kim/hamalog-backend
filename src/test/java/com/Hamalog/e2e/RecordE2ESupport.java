@@ -1,5 +1,6 @@
 package com.Hamalog.e2e;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,7 +14,7 @@ import com.Hamalog.domain.sideEffect.SideEffectSideEffectRecord;
 import com.Hamalog.repository.sideEffect.SideEffectRecordRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
-import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,6 +22,11 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultHandler;
+import org.springframework.test.web.servlet.ResultMatcher;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 복약·수면·증상·마음 일기 기록을 만드는 E2E 도우미 (홈·리포트 집계 E2E 공용)
@@ -41,10 +47,45 @@ abstract class RecordE2ESupport extends BaseE2ETest {
     private SideEffectSideEffectRecordRepository sideEffectSideEffectRecordRepository;
 
     protected JsonNode getJson(String url, Object... params) throws Exception {
-        String body = mockMvc.perform(get(url, params).header("Authorization", bearerToken()))
+        String body = completed(mockMvc.perform(get(url, params).header("Authorization", bearerToken())).andReturn())
                 .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return objectMapper.readTree(body);
+    }
+
+    /** 진료용 복약 CSV 본문 (스트리밍 응답이라 비동기 처리가 끝난 뒤의 본문, BOM 포함) */
+    protected String exportCsv(LocalDate startDate, LocalDate endDate) throws Exception {
+        return completed(mockMvc.perform(get("/export/medication-records")
+                        .param("startDate", startDate.toString())
+                        .param("endDate", endDate.toString())
+                        .header("Authorization", bearerToken())).andReturn())
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    /** 비동기(스트리밍 - 내보내기) 응답이면 끝까지 기다린 결과, 아니면 그 결과 그대로 */
+    protected ResultActions completed(MvcResult result) throws Exception {
+        if (result.getRequest().isAsyncStarted()) {
+            return mockMvc.perform(asyncDispatch(result));
+        }
+        return new ResultActions() {
+            @Override
+            public ResultActions andExpect(ResultMatcher matcher) throws Exception {
+                matcher.match(result);
+                return this;
+            }
+
+            @Override
+            public ResultActions andDo(ResultHandler handler) throws Exception {
+                handler.handle(result);
+                return this;
+            }
+
+            @Override
+            public MvcResult andReturn() {
+                return result;
+            }
+        };
     }
 
     /**

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,7 +16,6 @@ import com.Hamalog.service.oauth2.AppleAuthClient;
 import com.Hamalog.service.oauth2.AppleNotificationEvent;
 import com.Hamalog.service.oauth2.ApplePublicKeyClient;
 import com.Hamalog.service.oauth2.AppleTestTokens;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Apple로 로그인 E2E
@@ -83,7 +84,7 @@ class AppleLoginE2ETest extends BaseE2ETest {
             String sub = newSub();
             JsonNode first = firstLogin(sub, null);
             assertThat(first.get("terms_consent_required").asBoolean()).isTrue();
-            assertThat(first.get("refresh_token").asText()).isNotBlank();
+            assertThat(first.get("refresh_token").asString()).isNotBlank();
 
             // 두 번째 인증: Apple 은 이름·이메일을 주지 않는다
             JsonNode second = objectMapper.readTree(appleLogin(String.format(
@@ -93,7 +94,7 @@ class AppleLoginE2ETest extends BaseE2ETest {
             assertThat(second.get("member_id").asLong()).isEqualTo(first.get("member_id").asLong());
 
             mockMvc.perform(get("/member/profile")
-                            .header("Authorization", "Bearer " + second.get("access_token").asText()))
+                            .header("Authorization", "Bearer " + second.get("access_token").asString()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.accountType").value("APPLE"))
                     .andExpect(jsonPath("$.name").value("김하마"))
@@ -107,6 +108,24 @@ class AppleLoginE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("웹 앱(X-Client (Web)) Apple 토큰 로그인: refresh token 은 hamalog_refresh 쿠키로, 본문은 null")
+        void webAppleLoginSetsRefreshCookie() throws Exception {
+            String token = AppleTestTokens.identityToken(newSub(), null, AppleTestTokens.NONCE_HASH);
+
+            mockMvc.perform(post("/oauth2/apple/token")
+                            .header("X-Client", "hamalog-app/1.0 (Web)")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(String.format("{\"identityToken\":\"%s\",\"nonce\":\"%s\"}", token, AppleTestTokens.NONCE)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").isNotEmpty())
+                    .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                    .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                    .andExpect(cookie().path("hamalog_refresh", "/auth"));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         @DisplayName("탈퇴를 접수하면 보관한 Apple 토큰을 바로 폐기한다 (G-A2)")
         void deletionRevokesAppleToken() throws Exception {
             given(appleAuthClient.exchangeAuthorizationCode("auth-code-1")).willReturn(Optional.of("apple-rt-1"));
@@ -114,7 +133,7 @@ class AppleLoginE2ETest extends BaseE2ETest {
             JsonNode login = firstLogin(newSub(), "auth-code-1");
 
             mockMvc.perform(delete("/auth/account")
-                            .header("Authorization", "Bearer " + login.get("access_token").asText()))
+                            .header("Authorization", "Bearer " + login.get("access_token").asString()))
                     .andExpect(status().isNoContent());
 
             verify(appleAuthClient, timeout(5000)).revokeRefreshToken("apple-rt-1");
@@ -180,7 +199,7 @@ class AppleLoginE2ETest extends BaseE2ETest {
             sendAppleNotification(AppleTestTokens.notification(AppleNotificationEvent.CONSENT_REVOKED, sub)).andExpect(status().isOk());
 
             mockMvc.perform(post("/auth/refresh").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"refreshToken\":\"" + login.get("refresh_token").asText() + "\"}"))
+                            .content("{\"refreshToken\":\"" + login.get("refresh_token").asString() + "\"}"))
                     .andExpect(status().isUnauthorized());
         }
 

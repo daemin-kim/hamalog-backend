@@ -46,7 +46,11 @@ public class CsrfValidationFilter extends OncePerRequestFilter {
         "/auth/signup",
         "/auth/check-email",
         "/auth/csrf-token",
+        // 갱신·refresh token 로그아웃: 네이티브는 본문 refresh token 이 자격 증명이라 CSRF 가 성립하지 않는다.
+        // 웹의 refresh 쿠키(hamalog_refresh)로 온 요청은 RefreshTokenCookies 가 막는다
+        // (SameSite=Strict + X-Client (Web) 필수 → preflight + Origin 허용 목록)
         "/auth/refresh",
+        "/auth/logout/refresh-token",
         "/oauth2/",
         "/v3/api-docs",
         "/swagger-ui",

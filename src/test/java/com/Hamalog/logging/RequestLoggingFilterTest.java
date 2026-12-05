@@ -55,7 +55,6 @@ class RequestLoggingFilterTest {
         MDC.clear();
 
         // Default mock behaviors
-        lenient().when(securityContextUtils.getCurrentUserId()).thenReturn("anonymous");
         lenient().when(securityContextUtils.getClientIpAddress(any(HttpServletRequest.class))).thenReturn("192.168.0.1");
         lenient().when(securityContextUtils.sanitizeUserAgent(any())).thenAnswer(inv -> {
             String ua = inv.getArgument(0);
@@ -79,10 +78,11 @@ class RequestLoggingFilterTest {
         request.setQueryString("page=1&size=10");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        when(securityContextUtils.getCurrentUserId()).thenReturn("user123");
         when(securityContextUtils.sanitizeUserAgent("Mozilla/5.0")).thenReturn("Mozilla/5.0");
 
         doAnswer(invocation -> {
+            // JWT 필터가 인증하면 로그용 주체를 요청 속성에 남긴다 - 이 필터는 체인을 마친 뒤 읽는다
+            request.setAttribute(LoggingConstants.AUTHENTICATED_PRINCIPAL_ATTRIBUTE, "memberId:123");
             HttpServletResponse resp = invocation.getArgument(1);
             resp.setStatus(200);
             return null;
@@ -93,7 +93,7 @@ class RequestLoggingFilterTest {
         ArgumentCaptor<ApiEvent> captor = ArgumentCaptor.forClass(ApiEvent.class);
         verify(structuredLogger, org.mockito.Mockito.atLeastOnce()).api(captor.capture());
         ApiEvent event = captor.getAllValues().get(captor.getAllValues().size() - 1);
-        assertThat(event.getUserId()).isEqualTo("user123");
+        assertThat(event.getUserId()).isEqualTo("memberId:123");
         assertThat(event.getStatusCode()).isEqualTo(200);
         assertThat(event.getRequestType()).isEqualTo("EXTERNAL");
     }

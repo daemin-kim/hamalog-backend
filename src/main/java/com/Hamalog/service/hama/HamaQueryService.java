@@ -82,7 +82,7 @@ public class HamaQueryService {
         }
 
         AvatarCatalog catalog = avatarItemReader.loadCatalog();
-        List<CoinLedgerResponse> unseenRewards = hamaWalletService.unseenRewards(wallet).stream()
+        List<CoinLedgerResponse> unseenRewards = hamaWalletService.unseenRewards(wallet, now).stream()
                 .map(CoinLedgerResponse::from)
                 .toList();
         return new HamaResponse(

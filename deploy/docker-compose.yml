@@ -1,11 +1,13 @@
-# Hamalog 운영 스택 - AWS Lightsail(서울, 2 GB) 한 대
+# Hamalog 운영 스택 - AWS EC2 t4g.small(서울, arm64, 2 GiB) 한 대에 API 와 웹을 같이
 #
 # 서버의 /opt/hamalog 가 저장소 deploy/ 폴더와 같은 구조다 (배포 때마다 CI 가 동기화, .env 는 서버에만 있음).
+# /opt/hamalog/web 은 웹 릴리스 폴더 (앱 저장소 CI 가 scripts/deploy-web.sh 로 채운다, 저장소에는 없음).
 #   cd /opt/hamalog && docker compose ps
 # 자세한 절차: docs/deploy/DEPLOY.md
 #
-# 경로: Cloudflare → Tunnel → cloudflared → nginx:80 → app:8080 → mysql / redis
-# 외부에 공개하는 포트는 없다 (ports: 없음). SSH 만 Lightsail 방화벽에서 연다.
+# 경로: Cloudflare → Tunnel → cloudflared → nginx:80 ─ api.hamalog.shop → app:8080 → mysql / redis
+#                                                    └ hamalog.shop     → /opt/hamalog/web/current (정적 파일)
+# 외부에 공개하는 포트는 없다 (ports: 없음). SSH 만 보안 그룹(EC2)·방화벽에서 연다.
 #
 # 메모리 상한 합계 ≈ 1.85 GB (실사용은 훨씬 적음, 넘치면 2 GB 스왑):
 #   app 900M (힙 60% ≈ 540M) · mysql 640M (버퍼 풀 256M) · redis 160M (maxmemory 128mb)
@@ -38,7 +40,12 @@ services:
   nginx:
     image: nginx:1.30-alpine
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # 파일 하나가 아니라 폴더를 마운트한다. 파일 마운트는 편집기·배포가 파일을 새로 만들면(inode 교체)
+      # 컨테이너가 예전 파일을 계속 보거나 파일을 잃어서 reload 가 새 설정을 못 읽는다
+      - ./nginx:/etc/nginx/conf.d:ro
+      # 웹 릴리스 폴더 통째로 (current 링크가 아니라 그 부모를 마운트해야 링크를 바꾼 것이 컨테이너에 바로 보인다).
+      # 폴더가 없으면 Docker 가 root 소유로 만들어 deploy-web.sh 가 못 쓰므로 server-bootstrap.sh 가 먼저 만든다
+      - ./web:/srv/hamalog/web:ro
     environment:
       TZ: Asia/Seoul
     depends_on:
@@ -82,6 +89,8 @@ services:
       JWT_EXPIRY: ${JWT_EXPIRY:-1800000}
       JWT_REFRESH_TOKEN_EXPIRY: ${JWT_REFRESH_TOKEN_EXPIRY:-604800000}
       HAMALOG_ENCRYPTION_KEY: ${HAMALOG_ENCRYPTION_KEY:?HAMALOG_ENCRYPTION_KEY 를 .env 에 넣으세요}
+      # 키를 일부러 바꿀 때만 한 번 true (DB 에 기록된 키 지문을 덮어씀, 예전 키의 암호화 데이터는 못 읽음). 기동 확인 뒤 .env 에서 지운다 (DEPLOY.md 10장)
+      HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE: ${HAMALOG_ENCRYPTION_ACCEPT_KEY_CHANGE:-false}
       # 앱 로그인 (비어 있으면 그 로그인만 거절된다)
       KAKAO_APP_ID: ${KAKAO_APP_ID:-}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
@@ -94,8 +103,8 @@ services:
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-https://api.hamalog.shop/login/oauth2/code/kakao}
       # 약관 버전 - 앱의 약관 상수와 같이 올린다
       TERMS_VERSION: ${TERMS_VERSION:?TERMS_VERSION 을 .env 에 넣으세요}
-      # CORS (웹 Origin 만, 네이티브 앱은 무관)
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://api.hamalog.shop}
+      # CORS (웹 Origin 만, 네이티브 앱은 무관). 웹 앱 https://hamalog.shop 이 API 를 부른다
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://hamalog.shop,https://api.hamalog.shop}
       FRONTEND_URL: ${FRONTEND_URL:-https://api.hamalog.shop}
       # 요청 제한 (IP 당)
       RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-5}
@@ -111,6 +120,14 @@ services:
     volumes:
       - uploads:/data/hamalog/images
       - app-logs:/app/logs
+    # 하드닝: 루트 파일시스템 읽기 전용 (쓰는 곳은 위 두 볼륨과 /tmp 뿐), 권한(capability) 없음, setuid 로 권한 상승 금지
+    read_only: true
+    tmpfs:
+      # Tomcat 작업 폴더·multipart 업로드 임시 파일(사진 5MB)·JVM hsperfdata. 메모리 상한(900M)에 포함된다
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       mysql:
         condition: service_healthy
@@ -120,7 +137,8 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
       interval: 15s
       timeout: 5s
-      start_period: 180s
+      # 버스트형 2 vCPU: CPU 크레딧이 바닥나면 기동이 3~4배 느려진다 (리허설: CPU 1개 40초, 0.4개 164초)
+      start_period: 300s
       retries: 4
     stop_grace_period: 30s
     restart: unless-stopped
@@ -164,7 +182,9 @@ services:
       TZ: Asia/Seoul
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 를 .env 에 넣으세요}
     # 토큰 블랙리스트·세션 폐기 기록이 있어 AOF 로 재시작해도 남긴다.
-    # 메모리가 차면 남은 TTL 이 가장 짧은 키부터 지운다 (캐시·곧 만료될 블랙리스트 → 영향이 가장 작음)
+    # 키는 전부 보안 상태다 (블랙리스트·세션 폐기·로그인 실패/잠금·복구 토큰·요청 제한, 캐시 없음).
+    # 메모리가 차도 지우지 않는다 (noeviction): volatile-ttl 이면 TTL 이 짧은 로그인 잠금(15분)·복구 토큰(5분)부터
+    # 지워져, 메모리를 채우는 것만으로 잠금·제한을 풀 수 있었다. 대신 꽉 차면 쓰기가 실패하므로 128mb(실사용 수 MB)로 여유를 둔다
     command:
       - sh
       - -c
@@ -173,7 +193,7 @@ services:
         --requirepass "$$REDIS_PASSWORD"
         --appendonly yes
         --maxmemory 128mb
-        --maxmemory-policy volatile-ttl
+        --maxmemory-policy noeviction
         --protected-mode yes
     volumes:
       - redis-data:/data

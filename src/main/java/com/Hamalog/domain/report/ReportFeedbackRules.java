@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
  * 복약  | 셀 회차 0 → 없음                                 | 먹은 비율이 이전 기간보다 10%p 이상 차이 → RATE_UP / RATE_DOWN
  *       | 먹음 0 → NOT_TAKEN                              | 최근 7일 안에 기록 없는 회차(MISSED) → BACKFILL_HINT
  *       | 전부 먹음 → ALL_TAKEN, 그 밖 → TAKEN             | (NOT_TAKEN 이면 비율 변화 대신 BACKFILL_HINT 만)
- * 수면  | 매일 기록 → AVERAGE_ALL_DAYS, 아니면 AVERAGE      | 이전 기간도 3일 이상 기록 && 평균 차이 30분 이상 → LONGER / SHORTER
+ * 수면  | 매일 기록 → AVERAGE_ALL_DAYS, 아니면 AVERAGE      | 이전 기간도 3일 이상 기록 && 평균 차이 15분 이상 → LONGER / SHORTER, 아니면 SIMILAR
  * 증상  | 매일 기록 → AVERAGE_ALL_DAYS, 아니면 AVERAGE      | 최고점까지 이틀 이상 점수가 오름 → TOP_RISING, 아니면 TOP
  * 마음  | 최다 기분 1개 → TOP, 동률 → TOP_TIE               | 이전 기간도 3일 이상 && 이전 최다 기분(1개)이 이번 최다에 없음 → PREVIOUS_TOP
  * </pre>
@@ -155,7 +155,9 @@ public final class ReportFeedbackRules {
 
         // 변화 문장은 먹은 회차가 있을 때만 (0번이면 '비율이 줄었어요'는 의미가 없다)
         if (current.takenTotal() > 0 && previous.counted() > 0) {
-            int diff = (int) Math.round(current.rate() - previous.rate());
+            // 반올림하지 않은 차이로 비교한다 - Math.round 는 음수 .5 를 0 쪽으로 올려(-9.5 → -9) 같은 크기의 증가·감소가
+            // 다르게 판정됐다 (+9.5 는 변화 문장, -9.5 는 아님)
+            double diff = current.rate() - previous.rate();
             if (Math.abs(diff) >= MEDICATION_RATE_CHANGE_THRESHOLD) {
                 // 차이를 '%'로 쓰면 실제로는 %p 라 부정확하다 → 그 전 기간 값을 괄호로 보여준다
                 values.put("prevRate", ReportText.score(previous.rate()));

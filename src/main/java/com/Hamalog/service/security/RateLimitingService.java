@@ -2,6 +2,7 @@ package com.Hamalog.service.security;
 
 import com.Hamalog.config.RateLimitProperties;
 import com.Hamalog.security.LoginIds;
+import com.Hamalog.security.filter.TrustedProxyService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -27,8 +28,12 @@ import org.springframework.stereotype.Service;
  * <ul>
  *   <li>인증 API: <b>IP + 로그인 ID</b> 버킷(분 5·시간 20)과, 로그인 ID 를 바꿔 가며 두드리는 것을 막는 <b>IP</b> 버킷
  *       (분 30·시간 300, {@code hamalog.rate-limit.auth-ip.*}). 로그인 ID 가 없는 요청(카카오·Apple 토큰 교환, 로그아웃,
- *       탈퇴 취소)은 IP 버킷만 쓴다.</li>
- *   <li>인증된 API: access token 의 <b>회원 ID</b> (서명이 맞는 토큰일 때만), 그 밖에는 IP.</li>
+ *       탈퇴 취소)은 IP 버킷만 쓴다. 로그인 ID 는 정규형 해시로 키를 만든다 — 형식({@link LoginIds#PATTERN})을 통과해
+ *       DB 까지 가는 값(소문자 ASCII 이메일)에서는 정규형이 곧 DB 의 같음이다.</li>
+ *   <li>인증이 필요한 API ({@link ApiCategory}): access token 의 <b>회원 ID</b> (서명이 맞는 토큰일 때만), 그 밖에는 IP.
+ *       모든 경로가 회원 기본 버킷(분 120·시간 3000, {@code member.*})을 쓰고, 건강 기록 쓰기(분 60·시간 1000, {@code api.*})와
+ *       무거운 조회(분 30·시간 300, {@code heavy.*})는 자기 버킷을 함께 쓴다. 예전에는 건강 기록 4개 경로만 셌다.</li>
+ *   <li>IP 키의 IPv6 주소는 /64 로 묶는다 ({@link TrustedProxyService#rateLimitBucket}).</li>
  * </ul>
  * 한 요청이 쓰는 모든 버킷을 Lua 한 번으로 확인·기록한다 (원자적: 한도 확인과 기록 사이에 다른 요청이 끼지 못한다).
  * 한 버킷이라도 넘으면 어느 버킷에도 기록하지 않는다. 같은 밀리초의 요청도 따로 세도록 ZSET 멤버는 매번 고유하다
@@ -104,6 +109,16 @@ public class RateLimitingService {
     /** 버킷 하나 = 키 + 분·시간 한도 */
     private record Bucket(String key, int perMinute, int perHour) {}
 
+    /** 인증이 필요한 API 의 종류 — 회원 기본 버킷에 더해 쓰는 버킷이 다르다 */
+    public enum ApiCategory {
+        /** 기본 버킷만 */
+        DEFAULT,
+        /** 건강 기록 쓰기 (복약 기록·회차·약·증상): {@code api.*} 버킷도 */
+        RECORD,
+        /** 무거운 조회 (내보내기·리포트·복약 통계·홈 달력): {@code heavy.*} 버킷도 */
+        HEAVY
+    }
+
     /**
      * 판정 결과
      *
@@ -140,28 +155,41 @@ public class RateLimitingService {
     public Decision consumeAuth(String clientIp, String loginId) {
         RateLimitProperties.Auth auth = properties.getAuth();
         RateLimitProperties.AuthIp authIp = properties.getAuthIp();
+        String ip = TrustedProxyService.rateLimitBucket(clientIp);
         List<Bucket> buckets = new ArrayList<>(2);
         if (loginId != null && !loginId.isBlank()) {
-            buckets.add(new Bucket("auth:ip:" + clientIp + ":id:" + LoginIds.canonicalHash(loginId).substring(0, 16),
+            buckets.add(new Bucket("auth:ip:" + ip + ":id:" + LoginIds.canonicalHash(loginId).substring(0, 16),
                     auth.getPerMinute(), auth.getPerHour()));
         }
-        buckets.add(new Bucket("auth-ip:" + clientIp, authIp.getPerMinute(), authIp.getPerHour()));
+        buckets.add(new Bucket("auth-ip:" + ip, authIp.getPerMinute(), authIp.getPerHour()));
         Decision decision = consume(buckets);
         recordMetric("auth", decision.allowed());
         return decision;
     }
 
     /**
-     * 인증된(또는 인증이 필요한) API 한 번.
+     * 인증이 필요한(또는 인증된) API 한 번. 회원 기본 버킷과, 종류에 따라 건강 기록·무거운 조회 버킷을 함께 센다.
+     * 응답 헤더의 한도는 가장 좁은 종류의 버킷 값이다.
      *
      * @param memberId 서명이 맞는 access token 의 회원 ID (없으면 null → IP)
      * @param clientIp 클라이언트 IP
+     * @param category 경로 종류
      */
-    public Decision consumeApi(Long memberId, String clientIp) {
-        RateLimitProperties.Api api = properties.getApi();
-        String key = memberId != null ? "api:member:" + memberId : "api:ip:" + clientIp;
-        Decision decision = consume(List.of(new Bucket(key, api.getPerMinute(), api.getPerHour())));
-        recordMetric("api", decision.allowed());
+    public Decision consumeApi(Long memberId, String clientIp, ApiCategory category) {
+        String who = memberId != null ? "member:" + memberId : "ip:" + TrustedProxyService.rateLimitBucket(clientIp);
+        List<Bucket> buckets = new ArrayList<>(2);
+        if (category == ApiCategory.RECORD) {
+            RateLimitProperties.Api api = properties.getApi();
+            buckets.add(new Bucket("api:" + who, api.getPerMinute(), api.getPerHour()));
+        } else if (category == ApiCategory.HEAVY) {
+            RateLimitProperties.Heavy heavy = properties.getHeavy();
+            buckets.add(new Bucket("heavy:" + who, heavy.getPerMinute(), heavy.getPerHour()));
+        }
+        RateLimitProperties.Member member = properties.getMember();
+        buckets.add(new Bucket("member-api:" + who, member.getPerMinute(), member.getPerHour()));
+        Decision decision = consume(buckets);
+        recordMetric(category == ApiCategory.DEFAULT ? "api" : "api-" + category.name().toLowerCase(java.util.Locale.ROOT),
+                decision.allowed());
         return decision;
     }
 

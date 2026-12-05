@@ -5,6 +5,7 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,7 +14,6 @@ import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.service.oauth2.KakaoApiClient;
 import com.Hamalog.service.oauth2.KakaoTokenInfo;
 import com.Hamalog.service.oauth2.KakaoUserInfo;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 탈퇴 유예 중 로그인 차단 · 복구 토큰으로 탈퇴 취소 E2E (hamalog-app ux/screens/auth.md §2-1, D11/G6)
@@ -80,9 +81,9 @@ class AccountRestoreE2ETest extends BaseE2ETest {
                 .andExpect(jsonPath("$.details.deletionDueAt").isString())
                 .andExpect(jsonPath("$.details.restoreToken").isString())
                 .andExpect(jsonPath("$.details.restoreTokenExpiresIn").value(300)));
-        String restoreToken = blocked.at("/details/restoreToken").asText();
+        String restoreToken = blocked.at("/details/restoreToken").asString();
         Member scheduled = memberRepository.findByLoginId(testLoginId).orElseThrow();
-        assertThat(blocked.at("/details/deletionDueAt").asText()).isEqualTo(
+        assertThat(blocked.at("/details/deletionDueAt").asString()).isEqualTo(
                 scheduled.getDeletionDueAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
 
         JsonNode restored = body(restore(restoreToken)
@@ -93,7 +94,7 @@ class AccountRestoreE2ETest extends BaseE2ETest {
         assertThat(memberRepository.findByLoginId(testLoginId).orElseThrow().isDeletionScheduled()).isFalse();
 
         mockMvc.perform(get("/member/profile")
-                        .header("Authorization", "Bearer " + restored.get("access_token").asText()))
+                        .header("Authorization", "Bearer " + restored.get("access_token").asString()))
                 .andExpect(status().isOk());
         // 1회용: 다시 쓰면 401 (앱은 "다시 로그인해 주세요")
         restore(restoreToken)
@@ -112,9 +113,9 @@ class AccountRestoreE2ETest extends BaseE2ETest {
         loginAsTestMember();
         requestDeletion();
         String first = body(loginRequest(testLoginId, TEST_PASSWORD).andExpect(status().isForbidden()))
-                .at("/details/restoreToken").asText();
+                .at("/details/restoreToken").asString();
         String second = body(loginRequest(testLoginId, TEST_PASSWORD).andExpect(status().isForbidden()))
-                .at("/details/restoreToken").asText();
+                .at("/details/restoreToken").asString();
 
         restore(first).andExpect(status().isOk());
         restore(second)
@@ -125,6 +126,38 @@ class AccountRestoreE2ETest extends BaseE2ETest {
         assertThat(memberDataPurgeService.purgeIfStillDue(testMember.getMemberId(), LocalDateTime.now().plusDays(31)))
                 .isFalse();
         assertThat(memberRepository.findById(testMember.getMemberId())).isPresent();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("웹 앱(X-Client (Web)) 복구: refresh token 은 hamalog_refresh 쿠키로, 본문은 null - 그 쿠키로 갱신된다")
+    void webRestoreSetsRefreshCookie() throws Exception {
+        loginAsTestMember();
+        requestDeletion();
+        String restoreToken = body(loginRequest(testLoginId, TEST_PASSWORD).andExpect(status().isForbidden()))
+                .at("/details/restoreToken").asString();
+
+        var response = mockMvc.perform(post("/auth/account/restore")
+                        .header("X-Client", "hamalog-app/1.0 (Web)")
+                        .header("Origin", "http://localhost:3000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"restoreToken\":\"" + restoreToken + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").isNotEmpty())
+                .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                .andExpect(cookie().secure("hamalog_refresh", true))
+                .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                .andExpect(cookie().path("hamalog_refresh", "/auth"))
+                .andReturn().getResponse();
+
+        mockMvc.perform(post("/auth/refresh")
+                        .header("X-Client", "hamalog-app/1.0 (Web)")
+                        .header("Origin", "http://localhost:3000")
+                        .cookie(new jakarta.servlet.http.Cookie("hamalog_refresh",
+                                response.getCookie("hamalog_refresh").getValue())))
+                .andExpect(status().isOk())
+                .andExpect(cookie().exists("hamalog_refresh"));
     }
 
     @Test
@@ -166,7 +199,7 @@ class AccountRestoreE2ETest extends BaseE2ETest {
                         .header("Authorization", "Bearer " + session.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(String.format("{\"loginId\":\"%s\",\"password\":\"%s\"}", testLoginId, TEST_PASSWORD)))
-                .andExpect(status().isForbidden())).at("/details/restoreToken").asText();
+                .andExpect(status().isForbidden())).at("/details/restoreToken").asString();
         mockMvc.perform(post("/auth/account/restore")
                         .header("Authorization", "Bearer " + session.token())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -184,13 +217,13 @@ class AccountRestoreE2ETest extends BaseE2ETest {
         JsonNode first = body(mockMvc.perform(post("/oauth2/kakao/token").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"kakaoAccessToken\":\"kakao-token\"}")).andExpect(status().isOk()));
         mockMvc.perform(delete("/auth/account")
-                        .header("Authorization", "Bearer " + first.get("access_token").asText()))
+                        .header("Authorization", "Bearer " + first.get("access_token").asString()))
                 .andExpect(status().isNoContent());
 
         String restoreToken = body(mockMvc.perform(post("/oauth2/kakao/token").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"kakaoAccessToken\":\"kakao-token\"}"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCOUNT_DELETION_SCHEDULED"))).at("/details/restoreToken").asText();
+                .andExpect(jsonPath("$.code").value("ACCOUNT_DELETION_SCHEDULED"))).at("/details/restoreToken").asString();
 
         restore(restoreToken)
                 .andExpect(status().isOk())

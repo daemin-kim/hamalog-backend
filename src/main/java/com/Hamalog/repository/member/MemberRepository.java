@@ -15,6 +15,13 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     boolean existsByLoginId(String loginId);
 
     /**
+     * 로그인 ID 로 회원 ID 만 (로그인 시도 횟수 키). 비교는 DB 콜레이션(utf8mb4_unicode_ci)을 따르므로
+     * 대소문자 등만 다른 ID 도 같은 회원을 찾는다 — 그래서 잠금을 회원 ID 로 세면 변형 ID 로 새 횟수를 얻지 못한다.
+     */
+    @Query("SELECT m.memberId FROM Member m WHERE m.loginId = :loginId")
+    Optional<Long> findMemberIdByLoginId(@Param("loginId") String loginId);
+
+    /**
      * 회원 행 잠금 읽기 (SELECT … FOR UPDATE). 탈퇴 취소와 최종 삭제가 같은 회원을 동시에 다루지 않게 한다.
      * 쓰기 트랜잭션 안에서만 부를 수 있다.
      */

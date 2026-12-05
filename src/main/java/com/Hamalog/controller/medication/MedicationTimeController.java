@@ -4,10 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.medication.request.MedicationTimeCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationTimeUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationTimeResponse;
-import com.Hamalog.exception.CustomException;
-import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.security.annotation.CurrentMemberId;
-import com.Hamalog.security.annotation.RequireResourceOwnership;
 import com.Hamalog.service.medication.MedicationTimeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -39,20 +36,15 @@ public class MedicationTimeController {
                     content = @Content(mediaType = "application/json",
                             array = @ArraySchema(schema = @Schema(implementation = MedicationTimeResponse.class)))),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "복약 스케줄을 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "복약 스케줄을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @GetMapping(ApiVersion.MEDICATION_SCHEDULE + "/{schedule-id}/times")
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "schedule-id",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<List<MedicationTimeResponse>> getMedicationTimes(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
-            @PathVariable("schedule-id") Long scheduleId
+            @PathVariable("schedule-id") Long scheduleId,
+            @CurrentMemberId Long memberId
     ) {
-        List<MedicationTimeResponse> times = medicationTimeService.getMedicationTimes(scheduleId);
+        List<MedicationTimeResponse> times = medicationTimeService.getMedicationTimes(memberId, scheduleId);
         return ResponseEntity.ok(times);
     }
 
@@ -64,21 +56,17 @@ public class MedicationTimeController {
                             schema = @Schema(implementation = MedicationTimeResponse.class))),
             @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "복약 스케줄을 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "복약 스케줄을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @PostMapping(ApiVersion.MEDICATION_SCHEDULE + "/{schedule-id}/times")
-    @RequireResourceOwnership(
-            resourceType = RequireResourceOwnership.ResourceType.MEDICATION_SCHEDULE,
-            paramName = "schedule-id",
-            strategy = RequireResourceOwnership.OwnershipStrategy.DIRECT
-    )
     public ResponseEntity<MedicationTimeResponse> createMedicationTime(
             @Parameter(description = "복약 스케줄 ID", required = true, example = "1", in = ParameterIn.PATH)
             @PathVariable("schedule-id") Long scheduleId,
-            @Valid @RequestBody MedicationTimeCreateRequest request
+            @Valid @RequestBody MedicationTimeCreateRequest request,
+            @CurrentMemberId Long memberId
     ) {
-        MedicationTimeResponse response = medicationTimeService.createMedicationTime(scheduleId, request);
+        MedicationTimeResponse response = medicationTimeService.createMedicationTime(memberId, scheduleId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -92,8 +80,8 @@ public class MedicationTimeController {
                             schema = @Schema(implementation = MedicationTimeResponse.class))),
             @ApiResponse(responseCode = "400", description = "잘못된 요청", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "알림 시간을 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "알림 시간을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @PutMapping("/medication-time/{time-id}")
     public ResponseEntity<MedicationTimeResponse> updateMedicationTime(
@@ -102,8 +90,7 @@ public class MedicationTimeController {
             @Valid @RequestBody MedicationTimeUpdateRequest request,
             @CurrentMemberId Long memberId
     ) {
-        validateTimeOwnership(timeId, memberId);
-        MedicationTimeResponse response = medicationTimeService.updateMedicationTime(timeId, request);
+        MedicationTimeResponse response = medicationTimeService.updateMedicationTime(memberId, timeId, request);
         return ResponseEntity.ok(response);
     }
 
@@ -112,8 +99,7 @@ public class MedicationTimeController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "알림 시간 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "알림 시간을 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "알림 시간을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @DeleteMapping("/medication-time/{time-id}")
     public ResponseEntity<Void> deleteMedicationTime(
@@ -121,14 +107,7 @@ public class MedicationTimeController {
             @PathVariable("time-id") Long timeId,
             @CurrentMemberId Long memberId
     ) {
-        validateTimeOwnership(timeId, memberId);
-        medicationTimeService.deleteMedicationTime(timeId);
+        medicationTimeService.deleteMedicationTime(memberId, timeId);
         return ResponseEntity.noContent().build();
-    }
-
-    private void validateTimeOwnership(Long timeId, Long memberId) {
-        if (!medicationTimeService.isOwnedByMember(timeId, memberId)) {
-            throw new CustomException(ErrorCode.FORBIDDEN);
-        }
     }
 }

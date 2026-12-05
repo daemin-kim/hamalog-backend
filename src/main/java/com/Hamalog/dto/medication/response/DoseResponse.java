@@ -29,6 +29,10 @@ public record DoseResponse(
         @Schema(description = "약 사진 등록 여부", example = "true")
         boolean hasImage,
 
+        @Schema(description = "사진 버전 (스케줄 응답의 imageVersion 과 같은 값, 사진을 바꿀 때마다 달라짐) - 이미지 캐시 키. 사진 없으면 null",
+                example = "f18fa579-c0c7-4058-b033-17ce3ba59591.png", nullable = true)
+        String imageVersion,
+
         @Schema(description = "예정 일시 (04:00 이전 복용 시각은 다음 날짜)", example = "2026-11-29T09:00:00")
         LocalDateTime plannedAt,
 
@@ -77,6 +81,7 @@ public record DoseResponse(
                 schedule.getName(),
                 schedule.getMemo(),
                 schedule.hasImage(),
+                schedule.hasImage() ? schedule.getImagePath() : null,
                 dose.plannedAt(),
                 dose.status(),
                 schedule.isBeforeRegistration(dose.time(), dose.date()),
@@ -94,7 +99,7 @@ public record DoseResponse(
      * 기록 응답: 지급된 미션 보상을 붙인다
      */
     public DoseResponse withRewards(List<MissionRewardResponse> rewards) {
-        return new DoseResponse(scheduleId, timeId, name, memo, hasImage, plannedAt, status, beforeRegistration, recordId,
+        return new DoseResponse(scheduleId, timeId, name, memo, hasImage, imageVersion, plannedAt, status, beforeRegistration, recordId,
                 takenAt,
                 takenCount, doseIndex, totalCount, group, List.copyOf(rewards));
     }

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -45,6 +46,10 @@ public class MedicationRecord {
     @Column(name = "is_take_medication", nullable = false)
     private Boolean isTakeMedication;
 
+    /**
+     * 실제 복용 시각. 컬럼이 초 단위(DATETIME, V1)라 초 아래는 버리고 넣는다 - MySQL 은 TIME_TRUNCATE_FRACTIONAL 로 버려 저장하므로,
+     * 그대로 두면 저장 직후 응답(09:10:00.789)과 다시 읽은 값(09:10:00)이 달랐다.
+     */
     @Column(name = "real_take_time")
     private LocalDateTime realTakeTime;
 
@@ -66,7 +71,7 @@ public class MedicationRecord {
         this.medicationTime = medicationTime;
         this.scheduledDate = scheduledDate;
         this.isTakeMedication = isTakeMedication;
-        this.realTakeTime = realTakeTime;
+        this.realTakeTime = toSeconds(realTakeTime);
     }
 
     // ========== 도메인 로직 (비즈니스 규칙) ==========
@@ -161,7 +166,7 @@ public class MedicationRecord {
             LocalDateTime realTakeTime
     ) {
         this.isTakeMedication = isTakeMedication;
-        this.realTakeTime = realTakeTime;
+        this.realTakeTime = toSeconds(realTakeTime);
     }
 
     /**
@@ -170,7 +175,11 @@ public class MedicationRecord {
      */
     public void markAsTaken(LocalDateTime takeTime) {
         this.isTakeMedication = true;
-        this.realTakeTime = takeTime;
+        this.realTakeTime = toSeconds(takeTime);
+    }
+
+    private static LocalDateTime toSeconds(LocalDateTime dateTime) {
+        return dateTime == null ? null : dateTime.truncatedTo(ChronoUnit.SECONDS);
     }
 
     /**

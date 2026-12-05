@@ -2,6 +2,7 @@ package com.Hamalog.service.diary;
 
 import com.Hamalog.domain.diary.DiaryType;
 import com.Hamalog.domain.diary.MoodDiary;
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.dto.diary.request.MoodDiaryCreateRequest;
 import com.Hamalog.dto.diary.request.MoodDiaryUpdateRequest;
@@ -9,21 +10,26 @@ import com.Hamalog.dto.diary.response.MoodDiaryListResponse;
 import com.Hamalog.dto.diary.response.MoodDiaryResponse;
 import com.Hamalog.dto.hama.response.MissionRewardResponse;
 import com.Hamalog.exception.DataIntegrityViolations;
+import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.diary.DiaryAlreadyExistsException;
 import com.Hamalog.exception.diary.InvalidDiaryTypeException;
 import com.Hamalog.exception.diary.MoodDiaryNotFoundException;
 import com.Hamalog.exception.member.MemberNotFoundException;
+import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.diary.MoodDiaryRepository;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.service.common.PageRequests;
 import com.Hamalog.service.hama.MissionRewardService;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -38,6 +44,7 @@ public class MoodDiaryService {
     private final MoodDiaryRepository moodDiaryRepository;
     private final MemberRepository memberRepository;
     private final MissionRewardService missionRewardService;
+    private final Clock clock;
 
     /**
      * 마음 일기 생성
@@ -48,6 +55,8 @@ public class MoodDiaryService {
     @Transactional(rollbackFor = {Exception.class}, isolation = Isolation.READ_COMMITTED)
     public MoodDiaryResponse createMoodDiary(Long memberId, MoodDiaryCreateRequest request) {
         log.info("마음 일기 생성 시작 - memberId: {}, diaryDate: {}", memberId, request.diaryDate());
+
+        validateNotFutureDate(request.diaryDate());
 
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
@@ -86,6 +95,18 @@ public class MoodDiaryService {
         }
     }
 
+    /**
+     * 일기 날짜는 오늘(04:00 기준 논리적 날짜)까지 - 아직 오지 않은 날은 400 INVALID_INPUT + violations.diaryDate
+     * (예전에는 2099-01-01 일기도 저장돼 연속 기록일·캘린더에 섞였다)
+     */
+    private void validateNotFutureDate(LocalDate diaryDate) {
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        if (diaryDate != null && diaryDate.isAfter(today)) {
+            throw new InvalidInputException(ErrorCode.INVALID_INPUT,
+                    Map.of("diaryDate", "오늘 이후 날짜에는 일기를 쓸 수 없어요."));
+        }
+    }
+
     public MoodDiaryResponse getMoodDiary(Long moodDiaryId, Long memberId) {
         log.info("마음 일기 조회 - moodDiaryId: {}, memberId: {}", moodDiaryId, memberId);
 
@@ -98,14 +119,11 @@ public class MoodDiaryService {
     public MoodDiaryListResponse getMoodDiariesByMember(Long memberId, int page, int size) {
         log.info("회원 일기 목록 조회 - memberId: {}, page: {}, size: {}", memberId, page, size);
 
-        if (size > 100) {
-            size = 100;
-        }
+        // page < 0·size < 1 은 400, 100 넘는 size 는 100 (예전에는 page=-1 이 500)
+        Pageable pageable = PageRequests.of(page, size);
 
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(MemberNotFoundException::new);
-
-        Pageable pageable = PageRequest.of(page, size);
         Page<MoodDiary> diaryPage = moodDiaryRepository.findByMemberOrderByDiaryDateDesc(member, pageable);
 
         List<MoodDiaryResponse> diaries = diaryPage.getContent().stream()

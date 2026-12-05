@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.Hamalog.security.jwt.JwtTokenProvider;
 import com.Hamalog.service.security.RateLimitingService;
+import com.Hamalog.service.security.RateLimitingService.ApiCategory;
 import com.Hamalog.service.security.RateLimitingService.Decision;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
@@ -117,6 +118,17 @@ class RateLimitingFilterTest {
             assertThat(forwarded.get()).isSameAs(request);
         }
 
+        @Test
+        @DisplayName("JSON 값 뒤에 내용이 더 있어도 컨트롤러처럼 loginId 를 읽는다 (Jackson 3 기본값이면 못 읽음)")
+        void trailingContentAfterJson() throws Exception {
+            when(rateLimitingService.consumeAuth("203.0.113.7", "user@example.com")).thenReturn(ALLOWED);
+
+            filter.doFilterInternal(jsonPost("/auth/login",
+                    "{\"loginId\":\"user@example.com\",\"password\":\"Secret1!\"} trailing"), response, chain);
+
+            verify(rateLimitingService).consumeAuth("203.0.113.7", "user@example.com");
+        }
+
         @ParameterizedTest
         @ValueSource(strings = {"not json", "{\"loginId\": 123}", "[]"})
         @DisplayName("loginId 를 읽지 못하면 그런 요청끼리 같은 IP + '-' 버킷 (엄격한 한도를 피하지 못한다)")
@@ -168,20 +180,21 @@ class RateLimitingFilterTest {
     }
 
     @Nested
-    @DisplayName("건강 기록 API: 회원 ID")
+    @DisplayName("인증이 필요한 API: 회원 ID")
     class ProtectedEndpoints {
 
         @Test
         @DisplayName("서명이 맞는 토큰이면 회원 ID 로 센다 (CGNAT 의 다른 사용자와 한도를 나누지 않는다)")
         void memberKey() throws Exception {
             when(jwtTokenProvider.peekMemberId("good-token")).thenReturn(Optional.of(42L));
-            when(rateLimitingService.consumeApi(42L, "203.0.113.7")).thenReturn(new Decision(true, 60, 1000, 59, 0));
+            when(rateLimitingService.consumeApi(42L, "203.0.113.7", ApiCategory.RECORD))
+                    .thenReturn(new Decision(true, 60, 1000, 59, 0));
             MockHttpServletRequest request = request("GET", "/medication-record/7");
             request.addHeader("Authorization", "Bearer good-token");
 
             filter.doFilterInternal(request, response, chain);
 
-            verify(rateLimitingService).consumeApi(42L, "203.0.113.7");
+            verify(rateLimitingService).consumeApi(42L, "203.0.113.7", ApiCategory.RECORD);
             assertThat(forwarded.get()).isSameAs(request);
         }
 
@@ -189,7 +202,8 @@ class RateLimitingFilterTest {
         @DisplayName("토큰이 없거나 서명이 틀리면 IP 로 센다, 초과면 429")
         void ipKey() throws Exception {
             when(jwtTokenProvider.peekMemberId("forged")).thenReturn(Optional.empty());
-            when(rateLimitingService.consumeApi(null, "203.0.113.7")).thenReturn(new Decision(false, 60, 1000, 0, 3));
+            when(rateLimitingService.consumeApi(null, "203.0.113.7", ApiCategory.RECORD))
+                    .thenReturn(new Decision(false, 60, 1000, 0, 3));
             MockHttpServletRequest request = request("POST", "/side-effect/record");
             request.addHeader("Authorization", "Bearer forged");
 
@@ -199,13 +213,61 @@ class RateLimitingFilterTest {
             assertThat(response.getHeader("Retry-After")).isEqualTo("3");
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"/member/profile", "/member/password", "/auth/sessions", "/auth/login-history",
+                "/mood-diary/list", "/hama", "/notification/settings", "/medication-recordx", "/reports"})
+        @DisplayName("그 밖의 인증이 필요한 경로도 모두 회원 기본 버킷으로 센다 (예전에는 4개 경로만)")
+        void everyAuthenticatedPathIsLimited(String path) throws Exception {
+            when(jwtTokenProvider.peekMemberId("good-token")).thenReturn(Optional.of(42L));
+            when(rateLimitingService.consumeApi(42L, "203.0.113.7", ApiCategory.DEFAULT))
+                    .thenReturn(new Decision(true, 120, 3000, 119, 0));
+            MockHttpServletRequest request = request("PUT", path);
+            request.addHeader("Authorization", "Bearer good-token");
+
+            filter.doFilterInternal(request, response, chain);
+
+            verify(rateLimitingService).consumeApi(42L, "203.0.113.7", ApiCategory.DEFAULT);
+            assertThat(response.getHeader("X-RateLimit-Limit-Minute")).isEqualTo("120");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/export/my-data", "/export/my-data/download", "/export/medication-records", "/report",
+                "/medication-stats/summary", "/medication-stats/adherence", "/home/calendar"})
+        @DisplayName("무거운 조회(내보내기·리포트·복약 통계·홈 달력)는 무거운 버킷도 함께 쓴다")
+        void heavyPaths(String path) {
+            assertThat(RateLimitingFilter.categoryOf(path)).isEqualTo(ApiCategory.HEAVY);
+        }
+
         @Test
-        @DisplayName("세그먼트 단위로 비교한다: /medication-recordx 는 대상이 아니다")
-        void segmentMatch() throws Exception {
-            filter.doFilterInternal(request("GET", "/medication-recordx"), response, chain);
-            filter.doFilterInternal(request("GET", "/public/info"), response, chain);
+        @DisplayName("세그먼트 단위로 비교한다: /medication-recordx·/reports·/home 은 좁은 버킷 대상이 아니다")
+        void segmentMatch() {
+            assertThat(RateLimitingFilter.categoryOf("/medication-record")).isEqualTo(ApiCategory.RECORD);
+            assertThat(RateLimitingFilter.categoryOf("/medication-doses/1/2/2026-11-30")).isEqualTo(ApiCategory.RECORD);
+            assertThat(RateLimitingFilter.categoryOf("/medication-recordx")).isEqualTo(ApiCategory.DEFAULT);
+            assertThat(RateLimitingFilter.categoryOf("/reports")).isEqualTo(ApiCategory.DEFAULT);
+            assertThat(RateLimitingFilter.categoryOf("/home")).isEqualTo(ApiCategory.DEFAULT);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/auth/refresh", "/oauth2/authorization/kakao", "/oauth2/apple/notifications",
+                "/login/oauth2/code/kakao", "/v3/api-docs", "/swagger-ui/index.html", "/swagger-ui.html", "/error",
+                "/actuator/prometheus"})
+        @DisplayName("인증 없이 부르는 경로(토큰 갱신·OAuth2 웹 흐름·문서·에러)는 세지 않는다")
+        void unlimitedPaths(String path) throws Exception {
+            filter.doFilterInternal(request("POST", path), response, chain);
 
             verifyNoInteractions(rateLimitingService);
+            assertThat(forwarded.get()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("refresh token 로그아웃은 인증 API (IP 버킷)")
+        void refreshTokenLogoutIsAuthEndpoint() throws Exception {
+            when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);
+
+            filter.doFilterInternal(request("POST", "/auth/logout/refresh-token"), response, chain);
+
+            verify(rateLimitingService).consumeAuth(eq("203.0.113.7"), isNull());
         }
     }
 

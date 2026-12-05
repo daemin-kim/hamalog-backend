@@ -39,7 +39,8 @@ public class SleepRecordController {
     private final SleepRecordService sleepRecordService;
 
     @Operation(summary = "수면 기록 생성",
-            description = "기록 날짜는 기상 시각의 날짜입니다. 같은 날짜에 기록이 있으면 409 - 앱은 확인 후 PUT 으로 덮어씁니다.")
+            description = "기록 날짜는 기상 시각의 04:00 기준 날짜입니다 (04:00 전 기상은 전날). 같은 날짜에 기록이 있으면 409 - "
+                    + "앱은 확인 후 PUT 으로 덮어씁니다. 기록 날짜가 오늘 뒤면 400.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "생성 성공",
                     content = @Content(mediaType = "application/json",
@@ -99,8 +100,8 @@ public class SleepRecordController {
                             schema = @Schema(implementation = SleepRecordResponse.class))),
             @ApiResponse(responseCode = "400", description = "기상 ≤ 취침 또는 24시간 초과", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 기록", content = @Content),
-            @ApiResponse(responseCode = "404", description = "기록 없음", content = @Content),
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "기록 없음 · 다른 회원의 것도 같은 404", content = @Content),
             @ApiResponse(responseCode = "409", description = "바뀐 날짜에 다른 기록 있음", content = @Content)
     })
     @PutMapping("/{sleep-record-id}")
@@ -117,8 +118,7 @@ public class SleepRecordController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "다른 회원의 기록", content = @Content),
-            @ApiResponse(responseCode = "404", description = "기록 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "기록 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @DeleteMapping("/{sleep-record-id}")
     public ResponseEntity<Void> deleteSleepRecord(

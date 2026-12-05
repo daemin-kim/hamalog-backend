@@ -2,12 +2,13 @@ package com.Hamalog.config;
 
 import com.Hamalog.security.CurrentPrincipalArgumentResolver;
 import com.Hamalog.security.consent.TermsConsentInterceptor;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.HttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverters;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -20,6 +21,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
+
+    private static final MediaType TEXT_PLAIN_UTF8 = new MediaType("text", "plain", StandardCharsets.UTF_8);
 
     private final TextPlainJsonHttpMessageConverter textPlainJsonConverter;
     private final TermsConsentInterceptor termsConsentInterceptor;
@@ -46,27 +49,29 @@ public class WebMvcConfig implements WebMvcConfigurer {
         resolvers.add(new CurrentPrincipalArgumentResolver());
     }
 
+    /**
+     * text/plain 으로 온 JSON 본문을 읽는다 (RN FormData 의 JSON 파트).
+     *
+     * <p>Spring Framework 7 · Spring Boot 4 의 변환기 설정 방식. 예전 {@code extendMessageConverters} 의
+     * {@code instanceof MappingJackson2HttpMessageConverter} 는 Jackson 3 변환기({@link JacksonJsonHttpMessageConverter})를
+     * 찾지 못해 아무 일도 하지 않는다 (JsonContentTypeE2ETest 가 지킨다).
+     */
     @Override
-    public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
-        // TextPlainJsonHttpMessageConverter를 우선순위 높게 추가 (인덱스 0)
-        converters.add(0, textPlainJsonConverter);
-
-        // 기존 MappingJackson2HttpMessageConverter를 찾아서 text/plain 지원 추가
-        for (HttpMessageConverter<?> converter : converters) {
-            if (converter instanceof MappingJackson2HttpMessageConverter jacksonConverter) {
-                List<MediaType> supportedMediaTypes = new ArrayList<>(jacksonConverter.getSupportedMediaTypes());
-
-                // text/plain과 application/octet-stream도 JSON으로 파싱 가능하도록 추가
+    public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
+        // 기본 변환기보다 앞에 둔다 (읽기 전용 - 응답은 Jackson 이 application/json 으로 쓴다)
+        builder.addCustomConverter(textPlainJsonConverter);
+        // Jackson 변환기도 text/plain 을 JSON 으로 읽게 한다
+        builder.configureMessageConverters(converter -> {
+            if (converter instanceof JacksonJsonHttpMessageConverter jackson) {
+                List<MediaType> supportedMediaTypes = new ArrayList<>(jackson.getSupportedMediaTypes());
                 if (!supportedMediaTypes.contains(MediaType.TEXT_PLAIN)) {
                     supportedMediaTypes.add(MediaType.TEXT_PLAIN);
                 }
-                if (!supportedMediaTypes.contains(new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8))) {
-                    supportedMediaTypes.add(new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8));
+                if (!supportedMediaTypes.contains(TEXT_PLAIN_UTF8)) {
+                    supportedMediaTypes.add(TEXT_PLAIN_UTF8);
                 }
-
-                jacksonConverter.setSupportedMediaTypes(supportedMediaTypes);
-                break;
+                jackson.setSupportedMediaTypes(supportedMediaTypes);
             }
-        }
+        });
     }
 }

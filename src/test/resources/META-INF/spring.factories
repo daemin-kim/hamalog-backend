@@ -1,0 +1,3 @@
+# 테스트마다 AppClock(엔티티의 업무 시각)을 그 테스트 컨텍스트의 Clock 빈으로 맞춘다
+org.springframework.test.context.TestExecutionListener=\
+com.Hamalog.support.AppClockTestExecutionListener

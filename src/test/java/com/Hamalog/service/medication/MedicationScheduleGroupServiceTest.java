@@ -165,7 +165,7 @@ class MedicationScheduleGroupServiceTest {
                 ReflectionTestUtils.setField(saved, "medicationScheduleGroupId", 20L);
                 return saved;
             });
-            when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(101L, me), schedule(102L, me)));
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(anyCollection(), eq(1L))).thenReturn(List.of(schedule(101L, me), schedule(102L, me)));
 
             groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest(
                     "영양제", null, MedicationGroupColor.GREEN, List.of(101L, 102L)));
@@ -174,15 +174,17 @@ class MedicationScheduleGroupServiceTest {
         }
 
         @Test
-        @DisplayName("남의 약을 넣으려 하면 403 FORBIDDEN")
+        @DisplayName("남의 약을 넣으려 하면 없는 약과 같게 404")
         void createWithOthersSchedule() {
             when(memberRepository.findById(1L)).thenReturn(Optional.of(me));
             when(groupRepository.saveAndFlush(any(MedicationScheduleGroup.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(201L, other)));
+            // 남의 약은 회원 범위 조회에서 빠진다
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(anyCollection(), eq(1L)))
+                    .thenReturn(List.of());
 
             assertThatThrownBy(() -> groupService.createGroup(1L, new MedicationScheduleGroupCreateRequest(
                     "영양제", null, MedicationGroupColor.GREEN, List.of(201L))))
-                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
         }
     }
 
@@ -195,7 +197,8 @@ class MedicationScheduleGroupServiceTest {
         void renameToDuplicate() {
             when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L))
                     .thenReturn(Optional.of(group(10L, me, "영양제", MedicationGroupColor.GREEN)));
-            when(groupRepository.existsByMember_MemberIdAndName(1L, "정신과 약")).thenReturn(true);
+            when(groupRepository.existsByMember_MemberIdAndNameAndMedicationScheduleGroupIdNot(1L, "정신과 약", 10L))
+                    .thenReturn(true);
 
             assertThatThrownBy(() -> groupService.updateGroup(1L, 10L,
                     new MedicationScheduleGroupUpdateRequest("정신과 약", null, null)))
@@ -223,7 +226,7 @@ class MedicationScheduleGroupServiceTest {
             group.addSchedule(schedule(101L, me));
             group.addSchedule(schedule(102L, me));
             when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L)).thenReturn(Optional.of(group));
-            when(scheduleRepository.findAllById(anyCollection())).thenReturn(List.of(schedule(102L, me), schedule(103L, me)));
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(anyCollection(), eq(1L))).thenReturn(List.of(schedule(102L, me), schedule(103L, me)));
 
             groupService.updateGroup(1L, 10L, new MedicationScheduleGroupUpdateRequest(null, null, null, List.of(102L, 103L)));
 
@@ -251,7 +254,7 @@ class MedicationScheduleGroupServiceTest {
         @DisplayName("내 약을 내 그룹에 넣으면 이전 그룹 연결을 지우고 새로 연결한다")
         void assign() {
             MedicationScheduleGroup group = group(10L, me, "영양제", MedicationGroupColor.GREEN);
-            when(scheduleRepository.findAllById(List.of(101L))).thenReturn(List.of(schedule(101L, me)));
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(java.util.Set.of(101L), 1L)).thenReturn(List.of(schedule(101L, me)));
             when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(10L, 1L)).thenReturn(Optional.of(group));
 
             MedicationScheduleResponse result = groupService.assignGroup(1L, 101L, 10L);
@@ -266,7 +269,7 @@ class MedicationScheduleGroupServiceTest {
         @Test
         @DisplayName("groupId=null 이면 그룹에서 뺀다")
         void unassign() {
-            when(scheduleRepository.findAllById(List.of(101L))).thenReturn(List.of(schedule(101L, me)));
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(java.util.Set.of(101L), 1L)).thenReturn(List.of(schedule(101L, me)));
 
             MedicationScheduleResponse result = groupService.assignGroup(1L, 101L, null);
 
@@ -275,13 +278,16 @@ class MedicationScheduleGroupServiceTest {
         }
 
         @Test
-        @DisplayName("남의 약은 403, 없는 약은 404")
+        @DisplayName("남의 약도 없는 약도 404")
         void othersSchedule() {
-            when(scheduleRepository.findAllById(List.of(201L))).thenReturn(List.of(schedule(201L, other)));
-            when(scheduleRepository.findAllById(List.of(999L))).thenReturn(List.of());
+            // 남의 약도 없는 약도 회원 범위 조회에서 빠진다
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(java.util.Set.of(201L), 1L))
+                    .thenReturn(List.of());
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(java.util.Set.of(999L), 1L))
+                    .thenReturn(List.of());
 
             assertThatThrownBy(() -> groupService.assignGroup(1L, 201L, 10L))
-                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+                    .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
             assertThatThrownBy(() -> groupService.assignGroup(1L, 999L, 10L))
                     .extracting("errorCode").isEqualTo(ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
             verify(linkRepository, never()).deleteByScheduleId(anyLong());
@@ -290,7 +296,7 @@ class MedicationScheduleGroupServiceTest {
         @Test
         @DisplayName("내 약이라도 남의 그룹에는 못 넣는다 (404, 기존 연결도 그대로)")
         void othersGroup() {
-            when(scheduleRepository.findAllById(List.of(101L))).thenReturn(List.of(schedule(101L, me)));
+            when(scheduleRepository.findAllByMedicationScheduleIdInAndMember_MemberId(java.util.Set.of(101L), 1L)).thenReturn(List.of(schedule(101L, me)));
             when(groupRepository.findByMedicationScheduleGroupIdAndMember_MemberId(30L, 1L)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> groupService.assignGroup(1L, 101L, 30L))

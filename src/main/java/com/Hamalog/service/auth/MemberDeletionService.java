@@ -6,6 +6,7 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.repository.member.MemberRepository;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,7 @@ public class MemberDeletionService {
     private final AuthenticationService authenticationService;
     private final LoginSessionService loginSessionService;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     /**
      * 회원을 삭제합니다.
@@ -56,7 +58,7 @@ public class MemberDeletionService {
         }
 
         // 3. 탈퇴 예약 (30일 후 삭제)
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         member.scheduleDeletion(now, 30);
 
         // 3-1. 모든 기기에서 로그아웃 (refresh token 폐기 + access token 즉시 차단)

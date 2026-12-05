@@ -13,7 +13,6 @@ import com.Hamalog.dto.medication.request.MedicationRecordCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationRecordUpdateRequest;
 import com.Hamalog.service.medication.MedicationRecordService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDateTime;
@@ -33,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Medication Record Controller Tests")
@@ -60,7 +60,6 @@ class MedicationRecordControllerTest {
                 .setHandlerExceptionResolvers(new SimpleExceptionResolver())
                 .build();
         objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules(); // Register JavaTimeModule for LocalDateTime
         TestPrincipals.signIn(1L);
     }
 
@@ -99,7 +98,7 @@ class MedicationRecordControllerTest {
         MedicationRecord record2 = createTestMedicationRecord(2L);
         List<MedicationRecord> records = Arrays.asList(record1, record2);
         
-        when(medicationRecordService.getMedicationRecords(scheduleId)).thenReturn(records);
+        when(medicationRecordService.getMedicationRecords(1L, scheduleId)).thenReturn(records);
 
         // when & then
         mockMvc.perform(get("/medication-record/list/{medication-schedule-id}", scheduleId))
@@ -109,7 +108,7 @@ class MedicationRecordControllerTest {
                 .andExpect(jsonPath("$[0].medicationRecordId").value(1L))
                 .andExpect(jsonPath("$[1].medicationRecordId").value(2L));
 
-        verify(medicationRecordService).getMedicationRecords(scheduleId);
+        verify(medicationRecordService).getMedicationRecords(1L, scheduleId);
     }
 
     @Test
@@ -117,14 +116,14 @@ class MedicationRecordControllerTest {
     void getMedicationRecords_NoRecords_ShouldReturnEmptyList() throws Exception {
         // given
         Long scheduleId = 1L;
-        when(medicationRecordService.getMedicationRecords(scheduleId)).thenReturn(Collections.emptyList());
+        when(medicationRecordService.getMedicationRecords(1L, scheduleId)).thenReturn(Collections.emptyList());
 
         // when & then
         mockMvc.perform(get("/medication-record/list/{medication-schedule-id}", scheduleId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
-        verify(medicationRecordService).getMedicationRecords(scheduleId);
+        verify(medicationRecordService).getMedicationRecords(1L, scheduleId);
     }
 
     @Test
@@ -134,7 +133,7 @@ class MedicationRecordControllerTest {
         Long recordId = 1L;
         MedicationRecord record = createTestMedicationRecord(recordId);
         
-        when(medicationRecordService.getMedicationRecord(recordId)).thenReturn(record);
+        when(medicationRecordService.getMedicationRecord(1L, recordId)).thenReturn(record);
 
         // when & then
         mockMvc.perform(get("/medication-record/{medication-record-id}", recordId))
@@ -143,7 +142,7 @@ class MedicationRecordControllerTest {
                 .andExpect(jsonPath("$.medicationRecordId").value(recordId))
                 .andExpect(jsonPath("$.medicationScheduleId").value(1L));
 
-        verify(medicationRecordService).getMedicationRecord(recordId);
+        verify(medicationRecordService).getMedicationRecord(1L, recordId);
     }
 
     @Test
@@ -154,7 +153,7 @@ class MedicationRecordControllerTest {
                 1L, 1L, true, LocalDateTime.now(), null);
         
         MedicationRecord createdRecord = createTestMedicationRecord(1L);
-        when(medicationRecordService.createMedicationRecord(any(MedicationRecordCreateRequest.class)))
+        when(medicationRecordService.createMedicationRecord(eq(1L), any(MedicationRecordCreateRequest.class)))
                 .thenReturn(createdRecord);
 
         // when & then
@@ -165,7 +164,7 @@ class MedicationRecordControllerTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.medicationRecordId").value(1L));
 
-        verify(medicationRecordService).createMedicationRecord(any(MedicationRecordCreateRequest.class));
+        verify(medicationRecordService).createMedicationRecord(eq(1L), any(MedicationRecordCreateRequest.class));
     }
 
     @Test
@@ -176,7 +175,7 @@ class MedicationRecordControllerTest {
                 1L, 1L, true, LocalDateTime.now(), null);
         
         MedicationRecord createdRecord = createTestMedicationRecord(1L);
-        when(medicationRecordService.createMedicationRecord(any(MedicationRecordCreateRequest.class)))
+        when(medicationRecordService.createMedicationRecord(eq(1L), any(MedicationRecordCreateRequest.class)))
                 .thenReturn(createdRecord);
 
         // when & then
@@ -185,7 +184,7 @@ class MedicationRecordControllerTest {
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated());
 
-        verify(medicationRecordService).createMedicationRecord(any(MedicationRecordCreateRequest.class));
+        verify(medicationRecordService).createMedicationRecord(eq(1L), any(MedicationRecordCreateRequest.class));
     }
 
     @Test
@@ -197,7 +196,7 @@ class MedicationRecordControllerTest {
                 true, LocalDateTime.now());
         
         MedicationRecord updatedRecord = createTestMedicationRecord(recordId);
-        when(medicationRecordService.updateMedicationRecord(eq(recordId), any(MedicationRecordUpdateRequest.class)))
+        when(medicationRecordService.updateMedicationRecord(eq(1L), eq(recordId), any(MedicationRecordUpdateRequest.class)))
                 .thenReturn(updatedRecord);
 
         // when & then
@@ -208,7 +207,7 @@ class MedicationRecordControllerTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.medicationRecordId").value(recordId));
 
-        verify(medicationRecordService).updateMedicationRecord(eq(recordId), any(MedicationRecordUpdateRequest.class));
+        verify(medicationRecordService).updateMedicationRecord(eq(1L), eq(recordId), any(MedicationRecordUpdateRequest.class));
     }
 
     @Test
@@ -220,7 +219,7 @@ class MedicationRecordControllerTest {
                 true, LocalDateTime.now());
         
         MedicationRecord updatedRecord = createTestMedicationRecord(recordId);
-        when(medicationRecordService.updateMedicationRecord(eq(recordId), any(MedicationRecordUpdateRequest.class)))
+        when(medicationRecordService.updateMedicationRecord(eq(1L), eq(recordId), any(MedicationRecordUpdateRequest.class)))
                 .thenReturn(updatedRecord);
 
         // when & then
@@ -229,7 +228,7 @@ class MedicationRecordControllerTest {
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk());
 
-        verify(medicationRecordService).updateMedicationRecord(eq(recordId), any(MedicationRecordUpdateRequest.class));
+        verify(medicationRecordService).updateMedicationRecord(eq(1L), eq(recordId), any(MedicationRecordUpdateRequest.class));
     }
 
     @Test
@@ -237,13 +236,13 @@ class MedicationRecordControllerTest {
     void deleteMedicationRecord_ValidId_ShouldReturnNoContent() throws Exception {
         // given
         Long recordId = 1L;
-        doNothing().when(medicationRecordService).deleteMedicationRecord(recordId);
+        doNothing().when(medicationRecordService).deleteMedicationRecord(1L, recordId);
 
         // when & then
         mockMvc.perform(delete("/medication-record/{medication-record-id}", recordId))
                 .andExpect(status().isNoContent());
 
-        verify(medicationRecordService).deleteMedicationRecord(recordId);
+        verify(medicationRecordService).deleteMedicationRecord(1L, recordId);
     }
 
     @Test
@@ -251,14 +250,14 @@ class MedicationRecordControllerTest {
     void getMedicationRecord_ServiceException_ShouldReturnError() throws Exception {
         // given
         Long recordId = 1L;
-        when(medicationRecordService.getMedicationRecord(recordId))
+        when(medicationRecordService.getMedicationRecord(1L, recordId))
                 .thenThrow(new RuntimeException("Service error"));
 
         // when & then
         mockMvc.perform(get("/medication-record/{medication-record-id}", recordId))
                 .andExpect(status().isInternalServerError());
 
-        verify(medicationRecordService).getMedicationRecord(recordId);
+        verify(medicationRecordService).getMedicationRecord(1L, recordId);
     }
 
     @Test

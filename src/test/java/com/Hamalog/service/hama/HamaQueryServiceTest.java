@@ -133,7 +133,8 @@ class HamaQueryServiceTest {
                     new MissionCompletion(MEMBER_ID, MissionCode.ATTENDANCE, "2026-11-29", 5, NOW),
                     new MissionCompletion(MEMBER_ID, MissionCode.DOSE_ALL_RECORDED, "2026-11-29", 10, NOW)));
             CoinLedger reward = CoinLedger.mission(MEMBER_ID, 5, "출석", 1L, "attendance-1", 5, NOW);
-            when(coinLedgerRepository.findByMemberIdAndTypeOrderByCoinLedgerIdAsc(eq(MEMBER_ID), eq(CoinLedgerType.MISSION), any()))
+            when(coinLedgerRepository.findByMemberIdAndTypeAndCreatedAtGreaterThanEqualOrderByCoinLedgerIdAsc(
+                    eq(MEMBER_ID), eq(CoinLedgerType.MISSION), eq(TODAY.atTime(4, 0)), any()))
                     .thenReturn(List.of(reward));
 
             HamaResponse response = service.getHama(MEMBER_ID);

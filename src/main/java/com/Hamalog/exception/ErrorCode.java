@@ -25,7 +25,6 @@ public enum ErrorCode {
     MEDICATION_SCHEDULE_NOT_FOUND(HttpStatus.NOT_FOUND, "SCHEDULE_NOT_FOUND", "복약 스케줄을 찾을 수 없습니다."),
     MEDICATION_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "RECORD_NOT_FOUND", "복약 기록을 찾을 수 없습니다."),
     MEDICATION_TIME_NOT_FOUND(HttpStatus.NOT_FOUND, "TIME_NOT_FOUND", "복약 시간 정보를 찾을 수 없습니다."),
-    INVALID_MEDICATION_SCHEDULE(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE", "유효하지 않은 복약 스케줄입니다."),
     INVALID_PRESCRIPTION_DAYS(HttpStatus.BAD_REQUEST, "INVALID_PRESCRIPTION_DAYS", "처방일수는 1~365일로 입력해 주세요."),
     INVALID_PER_DAY(HttpStatus.BAD_REQUEST, "INVALID_PER_DAY", "1일 복용 횟수는 1회 이상이어야 합니다."),
     INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE", "시작일은 처방일 이후여야 합니다."),
@@ -33,6 +32,9 @@ public enum ErrorCode {
     DUPLICATE_GROUP_NAME(HttpStatus.CONFLICT, "DUPLICATE_GROUP_NAME", "이미 존재하는 그룹 이름입니다."),
     DUPLICATE_MEDICATION_RECORD(HttpStatus.CONFLICT, "DUPLICATE_MEDICATION_RECORD", "해당 날짜의 복용 기록이 이미 있습니다."),
     INVALID_DOSE_DATE(HttpStatus.BAD_REQUEST, "INVALID_DOSE_DATE", "기록할 수 없는 날짜입니다. 복약 기간 안에서 오늘을 포함한 최근 7일만 기록할 수 있습니다."),
+    TOO_MANY_MEDICATION_TIMES(HttpStatus.BAD_REQUEST, "TOO_MANY_MEDICATION_TIMES", "약 하나에 복용 시각은 20개까지 둘 수 있어요."),
+    DUPLICATE_MEDICATION_TIME(HttpStatus.CONFLICT, "DUPLICATE_MEDICATION_TIME", "이미 같은 복용 시각이 있어요."),
+    TOO_MANY_MEDICATION_SCHEDULES(HttpStatus.BAD_REQUEST, "TOO_MANY_MEDICATION_SCHEDULES", "약은 200개까지 등록할 수 있어요."),
 
     // Business Logic Errors - Side Effect
     SIDE_EFFECT_NOT_FOUND(HttpStatus.NOT_FOUND, "SIDE_EFFECT_NOT_FOUND", "부작용 정보를 찾을 수 없습니다."),
@@ -48,6 +50,8 @@ public enum ErrorCode {
 
     // Business Logic Errors - 홈 캘린더 · 하루 로그 · 리포트 (G19 / G21 / G15)
     INVALID_QUERY_RANGE(HttpStatus.BAD_REQUEST, "INVALID_QUERY_RANGE", "조회 기간이 올바르지 않습니다. 시작일은 종료일보다 늦을 수 없고 최대 조회 기간을 넘을 수 없습니다."),
+    /** 같은 회원의 내보내기가 아직 진행 중 (회원당 1개) - Retry-After 와 함께 DetailedCustomException 으로 던진다 */
+    EXPORT_IN_PROGRESS(HttpStatus.TOO_MANY_REQUESTS, "EXPORT_IN_PROGRESS", "이미 내보내기 파일을 만들고 있어요. 잠시 후 다시 시도해 주세요."),
     INVALID_REPORT_PERIOD(HttpStatus.BAD_REQUEST, "INVALID_REPORT_PERIOD", "리포트 기간은 7일, 30일, 60일 중 하나여야 합니다."),
 
     // Business Logic Errors - 하마씨 꾸미기 · 코인 · 미션 (H)
@@ -75,6 +79,10 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "유효하지 않은 Refresh Token입니다."),
     REFRESH_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_EXPIRED", "Refresh Token이 만료되었습니다."),
     REFRESH_TOKEN_REVOKED(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_REVOKED", "폐기된 Refresh Token입니다."),
+    /** 웹(X-Client (Web))이 본문 토큰도 refresh 쿠키도 없이 갱신을 요청 — 첫 방문·로그아웃 뒤·credentials 누락 */
+    REFRESH_TOKEN_MISSING(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_MISSING", "로그인 정보가 없습니다. 다시 로그인해 주세요."),
+    /** refresh 쿠키로 온 요청인데 웹 앱 X-Client 헤더가 없거나 Origin 이 허용 목록 밖 (교차 사이트 요청 차단, RefreshTokenCookies) */
+    REFRESH_COOKIE_REJECTED(HttpStatus.FORBIDDEN, "REFRESH_COOKIE_REJECTED", "허용되지 않은 요청입니다."),
 
     // ===== 계정·약관 동의·카카오 앱 로그인 (2026-11 추가) =====
     KAKAO_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "KAKAO_TOKEN_INVALID", "카카오 로그인 정보가 유효하지 않습니다. 다시 로그인해 주세요."),
@@ -102,6 +110,9 @@ public enum ErrorCode {
     ACCOUNT_DELETION_SCHEDULED(HttpStatus.FORBIDDEN, "ACCOUNT_DELETION_SCHEDULED", "탈퇴를 신청한 계정이에요. 탈퇴를 취소하면 다시 이용할 수 있어요."),
     RESTORE_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "RESTORE_TOKEN_INVALID", "탈퇴 취소 시간이 지났어요. 다시 로그인해 주세요."),
     LOGIN_TEMPORARILY_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "LOGIN_TEMPORARILY_LOCKED", "로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요."),
+    /** 비밀번호 변경에서 현재 비밀번호를 15분 안에 5번 틀림 — 잠그는 응답과 함께 그 요청의 세션도 끝난다 (MemberProfileService) */
+    PASSWORD_CHANGE_TEMPORARILY_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "PASSWORD_CHANGE_TEMPORARILY_LOCKED",
+            "현재 비밀번호를 너무 많이 틀렸어요. 잠시 후 다시 로그인해 주세요."),
     INVALID_REQUEST_PATH(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PATH", "요청 경로가 올바르지 않습니다."),
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "일시적으로 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요."),
     // ===== (계정 보호 끝) =====
@@ -116,7 +127,7 @@ public enum ErrorCode {
 
     // File Errors
     FILE_SAVE_FAIL(HttpStatus.INTERNAL_SERVER_ERROR, "FILE_SAVE_FAIL", "파일 저장에 실패했습니다."),
-    FILE_SIZE_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_SIZE_EXCEEDED", "파일 크기가 제한을 초과했습니다."),
+    FILE_SIZE_EXCEEDED(HttpStatus.CONTENT_TOO_LARGE, "FILE_SIZE_EXCEEDED", "파일 크기가 제한을 초과했습니다."),
     INVALID_FILE_TYPE(HttpStatus.BAD_REQUEST, "INVALID_FILE_TYPE", "지원하지 않는 파일 형식입니다."),
     FILE_NOT_FOUND(HttpStatus.NOT_FOUND, "FILE_NOT_FOUND", "파일을 찾을 수 없습니다."),
 

@@ -53,6 +53,12 @@ class MoodDiaryServiceTest {
     @Mock
     private MissionRewardService missionRewardService;
 
+    /** 업무 시각 (오늘 = 2026-11-29) */
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(
+            LocalDateTime.of(2026, 11, 29, 12, 0).atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant(),
+            java.time.ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private MoodDiaryService moodDiaryService;
 
@@ -159,7 +165,7 @@ class MoodDiaryServiceTest {
     void createMoodDiary_Duplicate_ThrowsException() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                LocalDate.now(),
+                LocalDate.of(2026, 11, 29),
                 MoodType.HAPPY,
                 DiaryType.TEMPLATE,
                 "A1", "A2", "A3", "A4",
@@ -212,7 +218,7 @@ class MoodDiaryServiceTest {
     void createMoodDiary_InvalidTemplate_ThrowsException() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                LocalDate.now(),
+                LocalDate.of(2026, 11, 29),
                 MoodType.HAPPY,
                 DiaryType.TEMPLATE,
                 "A1", null, null, null,
@@ -232,7 +238,7 @@ class MoodDiaryServiceTest {
     void createMoodDiary_MemberNotFound() {
         // given
         MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
-                LocalDate.now(),
+                LocalDate.of(2026, 11, 29),
                 MoodType.HAPPY,
                 DiaryType.FREE_FORM,
                 null, null, null, null,
@@ -434,7 +440,7 @@ class MoodDiaryServiceTest {
     @DisplayName("마음 일기 삭제 성공")
     void deleteMoodDiary_Success() {
         // given
-        MoodDiary diary = buildTemplateDiary(9L, LocalDate.now());
+        MoodDiary diary = buildTemplateDiary(9L, LocalDate.of(2026, 11, 29));
         when(moodDiaryRepository.findByIdAndMemberId(9L, 1L)).thenReturn(Optional.of(diary));
 
         // when
@@ -455,7 +461,7 @@ class MoodDiaryServiceTest {
                 .isInstanceOf(MoodDiaryNotFoundException.class);
     }
 
-    // 소유권 검증 테스트는 ResourceOwnershipValidatorTest로 이동됨
+    // 소유권: 조회·수정·삭제 모두 findByIdAndMemberId 회원 범위 조회 (다른 회원의 일기 = 없는 일기, CrossMemberAccessE2ETest)
 
     private MoodDiary buildTemplateDiary(Long id, LocalDate diaryDate) {
         return MoodDiary.builder()
@@ -482,5 +488,17 @@ class MoodDiaryServiceTest {
                 .freeContent(content)
                 .createdAt(LocalDateTime.of(2025, 12, 2, 10, 0))
                 .build();
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("미래 날짜(04:00 기준 오늘 뒤) 일기는 400 INVALID_INPUT + violations.diaryDate, 저장하지 않는다")
+    void createMoodDiary_FutureDateRejected() {
+        MoodDiaryCreateRequest request = new MoodDiaryCreateRequest(
+                LocalDate.of(2026, 11, 30), MoodType.HAPPY, DiaryType.MOOD_ONLY, null, null, null, null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> moodDiaryService.createMoodDiary(1L, request))
+                .isInstanceOfSatisfying(com.Hamalog.exception.validation.InvalidInputException.class, e ->
+                        org.assertj.core.api.Assertions.assertThat(e.getViolations()).containsOnlyKeys("diaryDate"));
+        org.mockito.Mockito.verify(moodDiaryRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
     }
 }

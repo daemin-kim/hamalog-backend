@@ -4,12 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 등록 전 회차 (UX D44, 현재 시각 2026-11-29 12:00 고정) - 오늘 12:00 에 등록한 08:00·20:00 약
@@ -37,7 +37,7 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(daily.at("/slots/0/summary/beforeRegistration").asInt()).isEqualTo(1);
         assertThat(daily.at("/slots/2/summary/scheduled").asInt()).isEqualTo(1);
         JsonNode morningDose = daily.at("/slots/0/doses/0");
-        assertThat(morningDose.get("status").asText()).isEqualTo("BEFORE_REGISTRATION");
+        assertThat(morningDose.get("status").asString()).isEqualTo("BEFORE_REGISTRATION");
         assertThat(morningDose.get("beforeRegistration").asBoolean()).isTrue();
         assertThat(doseOf(daily, evening).get("beforeRegistration").asBoolean()).isFalse();
         // '(n/전체)' 는 기록 여부와 무관 (D22): 7일 × 2회, 등록 전 08:00 도 과정의 1번째 회차 (QA-025·026)
@@ -52,7 +52,7 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
                         .content("{\"status\":\"TAKEN\"}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(objectMapper.readTree(body).at("/rewards/0/missionCode").asText()).isEqualTo("DOSE_ALL_RECORDED");
+        assertThat(objectMapper.readTree(body).at("/rewards/0/missionCode").asString()).isEqualTo("DOSE_ALL_RECORDED");
 
         // 등록 전 회차도 기록할 수 있고, 기록하면 평소처럼 센다
         recordDose(scheduleId, morning, TODAY, "SKIPPED");
@@ -61,7 +61,7 @@ class BeforeRegistrationE2ETest extends RecordE2ESupport {
         assertThat(after.at("/summary/skipped").asInt()).isEqualTo(1);
         assertThat(after.at("/summary/beforeRegistration").asInt()).isZero();
         assertThat(after.at("/slots/0/summary/scheduled").asInt()).as("기록하면 시간대 카드에도 센다").isEqualTo(1);
-        assertThat(after.at("/slots/0/doses/0/status").asText()).isEqualTo("SKIPPED");
+        assertThat(after.at("/slots/0/doses/0/status").asString()).isEqualTo("SKIPPED");
         // 기록해도 '등록 전 회차' 표시는 남는다 - 앱이 기록을 지울 때 MISSED 가 아니라 BEFORE_REGISTRATION 으로 되돌리게
         assertThat(after.at("/slots/0/doses/0/beforeRegistration").asBoolean()).isTrue();
         assertThat(after.at("/slots/0/doses/0/totalCount").asInt()).as("체크해도 전체 수는 그대로").isEqualTo(14);

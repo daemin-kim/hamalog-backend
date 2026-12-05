@@ -18,9 +18,8 @@ public record SideEffectRecordRequest(
 
         @NotEmpty(message = "{sideEffect.sideEffects.notEmpty}")
         @Size(max = 50, message = "{sideEffect.sideEffects.size}")
-        @Valid
         @Schema(description = "증상 항목 목록 (같은 증상은 한 번만)", requiredMode = Schema.RequiredMode.REQUIRED)
-        List<SideEffectItem> sideEffects
+        List<@Valid SideEffectItem> sideEffects
 ) {
     @Schema(description = "증상 항목")
     public record SideEffectItem(

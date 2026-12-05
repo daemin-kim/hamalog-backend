@@ -40,7 +40,7 @@ class MedicationRecordDomainTest {
         @DisplayName("성공: 복용 완료 상태 확인")
         void shouldReturnTrueWhenTaken() {
             // given
-            MedicationRecord record = createRecord(true, LocalDateTime.now());
+            MedicationRecord record = createRecord(true, LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
 
             // when & then
             assertThat(record.isTaken()).isTrue();
@@ -68,7 +68,7 @@ class MedicationRecordDomainTest {
         void shouldReturnTrueWhenDelayed() {
             // given - 예정 시간 09:00, 실제 복용 10:00 (60분 지연)
             when(mockTime.getTakeTime()).thenReturn(LocalTime.of(9, 0));
-            LocalDateTime realTakeTime = LocalDateTime.now().withHour(10).withMinute(0);
+            LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).withHour(10).withMinute(0);
             MedicationRecord record = createRecord(true, realTakeTime);
 
             // when
@@ -83,7 +83,7 @@ class MedicationRecordDomainTest {
         void shouldReturnFalseWhenOnTime() {
             // given - 예정 시간 09:00, 실제 복용 09:15 (15분 지연)
             when(mockTime.getTakeTime()).thenReturn(LocalTime.of(9, 0));
-            LocalDateTime realTakeTime = LocalDateTime.now().withHour(9).withMinute(15);
+            LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).withHour(9).withMinute(15);
             MedicationRecord record = createRecord(true, realTakeTime);
 
             // when
@@ -116,7 +116,7 @@ class MedicationRecordDomainTest {
         void shouldReturnTrueWhenEarly() {
             // given - 예정 시간 10:00, 실제 복용 09:00 (60분 조기)
             when(mockTime.getTakeTime()).thenReturn(LocalTime.of(10, 0));
-            LocalDateTime realTakeTime = LocalDateTime.now().withHour(9).withMinute(0);
+            LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).withHour(9).withMinute(0);
             MedicationRecord record = createRecord(true, realTakeTime);
 
             // when
@@ -136,7 +136,7 @@ class MedicationRecordDomainTest {
         void shouldReturnTrueWhenOnTime() {
             // given - 예정 시간 09:00, 실제 복용 09:10 (10분 지연)
             when(mockTime.getTakeTime()).thenReturn(LocalTime.of(9, 0));
-            LocalDateTime realTakeTime = LocalDateTime.now().withHour(9).withMinute(10);
+            LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).withHour(9).withMinute(10);
             MedicationRecord record = createRecord(true, realTakeTime);
 
             // when
@@ -156,7 +156,7 @@ class MedicationRecordDomainTest {
         void shouldReturnPositiveWhenDelayed() {
             // given - 예정 시간 09:00, 실제 복용 09:30 (30분 지연)
             when(mockTime.getTakeTime()).thenReturn(LocalTime.of(9, 0));
-            LocalDateTime realTakeTime = LocalDateTime.now().withHour(9).withMinute(30);
+            LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).withHour(9).withMinute(30);
             MedicationRecord record = createRecord(true, realTakeTime);
 
             // when
@@ -171,7 +171,7 @@ class MedicationRecordDomainTest {
         void shouldReturnNegativeWhenEarly() {
             // given - 예정 시간 09:30, 실제 복용 09:00 (30분 조기)
             when(mockTime.getTakeTime()).thenReturn(LocalTime.of(9, 30));
-            LocalDateTime realTakeTime = LocalDateTime.now().withHour(9).withMinute(0);
+            LocalDateTime realTakeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).withHour(9).withMinute(0);
             MedicationRecord record = createRecord(true, realTakeTime);
 
             // when
@@ -191,7 +191,7 @@ class MedicationRecordDomainTest {
         void shouldMarkAsTaken() {
             // given
             MedicationRecord record = createRecord(false, null);
-            LocalDateTime takeTime = LocalDateTime.now();
+            LocalDateTime takeTime = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
             // when
             record.markAsTaken(takeTime);
@@ -205,7 +205,7 @@ class MedicationRecordDomainTest {
         @DisplayName("성공: markAsSkipped로 복용 미완료 처리")
         void shouldMarkAsSkipped() {
             // given
-            MedicationRecord record = createRecord(true, LocalDateTime.now());
+            MedicationRecord record = createRecord(true, LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
 
             // when
             record.markAsSkipped();

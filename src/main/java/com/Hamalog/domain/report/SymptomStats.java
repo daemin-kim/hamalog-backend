@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  * @param totalScore   기간 점수 합
  * @param averageScore 기록한 날의 하루 점수 평균 (소수 첫째 자리). 기록 없으면 null
  * @param daily        기간의 모든 날짜 (기록 없는 날은 0점, 항목 없음)
- * @param top          점수 합이 높은 증상 최대 5개 (점수 합 → 횟수 → 최근 기록 → 이름 순)
+ * @param top          자주 기록한 증상 최대 5개 (기록 횟수 → 점수 합 → 최근 기록 → 이름 순)
  * @param mainCategory 가장 많이 기록된 증상 그룹 (횟수 → 점수 합 → 그룹 순서). 시스템 증상이 없으면 null
  * @param peak         하루 점수가 가장 높은 날 (같으면 최근). 기록 없으면 null
  * @param risingRun    peak 까지 하루 점수가 날마다 높아진 구간 (2일 이상 연속 기록일 때만). 없으면 null
@@ -101,7 +101,7 @@ public record SymptomStats(
     }
 
     /**
-     * 가장 점수가 높은 증상 (top 의 첫 번째). 없으면 null
+     * 가장 자주 기록한 증상 (top 의 첫 번째, 같으면 점수 합이 큰 쪽). 없으면 null
      */
     public TopSymptom topSymptom() {
         return top.isEmpty() ? null : top.get(0);

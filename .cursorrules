@@ -1,15 +1,15 @@
 # Hamalog Project Context for AI Assistants
 
 ## 프로젝트 개요
-Hamalog는 **Spring Boot 3.4.5** 기반의 헬스케어 백엔드 시스템입니다.
+Hamalog는 **Spring Boot 4.1.3** 기반의 헬스케어 백엔드 시스템입니다.
 복약 스케줄 관리, 마음 일기 작성, 부작용 기록 기능을 제공합니다.
 
 ## 기술 스택
 - **Language**: Java 21 (OpenJDK)
-- **Framework**: Spring Boot 3.4.5, Spring Security, Spring Data JPA
+- **Framework**: Spring Boot 4.1.3 (Spring Framework 7, Spring Security 7, Jackson 3 `tools.jackson`), Spring Data JPA
 - **Database**: MySQL 8.0 (Production), H2 (Development/Test)
 - **Cache**: Redis 7 (CSRF 토큰, Rate Limiting, 캐싱)
-- **Auth**: JWT (jjwt 0.12.6) + CSRF 이중 보호
+- **Auth**: JWT (jjwt 0.13.0) + CSRF 이중 보호
 - **Migration**: Flyway
 - **Build**: Gradle
 - **Container**: Docker, Docker Compose
@@ -28,7 +28,7 @@ Domain (엔티티)
 ```
 
 ### 횡단 관심사
-- `ResourceOwnershipAspect` (`security/aspect/`) - `@RequireResourceOwnership` 리소스 소유권 검증 (남아 있는 유일한 Aspect)
+- Aspect 는 없다. 리소스 소유권은 서비스의 회원 범위 조회 (`findBy<Entity>IdAndMember_MemberId`, 아래 '리소스 소유권 검증')
 - `RequestLoggingFilter` - 요청 로그 (요청당 한 줄, `StructuredLogger`)
 - 커밋 뒤 후처리는 필요한 곳만 `@TransactionalEventListener(AFTER_COMMIT)` (예: 탈퇴 접수 → Apple 토큰 폐기)
 
@@ -92,7 +92,7 @@ public class MoodDiaryService {
 
 ### Controller
 - 로그인한 회원은 `@CurrentMemberId Long memberId` 로 받는다 (경로·쿼리·본문에 회원 ID 를 넣지 않음, `@AuthenticationPrincipal`·`SecurityContextHolder` 직접 사용 금지)
-- `@RequireResourceOwnership` 으로 리소스 소유권 검증
+- 리소스 ID 를 받으면 `@CurrentMemberId` 를 서비스에 넘기고, 서비스가 회원 범위로 찾는다 (컨트롤러에서 소유권을 따로 확인하지 않음)
 - `@Valid` 요청 검증
 - ResponseEntity 사용, 결과 문구가 없는 쓰기는 `204 No Content` (문자열 본문 금지)
 
@@ -103,9 +103,8 @@ public class MoodDiaryService {
 public class MoodDiaryController {
 
     @GetMapping("/{id}")
-    @RequireResourceOwnership(resourceType = "MOOD_DIARY", idParam = "id")
-    public ResponseEntity<MoodDiaryResponse> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(service.findById(id));
+    public ResponseEntity<MoodDiaryResponse> getById(@PathVariable Long id, @CurrentMemberId Long memberId) {
+        return ResponseEntity.ok(service.findById(id, memberId));   // 없거나 남의 것 → MOOD_DIARY_NOT_FOUND
     }
 }
 ```
@@ -149,9 +148,13 @@ class MoodDiaryServiceTest {
 ## 주요 패턴
 
 ### 리소스 소유권 검증
+다른 회원의 리소스 ID 는 없는 ID 와 같은 404 `*_NOT_FOUND` (403 아님). 서비스가 회원 ID 를 조건에 넣어 한 번에 찾는다.
 ```java
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
+MedicationSchedule schedule = medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
+        .orElseThrow(MedicationScheduleNotFoundException::new);
 ```
+- `findById` 로 읽고 회원을 비교하지 않는다. 소유권을 본문 검증보다 먼저 본다. 회원 범위 메서드 이름에는 `MemberId` 를 넣는다.
+- `MemberScopedLookupRulesTest`(ArchUnit)가 회원 소유 엔티티를 ID 만으로 읽으면 실패시킨다. 새 API 는 `CrossMemberAccessE2ETest` 에 테스트를 더한다.
 
 
 ### 캐싱

@@ -115,6 +115,16 @@ class TermsConsentE2ETest extends BaseE2ETest {
     }
 
     @Test
+    @DisplayName("필수 약관 항목을 빠뜨려도(null) false 와 같이 400 INVALID_INPUT + violations (예전엔 violations 없는 TERMS_REQUIRED_NOT_AGREED)")
+    void requiredTermOmittedIsRejectedWithViolations() throws Exception {
+        signup(uniqueEmail(), "Hamalog123!", "하마",
+                agreements("{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true}", "null", "v2"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.violations['agreements.required.sensitiveInfo']").value("건강 정보 처리에 동의해 주세요."));
+    }
+
+    @Test
     @DisplayName("약관 동의 없이 가입하면 400")
     void agreementsMissingIsRejected() throws Exception {
         mockMvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
@@ -180,7 +190,7 @@ class TermsConsentE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("빠진 항목(sensitiveInfo)에 동의하지 않으면 400")
+        @DisplayName("빠진 항목(sensitiveInfo)을 보내지 않으면 400 INVALID_INPUT + violations['required.sensitiveInfo']")
         void reConsentWithoutMissingItemRejected() throws Exception {
             makeV1Member();
             loginAsTestMember();
@@ -190,7 +200,8 @@ class TermsConsentE2ETest extends BaseE2ETest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(agreements("{\"ageOver14\":true,\"termsOfService\":true,\"privacyPolicy\":true}", null, "v2")))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("TERMS_REQUIRED_NOT_AGREED"));
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.violations['required.sensitiveInfo']").value("건강 정보 처리에 동의해 주세요."));
         }
     }
 

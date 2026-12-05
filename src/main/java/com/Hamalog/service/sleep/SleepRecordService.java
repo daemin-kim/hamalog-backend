@@ -1,5 +1,6 @@
 package com.Hamalog.service.sleep;
 
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sleep.SleepRecord;
 import com.Hamalog.dto.sleep.request.SleepRecordCreateRequest;
@@ -9,12 +10,15 @@ import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.DataIntegrityViolations;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
+import com.Hamalog.exception.validation.InvalidInputException;
 import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sleep.SleepRecordRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,6 +45,7 @@ public class SleepRecordService {
 
     private final SleepRecordRepository sleepRecordRepository;
     private final MemberRepository memberRepository;
+    private final Clock clock;
 
     /**
      * 수면 기록 생성
@@ -50,6 +55,7 @@ public class SleepRecordService {
     @Transactional(rollbackFor = {Exception.class})
     public SleepRecordResponse createSleepRecord(Long memberId, SleepRecordCreateRequest request) {
         validatePeriod(request.sleepAt(), request.wakeAt());
+        validateNotFutureRecordDate(request.wakeAt());
 
         LocalDate recordDate = SleepRecord.recordDateOf(request.wakeAt());
         if (sleepRecordRepository.existsByMember_MemberIdAndRecordDate(memberId, recordDate)) {
@@ -95,13 +101,14 @@ public class SleepRecordService {
     /**
      * 수면 기록 수정 (전체 교체)
      *
-     * @throws CustomException SLEEP_RECORD_NOT_FOUND(404), FORBIDDEN(403), INVALID_SLEEP_PERIOD(400),
+     * @throws CustomException SLEEP_RECORD_NOT_FOUND(없거나 남의 기록, 404), INVALID_SLEEP_PERIOD(400),
      *                         SLEEP_RECORD_ALREADY_EXISTS(409) - 바뀐 기상 날짜에 다른 기록이 있음
      */
     @Transactional(rollbackFor = {Exception.class})
     public SleepRecordResponse updateSleepRecord(Long memberId, Long sleepRecordId, SleepRecordUpdateRequest request) {
         SleepRecord sleepRecord = findOwnedSleepRecord(memberId, sleepRecordId);
         validatePeriod(request.sleepAt(), request.wakeAt());
+        validateNotFutureRecordDate(request.wakeAt());
 
         LocalDate newRecordDate = SleepRecord.recordDateOf(request.wakeAt());
         if (!newRecordDate.equals(sleepRecord.getRecordDate())
@@ -118,7 +125,7 @@ public class SleepRecordService {
     /**
      * 수면 기록 삭제
      *
-     * @throws CustomException SLEEP_RECORD_NOT_FOUND(404), FORBIDDEN(403)
+     * @throws CustomException SLEEP_RECORD_NOT_FOUND(없거나 남의 기록, 404)
      */
     @Transactional(rollbackFor = {Exception.class})
     public void deleteSleepRecord(Long memberId, Long sleepRecordId) {
@@ -129,14 +136,22 @@ public class SleepRecordService {
 
     // ========== Private Methods ==========
 
+    /** 회원 범위 조회 - 없거나 남의 기록이면 같은 404 (쿼리 1번) */
     private SleepRecord findOwnedSleepRecord(Long memberId, Long sleepRecordId) {
-        SleepRecord sleepRecord = sleepRecordRepository.findById(sleepRecordId)
+        return sleepRecordRepository.findBySleepRecordIdAndMember_MemberId(sleepRecordId, memberId)
                 .orElseThrow(() -> new CustomException(ErrorCode.SLEEP_RECORD_NOT_FOUND));
-        if (!sleepRecord.isOwnedBy(memberId)) {
-            log.warn("다른 회원의 수면 기록 접근 시도 - memberId: {}, sleepRecordId: {}", memberId, sleepRecordId);
-            throw new CustomException(ErrorCode.FORBIDDEN);
+    }
+
+    /**
+     * 기록 날짜(기상 시각의 04:00 기준 논리적 날짜)는 오늘까지 - 아직 오지 않은 날은 400 INVALID_INPUT + violations.wakeAt
+     * (예전에는 미래 날짜 수면 기록도 저장됐다)
+     */
+    private void validateNotFutureRecordDate(LocalDateTime wakeAt) {
+        LocalDate today = DosePolicy.logicalDateOf(LocalDateTime.now(clock));
+        if (wakeAt != null && SleepRecord.recordDateOf(wakeAt).isAfter(today)) {
+            throw new InvalidInputException(ErrorCode.INVALID_INPUT,
+                    Map.of("wakeAt", "아직 오지 않은 날의 수면은 기록할 수 없어요."));
         }
-        return sleepRecord;
     }
 
     private void validatePeriod(LocalDateTime sleepAt, LocalDateTime wakeAt) {

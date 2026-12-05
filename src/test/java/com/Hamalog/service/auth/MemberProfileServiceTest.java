@@ -9,9 +9,12 @@ import com.Hamalog.dto.auth.request.PasswordChangeRequest;
 import com.Hamalog.dto.auth.request.ProfileUpdateRequest;
 import com.Hamalog.dto.auth.response.MemberProfileResponse;
 import com.Hamalog.exception.CustomException;
+import com.Hamalog.exception.DetailedCustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.member.MemberNotFoundException;
 import com.Hamalog.repository.member.MemberRepository;
+import com.Hamalog.service.security.LoginAttemptService;
+import com.Hamalog.service.security.LoginAttemptService.AttemptKey;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -40,6 +43,9 @@ class MemberProfileServiceTest {
 
     @Mock
     private LoginSessionService loginSessionService;
+
+    @Mock
+    private LoginAttemptService loginAttemptService;
 
     @InjectMocks
     private MemberProfileService memberProfileService;
@@ -198,6 +204,7 @@ class MemberProfileServiceTest {
 
             // then
             verify(passwordEncoder).encode("newPassword123!");
+            verify(loginAttemptService).recordSuccess(AttemptKey.passwordChange(1L));
             // 이 기기만 남기고 다른 기기의 세션을 모두 끝낸다
             verify(loginSessionService).endOtherSessionsAfterCredentialChange(1L, "sid-current");
         }
@@ -247,6 +254,55 @@ class MemberProfileServiceTest {
             assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current", request))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SAME_AS_CURRENT_PASSWORD);
+        }
+
+        @Test
+        @DisplayName("현재 비밀번호 확인 전에 회원별 시도를 예약하고, 틀리면 그 시도 번호로 실패를 기록한다 (맞으면 초기화)")
+        void countsCurrentPasswordAttemptsPerMember() {
+            AttemptKey key = AttemptKey.passwordChange(1L);
+            when(loginAttemptService.reserveAttempt(key)).thenReturn(3L);
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+            when(passwordEncoder.matches("wrongPassword", "encodedPassword")).thenReturn(false);
+
+            assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current",
+                    new PasswordChangeRequest("wrongPassword", "newPassword123!", "newPassword123!")))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_CURRENT_PASSWORD);
+
+            org.mockito.InOrder order = inOrder(loginAttemptService, passwordEncoder);
+            order.verify(loginAttemptService).reserveAttempt(key);
+            order.verify(passwordEncoder).matches("wrongPassword", "encodedPassword");
+            order.verify(loginAttemptService).recordFailure(key, 3L);
+            verify(loginAttemptService, never()).recordSuccess(any());
+            verify(loginSessionService, never()).endCurrentSession(any(), any());
+        }
+
+        @Test
+        @DisplayName("잠긴 동안은 비밀번호(BCrypt)를 확인하지 않고 429")
+        void lockedSkipsPasswordCheck() {
+            when(loginAttemptService.reserveAttempt(AttemptKey.passwordChange(1L)))
+                    .thenThrow(new DetailedCustomException(ErrorCode.PASSWORD_CHANGE_TEMPORARILY_LOCKED));
+
+            assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current",
+                    new PasswordChangeRequest("guess", "newPassword123!", "newPassword123!")))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PASSWORD_CHANGE_TEMPORARILY_LOCKED);
+            verifyNoInteractions(passwordEncoder);
+            verify(loginSessionService, never()).endCurrentSession(any(), any());
+        }
+
+        @Test
+        @DisplayName("잠그는 실패(한도에 닿은 시도)면 이 요청의 세션을 끝내고 429 를 그대로 던진다")
+        void lockingFailureEndsCurrentSession() {
+            AttemptKey key = AttemptKey.passwordChange(1L);
+            when(loginAttemptService.reserveAttempt(key)).thenReturn(5L);
+            when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+            when(passwordEncoder.matches("wrongPassword", "encodedPassword")).thenReturn(false);
+            doThrow(new DetailedCustomException(ErrorCode.PASSWORD_CHANGE_TEMPORARILY_LOCKED))
+                    .when(loginAttemptService).recordFailure(key, 5L);
+
+            assertThatThrownBy(() -> memberProfileService.changePassword(1L, "sid-current",
+                    new PasswordChangeRequest("wrongPassword", "newPassword123!", "newPassword123!")))
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PASSWORD_CHANGE_TEMPORARILY_LOCKED);
+            verify(loginSessionService).endCurrentSession(1L, "sid-current");
         }
 
         @Test

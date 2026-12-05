@@ -96,7 +96,7 @@ class MedicationDoseCommandServiceTest {
                 clockAt(NOW)
         );
 
-        lenient().when(medicationScheduleRepository.findById(101L)).thenReturn(Optional.of(schedule));
+        lenient().when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(101L, MEMBER_ID)).thenReturn(Optional.of(schedule));
         lenient().when(medicationRecordRepository.save(any(MedicationRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of());
@@ -234,7 +234,7 @@ class MedicationDoseCommandServiceTest {
         void fail_invalidDate() {
             MedicationSchedule recent = schedule(201L, schedule.getMember(), "항생제", TODAY.minusDays(2), 5);
             time(recent, 31L, LocalTime.of(8, 0));
-            when(medicationScheduleRepository.findById(201L)).thenReturn(Optional.of(recent));
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(201L, MEMBER_ID)).thenReturn(Optional.of(recent));
 
             assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 11L, TODAY.plusDays(1), taken(null)))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
@@ -255,18 +255,18 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원의 스케줄은 FORBIDDEN")
+        @DisplayName("실패: 다른 회원의 스케줄은 없는 것과 같게 404")
         void fail_otherMember() {
             assertThatThrownBy(() -> service.recordDose(2L, 101L, 11L, TODAY, taken(null)))
                     .isInstanceOf(CustomException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
             verify(medicationRecordRepository, never()).save(any());
         }
 
         @Test
         @DisplayName("실패: 스케줄 없음 404, 스케줄 소속이 아닌 복용 시각 404")
         void fail_notFound() {
-            when(medicationScheduleRepository.findById(999L)).thenReturn(Optional.empty());
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(999L, MEMBER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 999L, 11L, TODAY, taken(null)))
                     .isInstanceOf(MedicationScheduleNotFoundException.class);
@@ -290,19 +290,30 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 복용을 끝낸 뒤의 회차는 INVALID_DOSE_DATE (끝내기 전 회차는 가능) - 취소도 같다")
+        @DisplayName("실패: 끝낸 다음 날부터는 끝낸 뒤 회차가 INVALID_DOSE_DATE (끝내기 전 회차는 가능) - 기록 없는 회차의 취소도 같다")
         void fail_afterFinish() {
-            // 오늘 10:00 에 복용 끝 → 오늘 09:00 회차는 유효, 19:00 회차는 없음
-            schedule.finish(TODAY.atTime(10, 0));
-            when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
+            // 어제 10:00 에 복용 끝 → 어제 09:00 회차는 유효, 19:00 회차는 없음
+            LocalDate yesterday = TODAY.minusDays(1);
+            schedule.finish(yesterday.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(11L, yesterday)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 12L, TODAY, taken(null)))
+            assertThatThrownBy(() -> service.recordDose(MEMBER_ID, 101L, 12L, yesterday, taken(null)))
                     .isInstanceOf(InvalidInputException.class)
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
-            assertThatThrownBy(() -> service.cancelDose(MEMBER_ID, 101L, 12L, TODAY))
+            assertThatThrownBy(() -> service.cancelDose(MEMBER_ID, 101L, 12L, yesterday))
                     .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_DOSE_DATE);
-            assertThat(service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null)).status())
+            assertThat(service.recordDose(MEMBER_ID, 101L, 11L, yesterday, taken(null)).status())
                     .isEqualTo(DoseStatus.TAKEN_LATE);
+        }
+
+        @Test
+        @DisplayName("성공: 끝낸 날에는 끝낸 뒤 회차도 기록을 받는다 (미리 기록한 회차를 취소한 뒤 되돌리기, R4-008)")
+        void success_finishDayAcceptsLateDose() {
+            schedule.finish(TODAY.atTime(10, 0));
+            when(medicationRecordRepository.findDoseRecordForUpdate(12L, TODAY)).thenReturn(Optional.empty());
+
+            assertThat(service.recordDose(MEMBER_ID, 101L, 12L, TODAY, taken(null)).status())
+                    .isEqualTo(DoseStatus.TAKEN);
         }
 
         @Test
@@ -319,24 +330,24 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("누적 복용 횟수는 회차가 있는 기록만 센다 (끝낸 뒤로 미리 기록해 둔 회차·기간 밖 기록 제외)")
+        @DisplayName("누적 복용 횟수는 회차가 있는 기록만 센다 (기간 밖 기록 제외, 끝내기 전에 미리 기록한 끝낸 뒤 회차는 포함 - R4-001)")
         void takenCountUsesDoseRule() {
             schedule.finish(TODAY.atTime(10, 0));
             when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY)).thenReturn(Optional.empty());
             when(medicationRecordRepository.findRecordedDosesByScheduleIds(anyCollection())).thenReturn(List.of(
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY.minusDays(1), true),
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY, true),
-                    // 끝내기 전에 미리 기록한 오늘 19:00 (끝낸 뒤라 회차 없음)
+                    // 끝내기 전에 미리 기록한 오늘 19:00 (끝낸 뒤 회차지만 기록이 있어 남는다 - R4-001)
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 12L, TODAY, true),
                     // 기간 밖 (시작 전)
                     new com.Hamalog.dto.medication.projection.RecordedDoseProjection(101L, 11L, TODAY.minusDays(30), true)));
 
             var dose = service.recordDose(MEMBER_ID, 101L, 11L, TODAY, taken(null));
 
-            assertThat(dose.takenCount()).isEqualTo(2);
+            assertThat(dose.takenCount()).isEqualTo(3);
             assertThat(dose.takenCount()).isLessThanOrEqualTo(dose.totalCount());
-            // 시작 20일 전부터 오늘 아침까지: 하루 2회 × 20일 + 오늘 아침 1회
-            assertThat(dose.totalCount()).isEqualTo(41);
+            // 시작 20일 전부터 오늘 아침까지: 하루 2회 × 20일 + 오늘 아침 1회 + 기록이 있는 오늘 19:00
+            assertThat(dose.totalCount()).isEqualTo(42);
             assertThat(dose.doseIndex()).isEqualTo(41);
         }
     }
@@ -369,10 +380,10 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원의 회차 취소는 FORBIDDEN")
+        @DisplayName("실패: 다른 회원의 회차 취소는 없는 것과 같게 404")
         void fail_otherMember() {
             assertThatThrownBy(() -> service.cancelDose(2L, 101L, 11L, TODAY))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
         }
     }
 
@@ -481,11 +492,11 @@ class MedicationDoseCommandServiceTest {
         }
 
         @Test
-        @DisplayName("실패: 다른 회원의 회차가 섞이면 FORBIDDEN (전체 롤백)")
+        @DisplayName("실패: 다른 회원의 회차가 섞이면 404 (전체 롤백)")
         void fail_otherMemberDose() {
             MedicationSchedule others = schedule(301L, member(2L), "남의 약", TODAY.minusDays(1), 3);
             time(others, 41L, LocalTime.of(9, 0));
-            when(medicationScheduleRepository.findById(301L)).thenReturn(Optional.of(others));
+            // 남의 스케줄은 회원 범위 조회에서 빠진다 (기본 Optional.empty)
             when(medicationRecordRepository.findDoseRecordForUpdate(11L, TODAY))
                     .thenReturn(Optional.empty());
             var request = new DoseBatchRequest(TODAY, List.of(
@@ -493,7 +504,7 @@ class MedicationDoseCommandServiceTest {
                     new DoseBatchRequest.DoseKey(301L, 41L)), null);
 
             assertThatThrownBy(() -> service.recordDosesBatch(MEMBER_ID, request))
-                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN);
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEDICATION_SCHEDULE_NOT_FOUND);
         }
     }
 }

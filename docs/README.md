@@ -134,7 +134,7 @@
 
 | 문서 | 내용 |
 |------|------|
-| `ANNOTATION-GUIDE.md` | `@RequireResourceOwnership`, `@Retryable` 등 |
+| `ANNOTATION-GUIDE.md` | `@CurrentMemberId`, 리소스 소유권(회원 범위 조회), `@Retryable` 등 |
 | `ERROR-HANDLING.md` | `ErrorCode`, `CustomException` |
 | `SECURITY-PATTERNS.md` | JWT, CSRF, 리소스 소유권 검증 |
 | `CACHING-PATTERNS.md` | `@Cacheable`, Redis TTL 전략 |

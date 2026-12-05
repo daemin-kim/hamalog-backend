@@ -23,8 +23,10 @@ import com.Hamalog.repository.member.MemberRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRecentHideRepository;
 import com.Hamalog.repository.sideEffect.SideEffectRepository;
 import com.Hamalog.repository.sideEffect.SideEffectSideEffectRecordRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +37,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +60,12 @@ class RecentSideEffectServiceTest {
     private com.Hamalog.service.common.TransactionRunner transactionRunner =
             com.Hamalog.service.common.TestTransactions.runner();
 
+    /** 업무 시각은 주입받은 Clock 으로 읽는다 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 29, 12, 0);
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+
     @InjectMocks
     private RecentSideEffectService recentSideEffectService;
 
@@ -74,14 +83,14 @@ class RecentSideEffectServiceTest {
         other = member(2L);
         headache = system(SystemSideEffect.HEADACHE, 9L);
         nausea = system(SystemSideEffect.NAUSEA, 7L);
-        now = LocalDateTime.now();
+        now = NOW;
     }
 
     @Test
-    @DisplayName("기간 시작 = 오늘 포함 14일 전 자정")
+    @DisplayName("기간 시작 = 오늘(논리적 날짜) 포함 14일 전 날의 04:00 (하루 경계)")
     void recentWindowStart() {
         assertThat(RecentSideEffectService.recentWindowStart(LocalDate.of(2026, 11, 29)))
-                .isEqualTo(LocalDateTime.of(2026, 11, 16, 0, 0));
+                .isEqualTo(LocalDateTime.of(2026, 11, 16, 4, 0));
     }
 
     @Nested

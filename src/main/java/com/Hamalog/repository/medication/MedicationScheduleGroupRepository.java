@@ -29,6 +29,9 @@ public interface MedicationScheduleGroupRepository extends JpaRepository<Medicat
     // 그룹명 중복 확인
     boolean existsByMember_MemberIdAndName(Long memberId, String name);
 
+    // 이름 바꾸기의 중복 확인 - 자기 자신은 뺀다 (MySQL utf8mb4_0900_ai_ci 는 대소문자만 다른 이름을 같은 이름으로 본다)
+    boolean existsByMember_MemberIdAndNameAndMedicationScheduleGroupIdNot(Long memberId, String name, Long groupId);
+
     // 회원 탈퇴 시 삭제
     @Modifying
     @Query("DELETE FROM MedicationScheduleGroup g WHERE g.member.memberId = :memberId")

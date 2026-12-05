@@ -16,7 +16,6 @@ import com.Hamalog.dto.auth.response.MemberProfileResponse;
 import com.Hamalog.service.auth.MemberConsentService;
 import com.Hamalog.service.auth.MemberProfileService;
 import com.Hamalog.support.TestPrincipals;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.filter.CharacterEncodingFilter;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MemberController 테스트")
@@ -67,7 +67,6 @@ class MemberControllerTest {
                 .addFilters(filter)
                 .build();
         objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
 
         mockProfileResponse = profileResponse("테스트 사용자", "테스트닉네임", "01012345678");
         TestPrincipals.signIn(1L);

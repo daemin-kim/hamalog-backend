@@ -2,6 +2,7 @@ package com.Hamalog.repository.hama;
 
 import com.Hamalog.domain.hama.CoinLedger;
 import com.Hamalog.domain.hama.CoinLedgerType;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
@@ -28,7 +29,9 @@ public interface CoinLedgerRepository extends JpaRepository<CoinLedger, Long> {
     List<CoinLedger> findByMemberIdAndTypeAndCoinLedgerIdGreaterThanOrderByCoinLedgerIdAsc(
             Long memberId, CoinLedgerType type, Long coinLedgerId, Pageable pageable);
 
-    List<CoinLedger> findByMemberIdAndTypeOrderByCoinLedgerIdAsc(Long memberId, CoinLedgerType type, Pageable pageable);
+    // 보상 연출: 하마씨 화면을 본 적 없으면 오늘(논리적 날짜) 지급된 보상만 (오래된 순)
+    List<CoinLedger> findByMemberIdAndTypeAndCreatedAtGreaterThanEqualOrderByCoinLedgerIdAsc(
+            Long memberId, CoinLedgerType type, LocalDateTime since, Pageable pageable);
 
     // 점 배지 기준점: 회원의 마지막 내역
     Optional<CoinLedger> findTopByMemberIdOrderByCoinLedgerIdDesc(Long memberId);

@@ -34,6 +34,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("MedicationScheduleService Tests")
 class MedicationScheduleServiceTest {
 
+    private static final Long MEMBER_ID = 1L;
+
     @Mock
     private MemberRepository memberRepository;
     
@@ -132,14 +134,14 @@ class MedicationScheduleServiceTest {
     void getMedicationSchedule_WithValidId_ShouldReturnSchedule() {
         // given
         Long scheduleId = 1L;
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
 
         // when
-        MedicationSchedule result = medicationScheduleService.getMedicationSchedule(scheduleId);
+        MedicationSchedule result = medicationScheduleService.getMedicationSchedule(MEMBER_ID, scheduleId);
 
         // then
         assertThat(result).isEqualTo(mockSchedule);
-        verify(medicationScheduleRepository).findById(scheduleId);
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
     }
 
     @Test
@@ -147,13 +149,13 @@ class MedicationScheduleServiceTest {
     void getMedicationSchedule_WithInvalidId_ShouldThrowException() {
         // given
         Long scheduleId = 999L;
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.empty());
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationScheduleService.getMedicationSchedule(scheduleId))
+        assertThatThrownBy(() -> medicationScheduleService.getMedicationSchedule(MEMBER_ID, scheduleId))
                 .isInstanceOf(MedicationScheduleNotFoundException.class);
         
-        verify(medicationScheduleRepository).findById(scheduleId);
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
     }
 
     @Test
@@ -170,6 +172,18 @@ class MedicationScheduleServiceTest {
         assertThat(result).isEqualTo(mockSchedule);
         verify(memberRepository).findById(1L);
         verify(medicationScheduleRepository).save(any(MedicationSchedule.class));
+    }
+
+    @Test
+    @DisplayName("등록: 회원의 스케줄이 이미 200개면 400 TOO_MANY_MEDICATION_SCHEDULES (복용을 끝낸 약 포함)")
+    void createMedicationSchedule_TooMany() {
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(mockMember));
+        when(medicationScheduleRepository.countByMember_MemberId(1L)).thenReturn(200L);
+
+        assertThatThrownBy(() -> medicationScheduleService.createMedicationSchedule(1L, createRequest, null))
+                .isInstanceOf(InvalidInputException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.TOO_MANY_MEDICATION_SCHEDULES);
+        verify(medicationScheduleRepository, never()).save(any(MedicationSchedule.class));
     }
 
     @Test
@@ -245,10 +259,10 @@ class MedicationScheduleServiceTest {
         @DisplayName("수정: 시작일을 그대로 두면 1년 넘게 지난 시작일이어도 고칠 수 있다 (이름·메모 수정)")
         void updateKeepsOldStartDate() {
             // mockSchedule 의 시작일은 2024-01-01 (오늘 기준 1년보다 전)
-            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
             when(medicationScheduleRepository.save(mockSchedule)).thenReturn(mockSchedule);
 
-            medicationScheduleService.updateMedicationSchedule(1L, updateStartingOn(LocalDate.of(2024, 1, 1)));
+            medicationScheduleService.updateMedicationSchedule(MEMBER_ID, 1L, updateStartingOn(LocalDate.of(2024, 1, 1)));
 
             verify(medicationScheduleRepository).save(mockSchedule);
         }
@@ -256,10 +270,10 @@ class MedicationScheduleServiceTest {
         @Test
         @DisplayName("수정 실패: 시작일을 1년 밖으로 바꾸면 400 INVALID_START_DATE")
         void updateMovesStartDateOutsideWindow() {
-            when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+            when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
 
             assertThatThrownBy(() -> medicationScheduleService.updateMedicationSchedule(
-                    1L, updateStartingOn(LocalDate.of(2024, 2, 1))))
+                    MEMBER_ID, 1L, updateStartingOn(LocalDate.of(2024, 2, 1))))
                     .isInstanceOf(InvalidInputException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.INVALID_START_DATE);
             verify(medicationScheduleRepository, never()).save(any());
@@ -285,15 +299,15 @@ class MedicationScheduleServiceTest {
     void updateMedicationSchedule_WithValidRequest_ShouldUpdate() {
         // given
         Long scheduleId = 1L;
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
         when(medicationScheduleRepository.save(mockSchedule)).thenReturn(mockSchedule);
 
         // when
-        MedicationSchedule result = medicationScheduleService.updateMedicationSchedule(scheduleId, updateRequest);
+        MedicationSchedule result = medicationScheduleService.updateMedicationSchedule(MEMBER_ID, scheduleId, updateRequest);
 
         // then
         assertThat(result).isEqualTo(mockSchedule);
-        verify(medicationScheduleRepository).findById(scheduleId);
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
         verify(mockSchedule).update(
                 updateRequest.name(),
                 updateRequest.hospitalName(),
@@ -312,13 +326,13 @@ class MedicationScheduleServiceTest {
     void updateMedicationSchedule_WithInvalidId_ShouldThrowException() {
         // given
         Long scheduleId = 999L;
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.empty());
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationScheduleService.updateMedicationSchedule(scheduleId, updateRequest))
+        assertThatThrownBy(() -> medicationScheduleService.updateMedicationSchedule(MEMBER_ID, scheduleId, updateRequest))
                 .isInstanceOf(MedicationScheduleNotFoundException.class);
         
-        verify(medicationScheduleRepository).findById(scheduleId);
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
         verify(medicationScheduleRepository, never()).save(any());
     }
 
@@ -327,13 +341,13 @@ class MedicationScheduleServiceTest {
     void deleteMedicationSchedule_WithValidId_ShouldDelete() {
         // given
         Long scheduleId = 1L;
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
 
         // when
-        medicationScheduleService.deleteMedicationSchedule(scheduleId);
+        medicationScheduleService.deleteMedicationSchedule(MEMBER_ID, scheduleId);
 
         // then: 복용 기록 삭제·증상 연결 끊기 → 스케줄 삭제 순서
-        verify(medicationScheduleRepository).findById(scheduleId);
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
         org.mockito.InOrder order = inOrder(medicationRecordRepository, sideEffectRecordRepository, medicationScheduleRepository);
         order.verify(medicationRecordRepository).deleteByScheduleIds(java.util.List.of(scheduleId));
         order.verify(sideEffectRecordRepository).unlinkMedicationSchedule(scheduleId);
@@ -343,10 +357,10 @@ class MedicationScheduleServiceTest {
     @Test
     @DisplayName("스케줄을 지우면 약 사진 파일도 커밋 후 지운다 (개인정보, 예전에는 디스크에 남음)")
     void deleteMedicationSchedule_DeletesImageAfterCommit() {
-        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
         when(mockSchedule.getImagePath()).thenReturn("pill.png");
 
-        medicationScheduleService.deleteMedicationSchedule(1L);
+        medicationScheduleService.deleteMedicationSchedule(MEMBER_ID, 1L);
 
         org.mockito.InOrder order = inOrder(medicationScheduleRepository, fileStorageService);
         order.verify(medicationScheduleRepository).delete(mockSchedule);
@@ -355,19 +369,63 @@ class MedicationScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("사진 교체: DB 를 새 경로로 바꾸고 이전 파일은 커밋 후 지운다 (바로 지우지 않음)")
+    @DisplayName("사진 교체: 새 파일을 저장해 DB 를 바꾸고(커밋 안 되면 새 파일 정리), 이전 파일은 커밋 후 지운다 (바로 지우지 않음)")
     void updateScheduleImage_DeletesOldFileAfterCommit() {
         MedicationSchedule schedule = new MedicationSchedule(mockMember, "혈압약", null, null, null,
                 java.time.LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
         schedule.updateImagePath("old.png");
-        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+        org.springframework.web.multipart.MultipartFile image = mock(org.springframework.web.multipart.MultipartFile.class);
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(schedule));
+        when(fileStorageService.save(image)).thenReturn("new.png");
         when(medicationScheduleRepository.save(schedule)).thenReturn(schedule);
 
-        MedicationSchedule updated = medicationScheduleService.updateScheduleImage(1L, "new.png");
+        MedicationSchedule updated = medicationScheduleService.updateScheduleImage(MEMBER_ID, 1L, image);
 
         assertThat(updated.getImagePath()).isEqualTo("new.png");
+        verify(fileStorageService).deleteUnlessCommitted("new.png");
         verify(fileStorageService).deleteAfterCommit("old.png");
         verify(fileStorageService, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("사진 교체: 없거나 다른 회원의 스케줄이면 SCHEDULE_NOT_FOUND 이고 사진 파일을 만들지 않는다 (소유권 먼저)")
+    void updateScheduleImage_NotOwned_DoesNotSaveFile() {
+        org.springframework.web.multipart.MultipartFile image = mock(org.springframework.web.multipart.MultipartFile.class);
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> medicationScheduleService.updateScheduleImage(MEMBER_ID, 1L, image))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
+        verify(fileStorageService, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("수정: 없거나 다른 회원의 스케줄이면 본문이 잘못돼도 400 이 아니라 SCHEDULE_NOT_FOUND (소유권 먼저)")
+    void updateMedicationSchedule_NotOwned_BeforeValidation() {
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> medicationScheduleService.updateMedicationSchedule(MEMBER_ID, 1L, null))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("복용 끝내기: 없거나 다른 회원의 스케줄이면 SCHEDULE_NOT_FOUND")
+    void changeActive_NotOwned() {
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> medicationScheduleService.changeActive(MEMBER_ID, 1L, false))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("사진 파일 이름: 회원 범위로 찾고, 없거나 다른 회원의 스케줄이면 SCHEDULE_NOT_FOUND")
+    void getScheduleImagePath_ScopedByMember() {
+        when(mockSchedule.getImagePath()).thenReturn("pill.png");
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(mockSchedule));
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(2L, MEMBER_ID)).thenReturn(Optional.empty());
+
+        assertThat(medicationScheduleService.getScheduleImagePath(MEMBER_ID, 1L)).isEqualTo("pill.png");
+        assertThatThrownBy(() -> medicationScheduleService.getScheduleImagePath(MEMBER_ID, 2L))
+                .isInstanceOf(MedicationScheduleNotFoundException.class);
     }
 
     @Test
@@ -376,10 +434,10 @@ class MedicationScheduleServiceTest {
         MedicationSchedule schedule = new MedicationSchedule(mockMember, "혈압약", null, null, null,
                 java.time.LocalDate.of(2026, 11, 1), 30, 1, AlarmType.SOUND);
         schedule.updateImagePath("old.png");
-        when(medicationScheduleRepository.findById(1L)).thenReturn(Optional.of(schedule));
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(1L, MEMBER_ID)).thenReturn(Optional.of(schedule));
         when(medicationScheduleRepository.save(schedule)).thenReturn(schedule);
 
-        medicationScheduleService.removeScheduleImage(1L);
+        medicationScheduleService.removeScheduleImage(MEMBER_ID, 1L);
 
         assertThat(schedule.hasImage()).isFalse();
         verify(fileStorageService).deleteAfterCommit("old.png");
@@ -390,13 +448,13 @@ class MedicationScheduleServiceTest {
     void deleteMedicationSchedule_WithInvalidId_ShouldThrowException() {
         // given
         Long scheduleId = 999L;
-        when(medicationScheduleRepository.findById(scheduleId)).thenReturn(Optional.empty());
+        when(medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID)).thenReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> medicationScheduleService.deleteMedicationSchedule(scheduleId))
+        assertThatThrownBy(() -> medicationScheduleService.deleteMedicationSchedule(MEMBER_ID, scheduleId))
                 .isInstanceOf(MedicationScheduleNotFoundException.class);
         
-        verify(medicationScheduleRepository).findById(scheduleId);
+        verify(medicationScheduleRepository).findByMedicationScheduleIdAndMember_MemberId(scheduleId, MEMBER_ID);
         verify(medicationScheduleRepository, never()).delete(any());
     }
 }

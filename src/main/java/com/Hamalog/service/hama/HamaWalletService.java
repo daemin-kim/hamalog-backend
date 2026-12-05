@@ -3,6 +3,7 @@ package com.Hamalog.service.hama;
 import com.Hamalog.domain.hama.CoinLedger;
 import com.Hamalog.domain.hama.CoinLedgerType;
 import com.Hamalog.domain.hama.MemberWallet;
+import com.Hamalog.domain.medication.DosePolicy;
 import com.Hamalog.repository.hama.CoinLedgerRepository;
 import com.Hamalog.repository.hama.MemberWalletRepository;
 import java.time.Clock;
@@ -91,15 +92,21 @@ public class HamaWalletService {
     /**
      * 하마씨 화면을 마지막으로 본 뒤 지급된 미션 보상 (오래된 순, 최대 {@link #UNSEEN_REWARDS_LIMIT}개) - 보상 '+n' 연출용.
      * 비어 있지 않으면 홈 아이콘 점 배지.
+     *
+     * <p>하마씨 화면을 한 번도 보지 않았으면(봤음 기록 없음) 오늘(04:00 기준 논리적 날짜) 지급된 보상만 - 예전에는 가장 오래된
+     * 20개를 돌려줘 몇 달 전 보상의 '+n' 연출이 한꺼번에 나왔다.
+     *
+     * @param now 현재 시각 (업무 시각)
      */
-    public List<CoinLedger> unseenRewards(MemberWallet wallet) {
+    public List<CoinLedger> unseenRewards(MemberWallet wallet, LocalDateTime now) {
         if (wallet == null) {
             return List.of();
         }
         PageRequest limit = PageRequest.of(0, UNSEEN_REWARDS_LIMIT);
         if (wallet.getLastSeenLedgerId() == null) {
-            return coinLedgerRepository.findByMemberIdAndTypeOrderByCoinLedgerIdAsc(
-                    wallet.getMemberId(), CoinLedgerType.MISSION, limit);
+            LocalDateTime todayStart = DosePolicy.logicalDateOf(now).atTime(DosePolicy.DAY_START);
+            return coinLedgerRepository.findByMemberIdAndTypeAndCreatedAtGreaterThanEqualOrderByCoinLedgerIdAsc(
+                    wallet.getMemberId(), CoinLedgerType.MISSION, todayStart, limit);
         }
         return coinLedgerRepository.findByMemberIdAndTypeAndCoinLedgerIdGreaterThanOrderByCoinLedgerIdAsc(
                 wallet.getMemberId(), CoinLedgerType.MISSION, wallet.getLastSeenLedgerId(), limit);

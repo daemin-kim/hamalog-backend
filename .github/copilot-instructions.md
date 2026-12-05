@@ -27,7 +27,9 @@
 
 
 ```
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
+        .orElseThrow(MedicationScheduleNotFoundException::new);
+MedicationSchedule schedule = medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
+// 다른 회원의 ID 는 없는 ID 와 같은 404 - 서비스가 회원 ID 를 조건에 넣어 한 번에 찾는다 (@RequireResourceOwnership 은 2026-12 에 없앴다)
 ```java
 ### 리소스 소유권 검증
 
@@ -78,9 +80,8 @@ throw ErrorCode.MEMBER_NOT_FOUND.toException();
 
 ```
 }
-    return ResponseEntity.ok(xxxService.findById(id));
-public ResponseEntity<XxxResponse> getById(@PathVariable Long id) {
-@RequireResourceOwnership(resourceType = "XXX", idParam = "id")
+    return ResponseEntity.ok(xxxService.findById(memberId, id)); // 서비스가 회원 범위로 찾는다
+public ResponseEntity<XxxResponse> getById(@PathVariable Long id, @CurrentMemberId Long memberId) {
 @GetMapping("/{id}")
 
 }
@@ -162,8 +163,8 @@ public record XxxRequest(
 ## 코드 생성 규칙
 
 - Redis 7, Flyway, Docker
-- Spring Security + JWT (jjwt 0.12.6)
-- Java 21, Spring Boot 3.4.5, Spring Data JPA, MySQL 8.0
+- Spring Security + JWT (jjwt 0.13.0)
+- Java 21, Spring Boot 4.1.3 (Jackson 3 `tools.jackson`), Spring Data JPA, MySQL 8.4
 - Kotlin 2.0.21 (DTO, 확장 함수, 유틸리티 클래스에 사용)
 ## 기술 스택
 
@@ -174,7 +175,7 @@ public record XxxRequest(
 ## 언어 규칙
 
 복약 스케줄 관리, 마음 일기, 부작용 기록 기능을 제공합니다.
-Hamalog는 Spring Boot 3.4.5 기반의 헬스케어 백엔드 시스템입니다.
+Hamalog는 Spring Boot 4.1.3 기반의 헬스케어 백엔드 시스템입니다.
 ## 프로젝트 개요
 
 ## 📚 필독 문서

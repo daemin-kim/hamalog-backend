@@ -91,7 +91,7 @@ class JwtTokenProviderTest {
             Method initMethod = JwtTokenProvider.class.getDeclaredMethod("init");
             initMethod.setAccessible(true);
             initMethod.invoke(providerWithInvalidSecret);
-        }).getCause().isInstanceOf(IllegalStateException.class);
+        }).cause().isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -115,7 +115,7 @@ class JwtTokenProviderTest {
             Method initMethod = JwtTokenProvider.class.getDeclaredMethod("init");
             initMethod.setAccessible(true);
             initMethod.invoke(providerWithShortSecret);
-        }).getCause().isInstanceOf(IllegalStateException.class)
+        }).cause().isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("최소 256비트(32바이트)여야 합니다");
     }
 
@@ -139,7 +139,7 @@ class JwtTokenProviderTest {
             Method initMethod = JwtTokenProvider.class.getDeclaredMethod("init");
             initMethod.setAccessible(true);
             initMethod.invoke(providerWithEmptySecret);
-        }).getCause().isInstanceOf(IllegalStateException.class)
+        }).cause().isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("JWT 비밀키가 설정되지 않았습니다");
     }
 
@@ -202,6 +202,9 @@ class JwtTokenProviderTest {
         assertThat(claims.get("memberId", Long.class)).isEqualTo(TEST_MEMBER_ID);
         assertThat(claims.get(JwtTokenProvider.SESSION_ID_CLAIM)).isEqualTo("sid-claims");
         assertThat(claims.getIssuer()).isEqualTo("test-issuer");
+        assertThat(jwtTokenProvider.getMemberIdFromToken(token)).isEqualTo(TEST_MEMBER_ID);
+        assertThat(jwtTokenProvider.getMemberIdFromToken(
+                tokenWithoutSid(io.jsonwebtoken.Jwts.builder().subject("x").issuer("test-issuer")))).isNull();
     }
 
     @Test
@@ -211,7 +214,7 @@ class JwtTokenProviderTest {
         String token = jwtTokenProvider.createAccessToken("testuser", TEST_MEMBER_ID, "sid-peek");
 
         assertThat(jwtTokenProvider.peekMemberId(token)).contains(TEST_MEMBER_ID);
-        assertThat(jwtTokenProvider.peekMemberId(token.substring(0, token.length() - 2) + "xx")).isEmpty();
+        assertThat(jwtTokenProvider.peekMemberId(tamperSignature(token))).isEmpty();
         assertThat(jwtTokenProvider.peekMemberId("garbage")).isEmpty();
         assertThat(jwtTokenProvider.peekMemberId(null)).isEmpty();
         assertThat(jwtTokenProvider.peekMemberId(
@@ -326,6 +329,28 @@ class JwtTokenProviderTest {
         
         // then
         assertThat(isValid).isFalse();
+    }
+
+    @Test
+    @DisplayName("헤더 alg 가 HS384·HS512 인 토큰은 예외 없이 false (256비트 키로는 WeakKeyException - 예전에는 밖으로 던졌다)")
+    void validateToken_StrongerHmacHeader_ShouldReturnFalse() throws Exception {
+        initializeProvider();
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        byte[] key384 = new byte[48];
+        byte[] key512 = new byte[64];
+        random.nextBytes(key384);
+        random.nextBytes(key512);
+        String hs384 = io.jsonwebtoken.Jwts.builder().subject("testuser").issuer("test-issuer").claim("sid", "sid-1")
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(key384), io.jsonwebtoken.Jwts.SIG.HS384).compact();
+        String hs512 = io.jsonwebtoken.Jwts.builder().subject("testuser").issuer("test-issuer").claim("sid", "sid-1")
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(key512), io.jsonwebtoken.Jwts.SIG.HS512).compact();
+
+        assertThat(jwtTokenProvider.validateToken(hs384)).isFalse();
+        assertThat(jwtTokenProvider.validateToken(hs512)).isFalse();
+        // 서명만 바꾼 것이 아니라 헤더도 HS512 인 토큰
+        assertThat(new String(Base64.getUrlDecoder().decode(hs512.split("\\.")[0]))).contains("HS512");
     }
 
     @Test
@@ -462,5 +487,16 @@ class JwtTokenProviderTest {
 
     private String createTokenWithMemberId(String loginId) throws Exception {
         return jwtTokenProvider.createAccessToken(loginId, TEST_MEMBER_ID, "sid-" + loginId.hashCode());
+    }
+
+    /**
+     * 서명 가운데 글자 하나를 다른 글자로 바꾼다 - 끝 두 글자를 "xx" 로 바꾸면 base64url 마지막 글자의 버려지는 비트 때문에
+     * 원래 서명이 우연히 같은 값으로 풀려(약 1/1000) 위조 토큰이 유효해지는 일이 있었다
+     */
+    private static String tamperSignature(String token) {
+        int dot = token.lastIndexOf('.');
+        int middle = dot + (token.length() - dot) / 2;
+        char replacement = token.charAt(middle) == 'A' ? 'B' : 'A';
+        return token.substring(0, middle) + replacement + token.substring(middle + 1);
     }
 }

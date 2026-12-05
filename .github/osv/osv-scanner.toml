@@ -1,0 +1,10 @@
+# OSV-Scanner 허용 목록 — 받아들인 High/Critical 취약점 (.github/workflows/ci.yml 의 dependency-scan 이 읽는다)
+#
+# 규칙: 항목마다 이유(reason)와 기한(effectiveUntil)을 둔다. 기한이 지나면 다시 CI 를 막는다.
+#   [[IgnoredVulns]]
+#   id = "GHSA-xxxx-xxxx-xxxx"
+#   effectiveUntil = 2026-12-31T23:59:59Z
+#   reason = "왜 해당 없는지 / 언제 고칠지"
+#
+# 2026-12-01 Spring Boot 4.1.3 (Spring Framework 7.0.11) 로 올리면서 비웠다. 예전 두 항목(Spring Framework 6.2.x 에
+# 오픈소스 패치가 없던 CVE-2026-47890 GHSA-j9f9-w8pj-32f8, CVE-2026-47884 GHSA-pc63-qcmh-9cmg)은 7.0.9 이상에서 고쳐졌다.

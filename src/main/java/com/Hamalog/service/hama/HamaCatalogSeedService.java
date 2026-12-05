@@ -7,11 +7,8 @@ import com.Hamalog.domain.hama.MissionCode;
 import com.Hamalog.domain.hama.MissionDefinition;
 import com.Hamalog.repository.hama.AvatarItemRepository;
 import com.Hamalog.repository.hama.MissionDefinitionRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -24,6 +21,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 하마씨 카탈로그 동기화 서비스 (아이템 · 미션 정의)
@@ -97,18 +97,19 @@ public class HamaCatalogSeedService {
             List<AvatarItemDefinition> definitions = new ArrayList<>();
             for (JsonNode item : root.path("items")) {
                 definitions.add(new AvatarItemDefinition(
-                        item.path("code").asText(),
-                        item.path("name").asText(),
-                        AvatarSlot.fromKey(item.path("slot").asText()),
+                        item.path("code").asString(),
+                        item.path("name").asString(),
+                        AvatarSlot.fromKey(item.path("slot").asString()),
                         item.path("price").asInt(),
                         item.path("isDefault").asBoolean(),
                         item.path("sortOrder").asInt(),
-                        item.path("file").asText()
+                        item.path("file").asString()
                 ));
             }
             return definitions;
-        } catch (IOException e) {
-            throw new UncheckedIOException("하마씨 아이템 카탈로그를 읽지 못했습니다: " + ITEM_CATALOG_PATH, e);
+        } catch (IOException | JacksonException e) {
+            // Jackson 3 의 파싱 예외(JacksonException)는 unchecked - 파일을 못 읽은 것과 같이 알린다
+            throw new IllegalStateException("하마씨 아이템 카탈로그를 읽지 못했습니다: " + ITEM_CATALOG_PATH, e);
         }
     }
 

@@ -4,6 +4,7 @@ import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupCreateRequest;
 import com.Hamalog.dto.medication.request.MedicationScheduleGroupUpdateRequest;
 import com.Hamalog.dto.medication.response.MedicationScheduleGroupResponse;
+import com.Hamalog.logging.SensitiveDataMasker;
 import com.Hamalog.security.annotation.CurrentMemberId;
 import com.Hamalog.service.medication.MedicationScheduleGroupService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -61,8 +62,7 @@ public class MedicationScheduleGroupController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = MedicationScheduleGroupResponse.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "그룹을 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "그룹을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @GetMapping("/{group-id}")
     public ResponseEntity<MedicationScheduleGroupResponse> getGroup(
@@ -89,7 +89,8 @@ public class MedicationScheduleGroupController {
             @Valid @RequestBody MedicationScheduleGroupCreateRequest request,
             @CurrentMemberId Long memberId
     ) {
-        log.info("복약 그룹 생성 요청 - memberId: {}, name: {}", memberId, request.name());
+        // 그룹 이름은 사용자가 쓴 자유 텍스트(약·질환 이름일 수 있음) → 글자 수만
+        log.info("복약 그룹 생성 요청 - memberId: {}, name: {}", memberId, SensitiveDataMasker.maskText(request.name()));
 
         MedicationScheduleGroupResponse response = groupService.createGroup(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -103,8 +104,8 @@ public class MedicationScheduleGroupController {
                             schema = @Schema(implementation = MedicationScheduleGroupResponse.class))),
             @ApiResponse(responseCode = "400", description = "잘못된 요청 (유효성 검증 실패)", content = @Content),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "그룹을 찾을 수 없음", content = @Content),
+            @ApiResponse(responseCode = "403", description = "TERMS_CONSENT_REQUIRED: 약관 동의 전에는 건강 기록을 저장할 수 없음", content = @Content),
+            @ApiResponse(responseCode = "404", description = "그룹을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content),
             @ApiResponse(responseCode = "409", description = "그룹명 중복", content = @Content)
     })
     @PutMapping("/{group-id}")
@@ -125,8 +126,7 @@ public class MedicationScheduleGroupController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "그룹 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content),
-            @ApiResponse(responseCode = "403", description = "권한 없음", content = @Content),
-            @ApiResponse(responseCode = "404", description = "그룹을 찾을 수 없음", content = @Content)
+            @ApiResponse(responseCode = "404", description = "그룹을 찾을 수 없음 · 다른 회원의 것도 같은 404", content = @Content)
     })
     @DeleteMapping("/{group-id}")
     public ResponseEntity<Void> deleteGroup(

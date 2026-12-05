@@ -36,7 +36,7 @@ public record MemberProfileResponse(
         @Schema(description = "가입일시", example = "2025-01-01T12:00:00")
         LocalDateTime createdAt,
 
-        @Schema(description = "동의한 필수 약관 버전 (동의한 적 없으면 null)", example = "v1")
+        @Schema(description = "동의한 필수 약관 버전 (동의한 적 없으면 null)", example = "v2")
         String termsVersion,
 
         @Schema(description = "필수 약관 동의 시각. null 이면 동의한 적 없음 → 앱이 첫 진입 때 약관 화면을 띄운다",

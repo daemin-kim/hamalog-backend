@@ -24,6 +24,16 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
     @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
     Optional<MedicationRecord> findById(Long id);
 
+    // 회원의 복약 기록 하나 (기록 스케줄의 회원으로 확인, 쿼리 1번). 없거나 남의 기록이면 비어 있다 → RECORD_NOT_FOUND
+    @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
+    Optional<MedicationRecord> findByMedicationRecordIdAndMedicationSchedule_Member_MemberId(
+            Long medicationRecordId, Long memberId);
+
+    // 일괄 수정: 회원의 복약 기록 여러 개 (쿼리 1번). 요청한 ID 중 없거나 남의 것은 빠진다 → 개수로 RECORD_NOT_FOUND
+    @EntityGraph(attributePaths = {"medicationSchedule", "medicationSchedule.member", "medicationTime"})
+    List<MedicationRecord> findAllByMedicationRecordIdInAndMedicationSchedule_Member_MemberId(
+            Collection<Long> medicationRecordIds, Long memberId);
+
     // 배치 조회: 여러 스케줄의 복약 기록을 한 번에 조회 (ExportService 등에서 사용)
     @Query("SELECT mr FROM MedicationRecord mr " +
            "JOIN FETCH mr.medicationSchedule ms " +
@@ -33,6 +43,8 @@ public interface MedicationRecordRepository extends JpaRepository<MedicationReco
 
     // 복용 회차(복약 시간 + 날짜) 기록 존재 여부 (중복 생성 방지)
     boolean existsByMedicationTime_MedicationTimeIdAndScheduledDate(Long medicationTimeId, LocalDate scheduledDate);
+
+    boolean existsByMedicationTime_MedicationTimeId(Long medicationTimeId);
 
     // 복용 회차 기록 잠금 조회 (SELECT … FOR UPDATE) - 같은 회차 동시 덮어쓰기·취소를 줄 세워 낙관적 락 충돌을 막는다
     @Lock(LockModeType.PESSIMISTIC_WRITE)

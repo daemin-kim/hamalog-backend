@@ -1,5 +1,6 @@
 package com.Hamalog.config;
 
+import com.Hamalog.security.AllowedOrigins;
 import com.Hamalog.security.CustomUserDetailsService;
 import com.Hamalog.security.SecurityErrorResponseWriter;
 import com.Hamalog.security.filter.BotProtectionFilter;
@@ -81,11 +82,12 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            @Value("${hamalog.cors.allowed-origins:http://localhost:3000}") String allowedOriginsCsv
+            @Value("${hamalog.cors.allowed-origins:" + AllowedOrigins.DEFAULT_ORIGIN + "}") String allowedOriginsCsv
     ) throws Exception {
         http
                 // JWT 기반 stateless 인증에서는 CSRF 불필요
-                // 대신 SameSite Cookie 및 추가 보안 헤더로 보호
+                // 대신 SameSite Cookie 및 추가 보안 헤더로 보호. 웹 refresh 쿠키(hamalog_refresh) 요청은 RefreshTokenCookies 가
+                // SameSite=Strict + X-Client (Web) 필수(preflight) + Origin 허용 목록으로 막는다
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(allowedOriginsCsv)))
                 .headers(headers -> headers
@@ -115,10 +117,14 @@ public class SecurityConfig {
                 )
                 .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
+                    // 비동기 응답(내보내기 스트리밍)의 ASYNC 재디스패치: 첫 요청(REQUEST)에서 이미 인증·인가를 마쳤다.
+                    // JWT 필터는 재디스패치에서 다시 돌지 않아 인증 정보가 없으므로 여기서 막으면 커밋된 응답이 끊긴다
+                    auth.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC).permitAll();
+
                     // 기본 공개 엔드포인트
                     auth.requestMatchers(
                             "/auth/login", "/auth/signup", "/auth/refresh", "/auth/check-email",
-                            "/auth/account/restore",
+                            "/auth/account/restore", "/auth/logout/refresh-token",
                             "/error",
                             "/oauth2/**", "/login/oauth2/**", "/oauth2/authorization/**",
                             "/actuator/health"
@@ -188,33 +194,27 @@ public class SecurityConfig {
      */
     @Bean
     public AuthenticationManager authenticationManager(PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(passwordEncoder);
-        provider.setUserDetailsService(customUserDetailsService);
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(customUserDetailsService);
+        provider.setPasswordEncoder(passwordEncoder);
         provider.setPreAuthenticationChecks(user -> { });
         provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
         return new ProviderManager(provider);
     }
 
+    /**
+     * CORS. 웹 앱(https://hamalog.shop)이 refresh 쿠키(hamalog_refresh)를 보내고 받도록 자격 증명을 허용하므로
+     * ({@code credentials: 'include'} → {@code Access-Control-Allow-Credentials: true}) 출처는 정확한 값만 받는다.
+     * 예전에는 패턴({@code addAllowedOriginPattern})이라 설정에 {@code *} 가 들어오면 모든 사이트에 자격 증명 CORS 가 열렸다.
+     * 와일드카드·{@code null} 은 {@link AllowedOrigins} 가 버린다.
+     */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${hamalog.cors.allowed-origins:http://localhost:3000}") String allowedOriginsCsv
+            @Value("${hamalog.cors.allowed-origins:" + AllowedOrigins.DEFAULT_ORIGIN + "}") String allowedOriginsCsv
     ) {
         CorsConfiguration config = new CorsConfiguration();
 
-        // ✅ 명시적으로 허용된 Origin만 추가
-        if (allowedOriginsCsv != null && !allowedOriginsCsv.isBlank()) {
-            for (String origin : allowedOriginsCsv.split(",")) {
-                String trimmed = origin.trim();
-                if (!trimmed.isEmpty()) {
-                    // 프로덕션에서는 정확한 도메인만 허용
-                    config.addAllowedOriginPattern(trimmed);
-                }
-            }
-        } else {
-            // 기본값: 개발 환경
-            config.addAllowedOriginPattern("http://localhost:3000");
-        }
-
+        // ✅ 명시적으로 허용된 Origin 만 (정확히 일치, 와일드카드 없음)
+        config.setAllowedOrigins(AllowedOrigins.parse(allowedOriginsCsv).values());
         config.setAllowCredentials(true);
 
         // ✅ 필요한 헤더만 명시적으로 허용

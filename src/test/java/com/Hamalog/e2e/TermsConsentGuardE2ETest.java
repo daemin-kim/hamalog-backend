@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.time.LocalDate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -33,7 +32,7 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(String.format("""
                     {"diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
-                    """, LocalDate.now())));
+                    """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate())));
     }
 
     @Test
@@ -52,12 +51,12 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                         .header("Authorization", bearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(String.format("{\"sleepAt\":\"%sT23:00:00\",\"wakeAt\":\"%sT07:00:00\"}",
-                                LocalDate.now().minusDays(1), LocalDate.now())))
+                                com.Hamalog.config.TestClockConfig.NOW.toLocalDate().minusDays(1), com.Hamalog.config.TestClockConfig.NOW.toLocalDate())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TERMS_CONSENT_REQUIRED"));
         String schedule = String.format("""
             {"name": "비타민", "startOfAd": "%s", "prescriptionDays": 30, "perDay": 1, "alarmType": "SOUND"}
-            """, LocalDate.now());
+            """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate());
         mockMvc.perform(multipart("/medication-schedule")
                         .file(new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, schedule.getBytes()))
                         .header("Authorization", bearerToken()))
@@ -110,7 +109,7 @@ class TermsConsentGuardE2ETest extends BaseE2ETest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(String.format("""
                             {"diaryDate": "%s", "moodType": "HAPPY", "diaryType": "MOOD_ONLY"}
-                            """, LocalDate.now())))
+                            """, com.Hamalog.config.TestClockConfig.NOW.toLocalDate())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TERMS_CONSENT_REQUIRED"));
         mockMvc.perform(get("/mood-diary").header("Authorization", bearerToken()))

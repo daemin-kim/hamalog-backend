@@ -1,11 +1,13 @@
 # 🏥 Hamalog - 백엔드 포트폴리오
 
+> ℹ️ 2026-12-01 이후 현재 코드: `@RequireResourceOwnership`·`ResourceOwnershipAspect`·`ResourceOwnershipValidator` 는 없앴고, 리소스 소유권은 서비스의 회원 범위 조회(`findBy<Entity>IdAndMember_MemberId`, 남의 ID = 없는 ID 와 같은 404 `*_NOT_FOUND`)로 한다 — ArchUnit `MemberScopedLookupRulesTest` 가 강제 ([보안 패턴 3장](internal/patterns/SECURITY-PATTERNS.md#3-리소스-소유권-검증)). 이 문서의 `@RequireResourceOwnership`·애스펙트 언급은 당시 기록이다.
+
 > **헬스케어 복약 관리 시스템 백엔드 개발**
 >
 > 복약 스케줄, 마음 일기, 부작용 추적을 통합 관리하는 Spring Boot 기반 REST API 서버
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](https://openjdk.org/projects/jdk/21/)
-[![Spring Boot 3.4.5](https://img.shields.io/badge/Spring%20Boot-3.4.5-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot 3.5.16](https://img.shields.io/badge/Spring%20Boot-3.5.16-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
 [![MySQL 8.0](https://img.shields.io/badge/MySQL-8.0-blue?logo=mysql)](https://www.mysql.com/)
 [![Redis 7](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
 
@@ -33,7 +35,7 @@
 | 구분 | 기술 | 선택 이유 |
 |------|------|----------|
 | **Language** | Java 21 | Virtual Thread, Pattern Matching 등 최신 기능 활용 |
-| **Framework** | Spring Boot 3.4.5 | 생산성, 생태계, 기업 표준 |
+| **Framework** | Spring Boot 3.5.16 | 생산성, 생태계, 기업 표준 |
 | **ORM** | Spring Data JPA + Hibernate | 객체 지향적 데이터 접근, 생산성 |
 | **Database** | MySQL 8.0 | 안정성, ACID 보장, 의료 데이터 적합 |
 | **Cache** | Redis 7 | 분산 캐시, 세션 관리, Rate Limiting |

@@ -3,8 +3,6 @@ package com.Hamalog.service.oauth2;
 import com.Hamalog.config.AppleLoginProperties;
 import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -23,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Apple 이 서명한 JWT(identity token, 서버 간 알림 payload) 검증
@@ -98,12 +98,12 @@ public class AppleTokenVerifier {
             JsonNode events = rawEvents instanceof String text
                     ? objectMapper.readTree(text)
                     : objectMapper.valueToTree(rawEvents);
-            String type = events.path("type").asText(null);
-            String sub = events.path("sub").asText(null);
+            String type = events.path("type").asString(null);
+            String sub = events.path("sub").asString(null);
             if (!StringUtils.hasText(type) || !StringUtils.hasText(sub)) {
                 throw new CustomException(ErrorCode.APPLE_NOTIFICATION_INVALID);
             }
-            return new AppleNotificationEvent(type, sub, events.path("email").asText(null));
+            return new AppleNotificationEvent(type, sub, events.path("email").asString(null));
         } catch (CustomException e) {
             throw e;
         } catch (Exception e) {

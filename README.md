@@ -4,7 +4,7 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 보안과 성능, 그리고 안정적인 운영을 최우선으로 설계되었으며, 최신 Spring Boot 기술 스택을 활용하여 구축되었습니다.
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](https://openjdk.org/projects/jdk/21/)
-[![Spring Boot 3.4.5](https://img.shields.io/badge/Spring%20Boot-3.4.5-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot 4.1.3](https://img.shields.io/badge/Spring%20Boot-4.1.3-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
 [![MySQL 8.0](https://img.shields.io/badge/MySQL-8.0-blue?logo=mysql)](https://www.mysql.com/)
 [![Redis 7](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-ready-blue?logo=docker)](https://www.docker.com/)
@@ -17,7 +17,7 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 ### 1. 인증 및 보안 (Security First)
 - **JWT + CSRF 정책**: Authorization 헤더 기반 JWT 인증, 쿠키 자격 증명 요청에만 CSRF 검증 (모바일 앱·Bearer 요청은 면제, ADR-0002).
 - **Refresh Token Rotation**: 보안 강화를 위한 리프레시 토큰 로테이션 및 블랙리스트 관리.
-- **리소스 소유권 검증**: AOP(`@RequireResourceOwnership`)를 활용한 선언적 데이터 접근 제어.
+- **리소스 소유권 검증**: 서비스의 회원 범위 조회(`findBy…AndMember_MemberId`) — 다른 회원의 ID 는 없는 ID 와 같은 404, ArchUnit 으로 강제.
 - **Rate Limiting**: Redis 기반의 엔드포인트별 요청 제한 (Auth/API 분리).
 - **데이터 암호화**: AES 기반의 민감 데이터 필드 단위 암호화 저장.
 
@@ -38,8 +38,8 @@ Hamalog는 복약 일정, 복약 기록, 부작용, 마음 일기를 한 번에 
 | 구분 | 기술 사양 |
 |------|-----------|
 | **Language** | Java 21 (OpenJDK) |
-| **Framework** | Spring Boot 3.4.5 |
-| **Persistence** | Spring Data JPA, Hibernate, MySQL 8.0, Flyway |
+| **Framework** | Spring Boot 4.1.3 (Spring Framework 7, Jackson 3) |
+| **Persistence** | Spring Data JPA, Hibernate, MySQL 8.4, Flyway |
 | **Cache/Security** | Redis 7, Spring Security, JWT (jjwt) |
 | **Build/DevOps** | Gradle, Docker, Cloudflare Tunnel (Zero Trust) |
 | **Monitoring** | Spring Boot Actuator, Micrometer Prometheus, Grafana |
@@ -165,8 +165,8 @@ Hamalog는 **AI와 협업하기 최적화된 "바이브 코딩" 프로젝트**�
 
 ### 선언적 패턴
 ```java
-// 한 줄로 리소스 소유권 검증
-@RequireResourceOwnership(resourceType = "MEDICATION_SCHEDULE", idParam = "id")
+// 리소스 소유권: 회원 ID 를 조건에 넣어 한 번에 (없거나 남의 것 → 같은 404)
+medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
 
 // 한 줄로 재시도 로직 적용
 @Retryable(maxAttempts = 3, delay = 1000)

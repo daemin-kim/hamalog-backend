@@ -11,7 +11,6 @@ import com.Hamalog.dto.medication.request.DoseBatchRequest;
 import com.Hamalog.dto.medication.request.DoseRecordRequest;
 import com.Hamalog.dto.medication.response.DailyDoseResponse;
 import com.Hamalog.dto.medication.response.DoseResponse;
-import com.Hamalog.exception.CustomException;
 import com.Hamalog.exception.ErrorCode;
 import com.Hamalog.exception.medication.MedicationScheduleNotFoundException;
 import com.Hamalog.exception.medication.MedicationTimeNotFoundException;
@@ -67,8 +66,7 @@ public class MedicationDoseCommandService {
     /**
      * 회차 기록 (없으면 생성, 있으면 덮어쓰기)
      *
-     * @throws MedicationScheduleNotFoundException 스케줄 없음 (404)
-     * @throws CustomException                     다른 회원의 스케줄 (403 FORBIDDEN)
+     * @throws MedicationScheduleNotFoundException 없거나 다른 회원의 스케줄 (같은 404)
      * @throws MedicationTimeNotFoundException     스케줄 소속이 아니거나 그 회차 전에 삭제된 복용 시각 (404)
      * @throws InvalidInputException               기록할 수 없는 날짜 (400 INVALID_DOSE_DATE), 미래 복용 시각 (400)
      */
@@ -150,13 +148,9 @@ public class MedicationDoseCommandService {
      * (하루 회차 조회와 같은 규칙 {@link MedicationSchedule#hasDose} - 복용을 끝낸 뒤·시각 적용 전 회차는 없다)
      */
     private DoseTarget loadTarget(Long memberId, Long scheduleId, Long timeId, LocalDate date, LocalDateTime now) {
-        MedicationSchedule schedule = medicationScheduleRepository.findById(scheduleId)
+        // 없거나 남의 스케줄이면 같은 404 (회원 범위 조회, 쿼리 1번)
+        MedicationSchedule schedule = medicationScheduleRepository.findByMedicationScheduleIdAndMember_MemberId(scheduleId, memberId)
                 .orElseThrow(MedicationScheduleNotFoundException::new);
-
-        if (!schedule.getMember().getMemberId().equals(memberId)) {
-            log.warn("다른 회원의 복용 회차 접근 시도 - memberId: {}, scheduleId: {}", memberId, scheduleId);
-            throw new CustomException(ErrorCode.FORBIDDEN);
-        }
 
         MedicationTime time = schedule.findMedicationTimeById(timeId);
         if (time == null) {
@@ -166,10 +160,17 @@ public class MedicationDoseCommandService {
         validateDoseDate(schedule, date, now);
 
         LocalDateTime plannedAt = DosePolicy.plannedAt(date, time.getTakeTime());
-        if (time.isDeletedAt(plannedAt)) {
+        // 복용을 끝낸 뒤·지운 뒤 예정이던 회차라도 그 전에 기록한 것은 보이므로(R4-001) 그 기록의 수정·취소는 받는다.
+        // 새 기록은 회차가 있을 때와 오늘 회차의 [되돌리기]만 (오늘 끝냈을 때 R4-008, 기록이 있던 시각을 오늘 지우거나 바꿨을 때 D50) -
+        // 규칙은 MedicationSchedule#acceptsRecord 한 곳 (예전 기록 API 도 같다)
+        boolean recorded = medicationRecordRepository
+                .existsByMedicationTime_MedicationTimeIdAndScheduledDate(time.getMedicationTimeId(), date);
+        boolean accepted = schedule.acceptsRecord(time, date, recorded, DosePolicy.logicalDateOf(now));
+        // 지운 시각의 받지 않는 회차는 없는 시각 (404 TIME_NOT_FOUND - 앱은 '목록이 바뀌었어요' 로 다시 읽는다)
+        if (!accepted && time.isDeletedAt(plannedAt)) {
             throw new MedicationTimeNotFoundException();
         }
-        if (!schedule.hasDose(time, date)) {
+        if (!accepted) {
             // 복용을 끝낸 뒤, 나중에 추가한 시각의 적용일 전, 복용 끝(비활성) 스케줄 - 예전에는 기록돼 누적 횟수·연속 기록에 섞였다
             log.warn("회차가 없는 날짜 기록 시도 - scheduleId: {}, timeId: {}, date: {}", scheduleId, timeId, date);
             throw new InvalidInputException(ErrorCode.INVALID_DOSE_DATE);

@@ -45,6 +45,10 @@ class SideEffectCatalogServiceTest {
     @Mock
     private MemberRepository memberRepository;
 
+    @org.mockito.Spy
+    private com.Hamalog.service.common.TransactionRunner transactionRunner =
+            com.Hamalog.service.common.TestTransactions.runner();
+
     @InjectMocks
     private SideEffectCatalogService sideEffectCatalogService;
 
@@ -97,7 +101,7 @@ class SideEffectCatalogServiceTest {
             when(sideEffectRepository.findSystemSideEffects()).thenReturn(systemSideEffects);
             when(sideEffectRepository.findByMember_MemberIdOrderByCreatedAtDesc(MEMBER_ID)).thenReturn(List.of());
             when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
-            when(sideEffectRepository.save(any(SideEffect.class))).thenAnswer(invocation -> {
+            when(sideEffectRepository.saveAndFlush(any(SideEffect.class))).thenAnswer(invocation -> {
                 SideEffect saved = invocation.getArgument(0);
                 ReflectionTestUtils.setField(saved, "sideEffectId", 41L);
                 return saved;
@@ -109,7 +113,7 @@ class SideEffectCatalogServiceTest {
 
             // then
             ArgumentCaptor<SideEffect> captor = ArgumentCaptor.forClass(SideEffect.class);
-            verify(sideEffectRepository).save(captor.capture());
+            verify(sideEffectRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getName()).isEqualTo("충동 조절 안됨");
             assertThat(captor.getValue().isOwnedBy(MEMBER_ID)).isTrue();
             assertThat(captor.getValue().getType()).isEqualTo(SideEffect.TYPE_CUSTOM);
@@ -132,7 +136,7 @@ class SideEffectCatalogServiceTest {
             assertThat(response.created()).isFalse();
             assertThat(response.code()).isEqualTo("DRY_MOUTH");
             assertThat(response.isCustom()).isFalse();
-            verify(sideEffectRepository, never()).save(any());
+            verify(sideEffectRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -150,7 +154,43 @@ class SideEffectCatalogServiceTest {
             // then
             assertThat(response.created()).isFalse();
             assertThat(response.sideEffectId()).isEqualTo(41L);
-            verify(sideEffectRepository, never()).save(any());
+            verify(sideEffectRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("성공: DB 비교 규칙으로 같은 이름(Cafe ↔ Café, MySQL ai_ci)이면 그 증상을 돌려준다")
+        void success_returnsCollationMatch() {
+            SideEffect cafe = custom(me, "Cafe", 42L);
+            when(sideEffectRepository.findSystemSideEffects()).thenReturn(systemSideEffects);
+            when(sideEffectRepository.findByMember_MemberIdAndName(MEMBER_ID, "Café")).thenReturn(List.of(cafe));
+
+            CustomSideEffectResponse response = sideEffectCatalogService.createCustomSideEffect(
+                    MEMBER_ID, new CustomSideEffectCreateRequest("Café"));
+
+            assertThat(response.created()).isFalse();
+            assertThat(response.sideEffectId()).isEqualTo(42L);
+            verify(sideEffectRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("성공: 거의 동시에 같은 이름을 먼저 만들어 유니크 위반이면 409 대신 다시 읽어 그 증상을 돌려준다 (created=false)")
+        void success_uniqueViolationReturnsExisting() {
+            SideEffect other = custom(me, "Café", 43L);
+            when(sideEffectRepository.findSystemSideEffects()).thenReturn(systemSideEffects);
+            when(sideEffectRepository.findByMember_MemberIdAndName(MEMBER_ID, "Café"))
+                    .thenReturn(List.of())
+                    .thenReturn(List.of(other));
+            when(sideEffectRepository.findByMember_MemberIdOrderByCreatedAtDesc(MEMBER_ID)).thenReturn(List.of());
+            when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(me));
+            when(sideEffectRepository.saveAndFlush(any(SideEffect.class))).thenThrow(
+                    new org.springframework.dao.DataIntegrityViolationException("dup",
+                            new java.sql.SQLException("Duplicate entry", "23000", 1062)));
+
+            CustomSideEffectResponse response = sideEffectCatalogService.createCustomSideEffect(
+                    MEMBER_ID, new CustomSideEffectCreateRequest("Café"));
+
+            assertThat(response.created()).isFalse();
+            assertThat(response.sideEffectId()).isEqualTo(43L);
         }
 
         @Test

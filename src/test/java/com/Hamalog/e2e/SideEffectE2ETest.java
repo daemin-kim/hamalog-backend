@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Hamalog.config.TestClockConfig;
 import com.Hamalog.domain.member.Member;
 import com.Hamalog.domain.sideEffect.SystemSideEffect;
 import com.Hamalog.dto.sideEffect.request.CustomSideEffectCreateRequest;
@@ -22,7 +23,6 @@ import com.Hamalog.service.sideEffect.SideEffectCatalogService;
 import com.Hamalog.service.sideEffect.SideEffectMasterDataService;
 import com.Hamalog.service.sideEffect.SideEffectService;
 import com.Hamalog.service.sleep.SleepRecordService;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.LocalDateTime;
@@ -36,12 +36,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 증상(부작용) 마스터·직접 입력·최근 증상·기록 E2E 테스트 (G12)
  */
 @DisplayName("E2E: 증상 기록 시나리오")
 class SideEffectE2ETest extends BaseE2ETest {
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Autowired
     private SideEffectMasterDataService sideEffectMasterDataService;
@@ -85,7 +89,7 @@ class SideEffectE2ETest extends BaseE2ETest {
     private long systemSideEffectId(String code) throws Exception {
         for (JsonNode group : getJson("/side-effect/catalog").get("groups")) {
             for (JsonNode item : group.get("items")) {
-                if (code.equals(item.get("code").asText())) {
+                if (code.equals(item.get("code").asString())) {
                     return item.get("sideEffectId").asLong();
                 }
             }
@@ -138,6 +142,28 @@ class SideEffectE2ETest extends BaseE2ETest {
     }
 
     // ========== 시나리오 ==========
+
+    @Nested
+    @DisplayName("직접 입력 증상 이름 비교 (DB 비교 규칙)")
+    class CustomNameCollation {
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("Cafe 뒤에 Café 를 만들어도 409 가 아니다 - MySQL(ai_ci, 유니크 제약과 같은 기준)이면 같은 증상(200), H2 면 다른 증상(201)")
+        void accentVariantIsNotConflict() throws Exception {
+            loginAsTestMember();
+            long cafe = createCustom("Cafe", 201);
+            boolean mysql = Boolean.TRUE.equals(jdbcTemplate.execute(
+                    (org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection ->
+                            connection.getMetaData().getDatabaseProductName().toLowerCase().contains("mysql")));
+
+            if (mysql) {
+                assertThat(createCustom("Café", 200)).isEqualTo(cafe);
+            } else {
+                assertThat(createCustom("Café", 201)).isNotEqualTo(cafe);
+            }
+        }
+    }
 
     @Nested
     @DisplayName("시나리오 1: 증상 목록(카탈로그)")
@@ -218,9 +244,13 @@ class SideEffectE2ETest extends BaseE2ETest {
                     .andExpect(status().isNoContent());
             assertThat(recentIds()).containsExactly(customId);
 
-            // 5. 다시 기록하면 다시 보임
+            // 5. 다시 기록하면 다시 보임. 앱 Clock 이 고정(TestClockConfig.NOW)이라 숨긴 시각과 기록 시각이 같아지므로
+            //    숨긴 것을 1분 전으로 돌려 '숨긴 뒤 시간이 흘러 다시 기록' 한 상황을 만든다.
+            //    (모든 사용 시각이 NOW 로 같아 순서는 여기서 보지 않는다 - 최신순은 RecentSideEffectServiceTest)
+            inTransaction(() -> sideEffectRecentHideRepository.updateHiddenAt(
+                    testMember.getMemberId(), headacheId, TestClockConfig.NOW.minusMinutes(1)));
             createRecord(new long[][]{{headacheId, 1}});
-            assertThat(recentIds()).first().isEqualTo(headacheId);
+            assertThat(recentIds()).containsExactlyInAnyOrder(headacheId, customId);
         }
     }
 
@@ -305,7 +335,7 @@ class SideEffectE2ETest extends BaseE2ETest {
             mockMvc.perform(delete("/side-effect/recent/{id}", customId).header("Authorization", bearerToken()))
                     .andExpect(status().isNotFound());
             mockMvc.perform(get("/side-effect/{id}", recordId).header("Authorization", bearerToken()))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
             mockMvc.perform(get("/side-effect/catalog").header("Authorization", bearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.customItems", hasSize(0)));
@@ -338,24 +368,25 @@ class SideEffectE2ETest extends BaseE2ETest {
                     new SideEffectRecordRequest.SideEffectItem(customId, 3))));
             recentSideEffectService.hideFromRecent(memberId, headacheId);
             recentSideEffectService.hideFromRecent(memberId, customId);
+            // 탈퇴 예정일 비교는 앱 Clock(TestClockConfig.NOW) 기준
+            LocalDateTime now = TestClockConfig.NOW;
             sleepRecordService.createSleepRecord(memberId, new SleepRecordCreateRequest(
-                    LocalDateTime.now().minusHours(8), LocalDateTime.now().minusMinutes(5), true));
-            member.scheduleDeletion(LocalDateTime.now().minusDays(31), 30);
+                    now.minusHours(8), now.minusMinutes(5), true));
+            member.scheduleDeletion(now.minusDays(31), 30);
             memberRepository.saveAndFlush(member);
             // 운영 스케줄러처럼 빈 영속성 컨텍스트에서 돌린다 (위에서 만든 엔티티가 남아 있으면 삭제가 꼬임)
             entityManager.clear();
 
             // when
             memberDeletionSchedulerService.purgeScheduledMembers();
-            entityManager.flush();
-            entityManager.clear();
+            flushAndClearIfInTransaction();
 
             // then
             assertThat(memberRepository.findById(memberId)).isEmpty();
             assertThat(sideEffectRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId)).isEmpty();
             assertThat(sideEffectRecentHideRepository.findByMember_MemberId(memberId)).isEmpty();
             assertThat(sleepRecordRepository.findByMember_MemberIdAndRecordDateBetweenOrderByRecordDateAsc(
-                    memberId, java.time.LocalDate.now().minusDays(1), java.time.LocalDate.now())).isEmpty();
+                    memberId, now.toLocalDate().minusDays(1), now.toLocalDate())).isEmpty();
             assertThat(sideEffectRepository.findSystemSideEffects()).hasSize(SystemSideEffect.values().length);
         }
     }

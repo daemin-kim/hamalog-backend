@@ -1,0 +1,12 @@
+// CI 의존성 취약점 검사(OSV-Scanner)용: 운영 jar 에 들어가는 의존성(productionRuntimeClasspath)을 실제로 해석한 결과를
+// build/osv/gradle.lockfile 로 쓴다. build.gradle 은 바꾸지 않고 잠금 파일도 저장소에 두지 않는다 (.github/workflows/ci.yml).
+//   ./gradlew --no-daemon -q --init-script .github/osv/dependency-locking.init.gradle \
+//       dependencies --configuration productionRuntimeClasspath --write-locks
+allprojects {
+    dependencyLocking {
+        lockFile = layout.buildDirectory.file('osv/gradle.lockfile')
+    }
+    configurations.matching { it.name == 'productionRuntimeClasspath' }.configureEach {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}

@@ -156,7 +156,7 @@ class SleepRecordE2ETest extends BaseE2ETest {
 
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
-        @DisplayName("본인은 수정·삭제 가능, 다른 회원은 403 이고 날짜 조회에도 안 보인다")
+        @DisplayName("본인은 수정·삭제 가능, 다른 회원은 404 이고 날짜 조회에도 안 보인다")
         void otherMemberCannotTouch() throws Exception {
             // given: 회원 A 의 기록
             loginAsTestMember();
@@ -172,9 +172,9 @@ class SleepRecordE2ETest extends BaseE2ETest {
                             .header("Authorization", bearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body("2026-10-01T22:00", "2026-10-02T07:00", false)))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
             mockMvc.perform(delete("/sleep-record/{id}", id).header("Authorization", bearerToken()))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
             mockMvc.perform(get("/sleep-record/date/{date}", "2026-10-02").header("Authorization", bearerToken()))
                     .andExpect(status().isNotFound());
             mockMvc.perform(get("/sleep-record").param("from", "2026-10-01").param("to", "2026-10-31")
@@ -209,5 +209,26 @@ class SleepRecordE2ETest extends BaseE2ETest {
                             .content(body("2026-11-28T23:00", "2026-11-29T07:00", null)))
                     .andExpect(status().isUnauthorized());
         }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("기록 날짜(기상 시각의 04:00 기준 날짜)가 오늘 뒤면 400 INVALID_INPUT + violations.wakeAt, 내일 03:30 기상은 오늘 기록이라 201")
+    void futureRecordDateRejected() throws Exception {
+        loginAsTestMember();
+        java.time.LocalDate today = com.Hamalog.config.TestClockConfig.NOW.toLocalDate();
+
+        mockMvc.perform(post("/sleep-record")
+                        .header("Authorization", bearerToken())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"sleepAt\":\"%sT23:00\",\"wakeAt\":\"%sT07:00\"}", today, today.plusDays(1))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.violations.wakeAt").exists());
+        mockMvc.perform(post("/sleep-record")
+                        .header("Authorization", bearerToken())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(String.format("{\"sleepAt\":\"%sT23:00\",\"wakeAt\":\"%sT03:30\"}", today, today.plusDays(1))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recordDate").value(today.toString()));
     }
 }

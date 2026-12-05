@@ -93,7 +93,8 @@ class GoogleLoginE2ETest extends BaseE2ETest {
                     .andExpect(jsonPath("$.token_type").value("Bearer"))
                     .andExpect(jsonPath("$.expires_in").isNumber())
                     .andExpect(jsonPath("$.member_id").isNumber())
-                    .andExpect(jsonPath("$.terms_consent_required").value(true)));
+                    .andExpect(jsonPath("$.terms_consent_required").value(true))
+                    .andExpect(jsonPath("$.email_account_exists").value(false)));
 
             mockMvc.perform(get("/member/profile").header("Authorization", "Bearer " + login.get("access_token").asString()))
                     .andExpect(status().isOk())
@@ -199,7 +200,8 @@ class GoogleLoginE2ETest extends BaseE2ETest {
             var emailMember = createTestMember(email, TEST_PASSWORD, "기존회원");
 
             JsonNode google = body(googleLogin(GoogleTestTokens.idToken(GoogleTestTokens.newSub(), email, "구글하마"))
-                    .andExpect(status().isOk()));
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.email_account_exists").value(true)));
 
             assertThat(google.get("member_id").asLong()).isNotEqualTo(emailMember.getMemberId());
             mockMvc.perform(get("/member/profile").header("Authorization", "Bearer " + google.get("access_token").asString()))
@@ -211,6 +213,37 @@ class GoogleLoginE2ETest extends BaseE2ETest {
                 assertThat(member.getAccountType()).isEqualTo(AccountType.EMAIL);
                 assertThat(member.getName()).isEqualTo("기존회원");
             });
+        }
+
+        @Test
+        @DisplayName("email_account_exists: 대소문자만 다른 Google 이메일도 이메일 계정으로 알아본다, 약관 동의 뒤 로그인은 false, 이메일 계정이 없으면 false")
+        void emailAccountHintOnlyBeforeConsent() throws Exception {
+            String email = uniqueEmail();
+            createTestMember(email, TEST_PASSWORD, "기존회원");
+            String sub = GoogleTestTokens.newSub();
+
+            JsonNode first = body(googleLogin(GoogleTestTokens.idToken(sub, email.toUpperCase(java.util.Locale.ROOT), null))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.terms_consent_required").value(true))
+                    .andExpect(jsonPath("$.email_account_exists").value(true)));
+            mockMvc.perform(post("/member/terms")
+                            .header("Authorization", "Bearer " + first.get("access_token").asString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"required":{"ageOver14":true,"termsOfService":true,"privacyPolicy":true,
+                                     "sensitiveInfo":true},"version":"v2"}
+                                    """))
+                    .andExpect(status().is2xxSuccessful());
+
+            // 약관에 동의한 Google 회원에게는 다시 알리지 않는다
+            googleLogin(GoogleTestTokens.idToken(sub, email, null))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.terms_consent_required").value(false))
+                    .andExpect(jsonPath("$.email_account_exists").value(false));
+            // 다른 Google 계정이 Google 이메일 계정(내부 loginId)과 같은 주소를 내도 이메일 계정이 아니므로 false
+            googleLogin(GoogleTestTokens.idToken(GoogleTestTokens.newSub(), "google_" + sub + "@oauth2.internal", null))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.email_account_exists").value(false));
         }
 
         @Test

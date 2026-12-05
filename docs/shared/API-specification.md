@@ -316,10 +316,12 @@
   "expires_in": 1800,
   "token_type": "Bearer",
   "member_id": 1,
-  "terms_consent_required": false
+  "terms_consent_required": false,
+  "email_account_exists": false
 }
 ```
 
+- `email_account_exists`: **Google 로그인 전용** ([Google 로그인](#google-login) 의 '같은 이메일 계정 안내'). 그 밖의 로그인은 늘 `false`.
 - `terms_consent_required: true` = 약관 동의 기록이 없거나(Google 첫 가입, 이전 회원) 약관이 개정됨 → 앱은 홈 대신 약관 화면을 띄우고 `POST /member/terms` 를 보낸다. 프로필의 `termsConsentRequired` 와 같은 값이다.
 - 웹 앱(`X-Client: hamalog-app/… (Web)`)은 `"refresh_token": null` 이고 refresh token 은 `Set-Cookie: hamalog_refresh` 로 온다 ([웹 앱 refresh 쿠키](#web-refresh-cookie)). `/auth/account/restore`·`/auth/refresh` 응답도 같다.
 
@@ -410,6 +412,7 @@
 - **회원 식별 = `sub`** (Google: 바뀌지 않고 재사용되지 않는 계정 ID — 이메일은 바뀔 수 있어 식별에 쓰지 않는다). 내부 로그인 ID 는 `google_<sub>@oauth2.internal` (화면에 보여주지 않는다, 이메일 가입·`check-email` 에는 `400 RESERVED_EMAIL_DOMAIN`).
 - **처음이면 가입** (`terms_consent_required: true` → 약관 화면 → `POST /member/terms`): `accountType: "GOOGLE"`, 닉네임 **`"구글유저"`** (앱은 이 값이면 닉네임 화면 — 기본값으로 `name` 을 제안), `name` = 토큰의 `name`(공백 정리·15자), `email` = 토큰의 `email`, 휴대폰·생년월일 `null` (받지 않는다, 이메일 가입의 '본인 정보' 단계는 없다 — 카카오·Apple 과 같음). 다음 로그인부터 이름·이메일은 **비어 있을 때만** 채운다 (앱에서 고친 이름을 덮지 않는다).
 - **계정 연결 규칙 (이메일로 잇지 않는다)**: Google 이메일이 기존 **이메일 가입 계정과 같아도 그 계정으로 로그인되지 않고 별도의 GOOGLE 회원**이 생긴다 (`200`, 다른 `member_id`). 기존 계정은 그대로 비밀번호로 로그인한다. 이메일만 같다는 이유로 남의 계정에 들어가거나, 남이 미리 만들어 둔 계정을 떠안지 않기 위해서다 (카카오·Apple 때와 같은 규칙). 같은 내부 ID(`google_<sub>@oauth2.internal`)에 비밀번호 계정·다른 종류 계정이 있으면 `409 SOCIAL_ACCOUNT_CONFLICT` (이어받지 않음).
+- **같은 이메일 계정 안내 (`email_account_exists`)**: 약관 동의가 필요한 Google 로그인(`terms_consent_required: true` — 첫 가입, 또는 약관 개정 뒤 아직 동의 전)이고, Google 이 확인한 이메일(앞뒤 공백 제거·소문자)로 가입한 **이메일 계정(`accountType: EMAIL`)** 이 따로 있으면 `true`. 그 밖엔 `false`. 앱은 약관 화면 맨 위에 "이 이메일로 가입한 계정이 따로 있어요 / 그 계정의 기록을 보려면 이메일과 비밀번호로 로그인해 주세요." + [이메일로 로그인] 을 띄운다 (막지 않는다 — 계정을 잇지도 않는다). Google 이 주인임을 확인한 주소에만 알리므로 남의 가입 여부를 묻는 통로가 되지 않는다.
 - 같은 Google 계정의 첫 로그인이 동시에 여러 번 와도 모두 `200` 이고 회원은 하나만 생긴다.
 - 탈퇴 유예 중이면 토큰 검증 뒤 `403 ACCOUNT_DELETION_SCHEDULED` + `restoreToken` (위 **로그인 오류**, 복구는 `POST /auth/account/restore`).
 - 인증 레이트 리밋 대상 (IP 당 분 30회·시간 300회, 운영 nginx `auth_limit`).

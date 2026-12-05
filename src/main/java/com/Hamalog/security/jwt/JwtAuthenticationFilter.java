@@ -44,7 +44,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(
             "/auth/login", "/auth/signup", "/auth/check-email", "/auth/refresh", "/auth/account/restore",
-            "/auth/logout/refresh-token", "/oauth2/kakao/token", "/oauth2/apple/token");
+            "/auth/logout/refresh-token", "/oauth2/kakao/token", "/oauth2/apple/token", "/oauth2/google/token");
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;

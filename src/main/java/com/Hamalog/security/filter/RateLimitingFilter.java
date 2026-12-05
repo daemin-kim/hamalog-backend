@@ -72,7 +72,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         "/auth/logout/refresh-token",
         "/auth/account/restore",
         "/oauth2/kakao/token",
-        "/oauth2/apple/token"
+        "/oauth2/apple/token",
+        "/oauth2/google/token"
     );
 
     /**

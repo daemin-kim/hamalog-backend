@@ -141,7 +141,7 @@ class RateLimitingFilterTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"/oauth2/kakao/token", "/oauth2/apple/token", "/auth/logout", "/auth/account/restore"})
+        @ValueSource(strings = {"/oauth2/kakao/token", "/oauth2/apple/token", "/oauth2/google/token", "/auth/logout", "/auth/account/restore"})
         @DisplayName("loginId 가 없는 인증 API 는 본문을 읽지 않고 IP 버킷만")
         void loginIdlessEndpoints(String uri) throws Exception {
             when(rateLimitingService.consumeAuth(eq("203.0.113.7"), isNull())).thenReturn(ALLOWED);

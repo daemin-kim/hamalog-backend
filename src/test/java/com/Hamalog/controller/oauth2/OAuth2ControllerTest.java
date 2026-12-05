@@ -24,6 +24,7 @@ import com.Hamalog.security.filter.TrustedProxyService;
 import com.Hamalog.security.validation.InputValidationUtil;
 import com.Hamalog.service.auth.AppleNotificationService;
 import com.Hamalog.service.auth.AppleOAuth2AuthService;
+import com.Hamalog.service.auth.GoogleOAuth2AuthService;
 import com.Hamalog.service.auth.KakaoOAuth2AuthService;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +53,9 @@ class OAuth2ControllerTest {
 
     @Mock
     private AppleNotificationService appleNotificationService;
+
+    @Mock
+    private GoogleOAuth2AuthService googleOAuth2AuthService;
 
     @Mock
     private StructuredLogger structuredLogger;
@@ -226,6 +230,78 @@ class OAuth2ControllerTest {
                             .content("{\"payload\":\"forged\"}"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("APPLE_NOTIFICATION_INVALID"));
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /oauth2/google/token")
+    class GoogleTokenLogin {
+
+        @Test
+        @DisplayName("성공: { idToken } 을 서비스에 넘기고 /auth/login 과 같은 형식의 토큰 응답")
+        void success() throws Exception {
+            given(googleOAuth2AuthService.login("eyJ.google.token"))
+                    .willReturn(new LoginResponse("access", "refresh", 1800L, 7L, true));
+
+            mockMvc.perform(post("/oauth2/google/token")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"idToken\":\"eyJ.google.token\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.access_token").value("access"))
+                    .andExpect(jsonPath("$.refresh_token").value("refresh"))
+                    .andExpect(jsonPath("$.token_type").value("Bearer"))
+                    .andExpect(jsonPath("$.member_id").value(7))
+                    .andExpect(jsonPath("$.terms_consent_required").value(true))
+                    .andExpect(cookie().doesNotExist("hamalog_refresh"));
+        }
+
+        @Test
+        @DisplayName("웹 앱(X-Client (Web)): refresh token 은 HttpOnly 쿠키로, 본문 refresh_token 은 null")
+        void webClient_setsRefreshCookie() throws Exception {
+            given(googleOAuth2AuthService.login("eyJ.google.token"))
+                    .willReturn(new LoginResponse("access", "refresh", 1800L, 7L, true));
+
+            mockMvc.perform(post("/oauth2/google/token")
+                            .header("X-Client", "hamalog-app/1.0 (Web)")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"idToken\":\"eyJ.google.token\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(cookie().value("hamalog_refresh", "refresh"))
+                    .andExpect(cookie().httpOnly("hamalog_refresh", true))
+                    .andExpect(cookie().sameSite("hamalog_refresh", "Strict"))
+                    .andExpect(jsonPath("$.refresh_token").value(org.hamcrest.Matchers.nullValue()));
+        }
+
+        @Test
+        @DisplayName("실패: idToken 이 비었거나 4096자를 넘으면 400 이고 서비스는 호출하지 않는다")
+        void invalidBody_returns400() throws Exception {
+            mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.violations.idToken").exists());
+            mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"idToken\":\"" + "a".repeat(4097) + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.violations.idToken").exists());
+
+            verify(googleOAuth2AuthService, never()).login(anyString());
+        }
+
+        @Test
+        @DisplayName("실패: 서비스 오류 코드를 그대로 (401 GOOGLE_TOKEN_INVALID · 502 GOOGLE_API_ERROR · 503 GOOGLE_LOGIN_NOT_CONFIGURED)")
+        void serviceErrors() throws Exception {
+            given(googleOAuth2AuthService.login("a")).willThrow(new CustomException(ErrorCode.GOOGLE_TOKEN_INVALID));
+            given(googleOAuth2AuthService.login("b")).willThrow(new CustomException(ErrorCode.GOOGLE_API_ERROR));
+            given(googleOAuth2AuthService.login("c")).willThrow(new CustomException(ErrorCode.GOOGLE_LOGIN_NOT_CONFIGURED));
+
+            mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON).content("{\"idToken\":\"a\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("GOOGLE_TOKEN_INVALID"));
+            mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON).content("{\"idToken\":\"b\"}"))
+                    .andExpect(status().isBadGateway())
+                    .andExpect(jsonPath("$.code").value("GOOGLE_API_ERROR"));
+            mockMvc.perform(post("/oauth2/google/token").contentType(MediaType.APPLICATION_JSON).content("{\"idToken\":\"c\"}"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("GOOGLE_LOGIN_NOT_CONFIGURED"));
         }
     }
 

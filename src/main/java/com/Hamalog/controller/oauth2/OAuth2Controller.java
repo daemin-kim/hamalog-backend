@@ -3,11 +3,13 @@ package com.Hamalog.controller.oauth2;
 import com.Hamalog.config.ApiVersion;
 import com.Hamalog.dto.auth.request.AppleNotificationRequest;
 import com.Hamalog.dto.auth.request.AppleTokenLoginRequest;
+import com.Hamalog.dto.auth.request.GoogleTokenLoginRequest;
 import com.Hamalog.dto.auth.request.KakaoTokenLoginRequest;
 import com.Hamalog.dto.auth.response.LoginResponse;
 import com.Hamalog.security.RefreshTokenCookies;
 import com.Hamalog.service.auth.AppleNotificationService;
 import com.Hamalog.service.auth.AppleOAuth2AuthService;
+import com.Hamalog.service.auth.GoogleOAuth2AuthService;
 import com.Hamalog.service.auth.KakaoOAuth2AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -48,6 +50,7 @@ public class OAuth2Controller {
     private final KakaoOAuth2AuthService kakaoOAuth2AuthService;
     private final AppleOAuth2AuthService appleOAuth2AuthService;
     private final AppleNotificationService appleNotificationService;
+    private final GoogleOAuth2AuthService googleOAuth2AuthService;
     private final RefreshTokenCookies refreshTokenCookies;
 
     @Operation(
@@ -128,5 +131,43 @@ public class OAuth2Controller {
     public ResponseEntity<Void> receiveAppleNotification(@Valid @RequestBody AppleNotificationRequest request) {
         appleNotificationService.handle(request.payload());
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(
+            summary = "Google 로그인 (ID 토큰 교환)",
+            description = "클라이언트가 Google 에서 받은 ID 토큰(웹: Google Identity Services 응답의 credential)을 검증하고 "
+                    + "(Google 공개키 서명, iss, aud ∈ 서버에 설정한 클라이언트 ID, exp·iat, email_verified) 하마로그 토큰으로 교환합니다. "
+                    + "회원은 Google sub 로 식별하며 처음이면 자동 가입됩니다 (terms_consent_required=true). "
+                    + "Google 이메일이 기존 이메일 가입 계정과 같아도 그 계정과 연결하지 않고 별도의 Google 계정이 됩니다. "
+                    + "응답 형식은 /auth/login 과 같습니다 (웹 앱이면 refresh token 을 Set-Cookie: hamalog_refresh 로, 본문은 null)."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "로그인 성공",
+                    headers = @Header(name = "Set-Cookie", description = "웹 앱만: hamalog_refresh (refresh token)"),
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = LoginResponse.class))),
+            @ApiResponse(responseCode = "400", description = "idToken 누락·4096자 초과",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "401", description = "GOOGLE_TOKEN_INVALID: 서명·iss·aud·exp·iat·email_verified 검증 실패",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "403", description = "ACCOUNT_DELETION_SCHEDULED: 탈퇴 유예 중 (details.restoreToken)",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "409", description = "SOCIAL_ACCOUNT_CONFLICT: 같은 내부 ID 의 이어받을 수 없는 계정",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "502", description = "GOOGLE_API_ERROR: Google 공개키 조회 실패",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse"))),
+            @ApiResponse(responseCode = "503", description = "GOOGLE_LOGIN_NOT_CONFIGURED: 서버에 Google 클라이언트 ID 미설정",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(ref = "#/components/schemas/ErrorResponse")))
+    })
+    @PostMapping("/google/token")
+    public ResponseEntity<LoginResponse> loginWithGoogleToken(@Valid @RequestBody GoogleTokenLoginRequest request,
+                                                              HttpServletRequest httpRequest) {
+        return refreshTokenCookies.loginResponse(httpRequest, googleOAuth2AuthService.login(request.idToken()));
     }
 }
